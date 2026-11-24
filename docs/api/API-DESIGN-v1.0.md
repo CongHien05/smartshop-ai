@@ -1,6 +1,8 @@
 # SMARTSHOP AI — THIẾT KẾ API VÀ SƠ ĐỒ TUẦN TỰ
 
-**Phiên bản 1.0 · Draft · Giai đoạn 2.3 · MVP Mức 2**
+**Phiên bản 1.0 · Approved · Giai đoạn 2.3 · MVP Mức 2**
+
+**Ngày phê duyệt của nhóm** — 24/11/2026.
 
 ## 1. Tổng quan
 
@@ -13,7 +15,7 @@ Web Next.js và Mobile React Native/Expo dùng chung hợp đồng nghiệp vụ
 | C · Giao dịch nội bộ | Hàm PostgreSQL được cấp quyền giới hạn xử lý duyệt Seller, cập nhật tồn, hoàn tất checkout, chuyển trạng thái đơn, gắn video và ghi nhật ký liên quan. Client chỉ gọi API nghiệp vụ. |
 | D · Storage | Client tải và phát trực tiếp với quyền ngắn hạn cho từng đối tượng. Edge kiểm tra chủ sở hữu, cấp quyền và xác minh tệp trước khi dữ liệu được công khai. |
 
-Nguồn yêu cầu Giai đoạn 1 đã được phê duyệt. Hai thiết kế kỹ thuật đang ở trạng thái Draft. [SRS 1.1](../SRS-SmartShop-AI-v1.1.md) · [Hiến chương](../../.specify/memory/constitution.md) · [ADR-001](../decisions/ADR-001-mvp-scope.md) · [Kiến trúc hệ thống](../architecture/SYSTEM-ARCHITECTURE-v1.0.md) · [Thiết kế dữ liệu](../database/DATABASE-DESIGN-v1.0.md)
+Nguồn yêu cầu Giai đoạn 1 và bộ thiết kế Giai đoạn 2 đã được phê duyệt. [SRS 1.1](../SRS-SmartShop-AI-v1.1.md) · [Hiến chương](../../.specify/memory/constitution.md) · [ADR-001](../decisions/ADR-001-mvp-scope.md) · [Kiến trúc hệ thống](../architecture/SYSTEM-ARCHITECTURE-v1.0.md) · [Thiết kế dữ liệu](../database/DATABASE-DESIGN-v1.0.md)
 
 ## 2. Quy ước API
 
@@ -501,7 +503,6 @@ Các giá trị dưới đây dùng làm mốc thử cho MVP. Trạng thái **Ch
 
 ### 12.2. Các điểm cần nhóm xác nhận
 
-- **Xử lý dòng giỏ đã mua.** SRS và ADR ghi đây là điểm cần chốt. Cả ba bản thiết kế dùng phương án xóa đúng dòng đã mua trong giao dịch và giữ dòng không được chọn. Nhóm xác nhận phương án khi duyệt Giai đoạn 2.
 - **Triển khai Supabase và hợp đồng checkout.** Xác nhận ánh xạ tại mục 2.1, cấu hình Auth, phạm vi thu hồi và thời hạn token. Kiểm chứng thời gian chờ, hạn báo giá và cửa sổ trả kết quả tại mục 12.1. Thử role, grants, RLS qua pool, truy cập chéo shop và retry lúc commit trên môi trường được phép.
 - **Media.** Xác nhận mặc định tại mục 12.1, cách xác minh tệp phía server và transport phù hợp cho từng client. Đo độ trễ phát và ảnh hưởng cache sau khi ẩn.
 - **AI và Admin.** Xác nhận mặc định tại mục 12.1, nơi giữ bộ đếm và nhà cung cấp LLM. Chốt các trường Admin được đọc và trường nhận hàng tối thiểu dành cho Seller.

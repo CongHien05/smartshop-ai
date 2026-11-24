@@ -1,7 +1,8 @@
 # Kiến trúc hệ thống SmartShop AI
 
 - **Phiên bản** — 1.0
-- **Trạng thái** — Bản dự thảo (`Draft`), chờ nhóm xem xét.
+- **Trạng thái** — Đã phê duyệt (`Approved`).
+- **Ngày phê duyệt của nhóm** — 24/11/2026.
 - **Giai đoạn** — 2.1, thiết kế kiến trúc tổng thể cho MVP Mức 2.
 
 ## 1. Mục tiêu và phạm vi
@@ -191,10 +192,9 @@ thuộc P1, giữ ở phạm vi SRS.
   là lớp bảo vệ cuối cùng. Nếu lượng tồn cuối bị tranh mua, chỉ giao dịch đủ điều kiện được ghi.
   [Khóa hàng trong PostgreSQL](https://www.postgresql.org/docs/current/explicit-locking.html)
 - Cùng một giao dịch ghi một đơn thuộc Seller, snapshot tên, đơn giá và số lượng, tổng tiền VND
-  tính ở backend, thanh toán mô phỏng, cập nhật tồn và kết quả idempotency. Phương án trong
-  Database và API là xóa đúng dòng giỏ đã mua trong giao dịch, giữ nguyên dòng không được chọn.
-  Chỉ trả thành công sau commit. Lỗi giữa giao dịch hoàn tác mọi thay đổi nghiệp vụ. Nhóm cần
-  xác nhận phương án xóa dòng giỏ đã mua khi phê duyệt Giai đoạn 2 theo `D-003` và ADR-001.
+  tính ở backend, thanh toán mô phỏng, cập nhật tồn và kết quả idempotency. Theo quyết định
+  đã được nhóm phê duyệt ngày 24/11/2026, giao dịch xóa đúng các dòng giỏ đã mua và giữ nguyên
+  các dòng khác. Chỉ trả thành công sau commit. Lỗi giữa giao dịch hoàn tác mọi thay đổi nghiệp vụ.
 - Customer hủy đơn của mình qua `PATCH /orders/{id}/cancel`. Trong một giao dịch, khóa hàng
   đơn, kiểm tra chủ đơn và chuyển có điều kiện từ `pending` sang `cancelled`. Chỉ giao dịch
   chuyển trạng thái thành công được hoàn kho theo số lượng snapshot. Thao tác Seller xác nhận
@@ -426,7 +426,7 @@ Các ca kiểm thử chi tiết nằm trong mục 9 của SRS 1.1.
 | --- | --- |
 | Kiến trúc `D-001` và ranh giới Backend API | Xác nhận Modular Monolith TypeScript trên Supabase Edge Functions, Web Next.js, Expo mobile, PostgreSQL và Storage. Xác nhận phương án ở mục 2 và 6, kiểm chứng hai route Edge, kết nối qua pool và ngữ cảnh RLS. |
 | Phiên, email và trường dữ liệu Admin | Chốt phạm vi thu hồi refresh token, thời hạn access token và nhu cầu kiểm tra thu hồi tức thời. Chọn cấu hình cookie, lưu phiên mobile, email khôi phục cho demo và danh sách trường Admin được đọc. |
-| Đối chiếu checkout | Chốt cách nhận diện lựa chọn, đối chiếu thay đổi giá và giỏ lúc xác nhận, biểu diễn số tiền và xử lý dòng đã mua. Các dòng không được chọn giữ nguyên theo SRS. |
+| Đối chiếu checkout | Kiểm chứng cách nhận diện lựa chọn, đối chiếu thay đổi giá và giỏ lúc xác nhận và biểu diễn số tiền. Quy tắc xóa đúng dòng đã mua đã được phê duyệt. |
 | Idempotency và khôi phục | Xác nhận hợp đồng ở mục 7 và API Design. Kiểm chứng khóa hàng, biên lưu kết quả và lần gửi lại khi kết quả commit chưa rõ. |
 | Phương án media | Chốt định dạng, giới hạn `D-005`, cách xác minh duration/codec, chính sách link phát và cache khi ẩn, cùng ngưỡng số liệu để xem xét dịch vụ chuyên dụng. |
 | AI và chi phí demo | Chọn nhà cung cấp và mô hình dựa trên tiếng Việt, giá, độ trễ và cách xử lý dữ liệu, chốt hạn mức và phương án lỗi. Thống nhất ngân sách, dữ liệu mẫu và số lượt phát thử. |

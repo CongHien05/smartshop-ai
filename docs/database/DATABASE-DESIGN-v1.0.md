@@ -1,7 +1,8 @@
 # Thiết kế cơ sở dữ liệu và ERD — SmartShop AI
 
 - **Phiên bản** — 1.0
-- **Trạng thái** — Bản dự thảo (`Draft`).
+- **Trạng thái** — Đã phê duyệt (`Approved`).
+- **Ngày phê duyệt của nhóm** — 24/11/2026.
 - **Giai đoạn** — 2.2, thiết kế dữ liệu cho MVP Mức 2.
 
 ## 1. Tổng quan cơ sở dữ liệu
@@ -18,7 +19,7 @@ và các bảng nền tảng do Supabase quản lý nằm ngoài số đếm. AI
 liệu tổng hợp từ các bảng nghiệp vụ hiện có.
 
 Căn cứ chính là SRS 1.1, hiến chương 0.3.0 và ADR-001 được phê duyệt Giai đoạn 1.
-Kiến trúc hệ thống 1.0 là định hướng kỹ thuật ở trạng thái Draft.
+Kiến trúc hệ thống 1.0 thuộc bộ thiết kế được nhóm phê duyệt ngày 24/11/2026.
 [SRS 1.1](../SRS-SmartShop-AI-v1.1.md) ·
 [Hiến chương](../../.specify/memory/constitution.md) ·
 [ADR-001](../decisions/ADR-001-mvp-scope.md) ·
@@ -987,4 +988,4 @@ vẫn giữ lịch sử sản phẩm, trạng thái và đối soát đơn. Vi�
 | Checkout và idempotency | Bỏ `claim_token`, lease và chỉ mục theo lease. Giữ bản ghi dấu vân tay đã commit, dùng khóa hàng và đọc lại trạng thái. Cách này giữ khả năng phân biệt payload trong lúc đang chạy và phục hồi sau rollback với ít trạng thái hơn. Chốt đối soát timeout và từ chối tái sử dụng khóa sau hạn. |
 | Tồn kho | Làm rõ thứ tự khóa giữa checkout, chỉnh tồn, xác nhận và hủy. Giữ khóa đơn làm điểm cạnh tranh trạng thái và bổ sung kiểm tra tồn cũ khi Seller chỉnh. Thêm ca kiểm thử cho chờ khóa, biên kiểu số, hủy lặp và lỗi giữa giao dịch. |
 | Tiền và lưu dữ liệu | Chuẩn hóa VND nguyên bằng `bigint`, tính trung gian chính xác đủ rộng và kiểm tra cận. Đề xuất chính sách tối thiểu cho địa chỉ, snapshot, audit và khóa checkout. |
-| Mô hình và phạm vi | Giữ 16 bảng P0, 4 bảng P1, các khóa quan hệ, bất biến nghiệp vụ và mã yêu cầu đã duyệt. Giữ trạng thái Draft để nhóm rà soát giải pháp và các điểm cần xác nhận. |
+| Mô hình và phạm vi | Giữ 16 bảng P0, 4 bảng P1, các khóa quan hệ, bất biến nghiệp vụ và mã yêu cầu đã duyệt. Nhóm đã phê duyệt bộ thiết kế ngày 24/11/2026. Các giả định trên Supabase vẫn cần kiểm thử trong Giai đoạn 3. |
