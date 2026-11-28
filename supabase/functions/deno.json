@@ -1,0 +1,5 @@
+{
+  "tasks": {
+    "test:foundation": "deno test --cached-only --no-lock --no-prompt --allow-read=../config.jsonc,../tests/fixtures ../tests/edge"
+  }
+}

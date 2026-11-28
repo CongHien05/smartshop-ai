@@ -1,0 +1,9 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Local configuration identifier. The hosted target is selected separately.
+  "project_id": "smartshop-ai-dev",
+  "api": {
+    // Keep the application schema app outside the Data API.
+    "schemas": ["public", "graphql_public"]
+  }
+}

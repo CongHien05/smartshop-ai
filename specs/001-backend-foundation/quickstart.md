@@ -1,11 +1,11 @@
 # Hướng dẫn kiểm chứng — Backend Foundation Cloud-first
 
-**Trạng thái** — Các bước dưới đây dành cho giai đoạn được phê duyệt. Người dùng đã tạo `smartshop-ai-dev` (Mumbai) và quan sát Healthy trên Dashboard. Tất cả kiểm chứng CLI, DB, JWT, RLS, gateway, Storage và khôi phục vẫn **NOT VERIFIED**.
+**Trạng thái** — Phạm vi được duyệt là `smartshop-ai-dev` (Mumbai). Hồ sơ T001 ghi bằng chứng CLI và quyền xem project. Quyền ghi Cloud cùng các ca DB, JWT, RLS, Supavisor, gateway, Storage và khôi phục vẫn **NOT VERIFIED**.
 
 ## 1. Chuẩn bị CLI và config
 
 1. B ghi phê duyệt theo Hiến chương I, phiên bản và phạm vi Dev/Test trong hồ sơ T001. Dùng Node 24 và pin Supabase CLI **3.4.0**. Khi đã được phép tải gói lần đầu, kiểm `npx --package=supabase@3.4.0 -- supabase --version`. Lệnh này có thể tải gói qua npm. Ghi đầu ra `3.4.0`, giữ pin cho mọi lệnh bên dưới. [Cài CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) · [Release 3.4.0](https://github.com/supabase/cli/releases/tag/v3.4.0)
-2. T002 quản lý `supabase/config.jsonc` trong Git. Ở bản 3.4.0, `npx supabase@3.4.0 init` tạo cấu hình trong checkout, không tạo project Cloud. Chỉ chạy khi T002 được mở. Dùng JSONC duy nhất, bỏ giá trị nhạy cảm khỏi config. Giai đoạn này hoãn Supabase Local, Docker và WSL 2.
+2. T002 quản lý duy nhất `supabase/config.jsonc` trong Git. `project_id` là định danh cấu hình cục bộ. Đích Cloud được xác nhận theo ref riêng ở mục 2. `app` nằm ngoài Data API và cấu hình này không đặt redirect Auth hay khai báo Edge Functions. Từ gốc repository, chạy `npx supabase@3.4.0 config validate` để kiểm cú pháp và schema cục bộ. Bỏ tùy chọn `--resolve-env` để tránh đọc `.env`. [Định dạng cấu hình](https://supabase.com/docs/guides/local-development/cli/config-formats) · [Tham chiếu `config validate`](https://supabase.com/docs/reference/cli/supabase-config#supabase-config-validate)
 3. T003 kiểm ignore cho env thật và metadata link Supabase, như `supabase/.temp/`, trước khi link hoặc lưu cấu hình thật. Tách quyền CLI/Dashboard, migration/bootstrap và runtime. Runtime nghiệp vụ chỉ dùng `app_runtime` theo Database Design, còn `service_role` giới hạn ở tác vụ server được duyệt. A chỉ nhận cấu hình công khai cho Web/Expo và tài khoản Auth giả qua kênh được phép.
 
 ## 2. Xác nhận đích và xem trước migration
@@ -28,7 +28,7 @@ npx supabase@3.4.0 db push --dry-run --skip-vault "--remote=$DevProjectRef"
 
 ## 3. Kiểm chứng ngoại tuyến và trên Cloud Dev/Test
 
-1. Rà SQL, config, 38 cặp route và fixture/mock ngoại tuyến. Khi có Deno và bộ ca T017–T020, chạy `deno task --config supabase/functions/deno.json test:foundation`. Ghi rõ ca nào chạy bằng mock.
+1. Từ gốc repository, chạy `deno task --config supabase/functions/deno.json test:foundation`. T002 dùng Deno 2.9.8 để chạy smoke test và xác nhận điểm chạy ngoại tuyến. Bộ kiểm tìm ca trong `supabase/tests/edge`, dùng gói đã có trong cache, và chỉ cấp quyền đọc cấu hình cùng thư mục fixture. Các task sau bổ sung ca fixture/mock theo phạm vi được duyệt. [Tham chiếu `deno task`](https://docs.deno.com/runtime/reference/cli/task/)
 2. Sau khi áp dụng migration và bootstrap giả riêng đã được duyệt ở T010, xác minh thiết lập từ đích trống, đúng 16 bảng P0, FK/CHECK/UNIQUE và fixture theo vai trò. T011 diễn tập khôi phục từ bản sao lưu DB/seed riêng trên đích Cloud Dev/Test cách ly đã duyệt. Trước ca thử, B xác nhận phương thức khôi phục không phụ thuộc Docker và cách giữ dữ liệu giả, khóa ngoại Auth cùng quyền DB. `supabase db dump` của CLI dùng container. Khôi phục từ Dashboard sang project mới cần gói trả phí có physical backups và quyền riêng. Đối chiếu lại dữ liệu và ràng buộc. Thiếu đích, phương thức hoặc quyền thì giữ BF-AC-01 **NOT VERIFIED**. [Tham chiếu db dump](https://supabase.com/docs/reference/cli/supabase-config#supabase-db-dump) · [Điều kiện khôi phục từ Dashboard](https://supabase.com/docs/guides/platform/clone-project)
 3. T016 kiểm JWT thật, TTL Dev/Test, TLS và Supavisor transaction mode qua role hạn quyền. Kiểm ca chặn schema `app` qua Data API, ngữ cảnh thiếu/sai, hai tài khoản và Guest qua commit/rollback. T019 ghi riêng ca gateway và handler. T021 kiểm quyền private Storage, đối tượng khác shop, hết hạn, ghi đè và cache. Xác nhận riêng phạm vi test có ghi trước khi chạy.
 4. Ca đăng xuất đầy đủ thuộc feature tài khoản. Foundation ghi JWT trước/sau hạn và xác nhận cấu hình Dev/Test. Kiểm phạm vi `scope: 'local'` với phiên bản SDK trước khi triển khai đăng xuất.
