@@ -1,7 +1,7 @@
 # Backend Foundation — Kiểm tra sẵn sàng môi trường T001
 
 **Ngày kiểm tra** — 28/11/2026 (Asia/Bangkok) · **Phụ trách** — Thành viên B
-**T001 — BLOCKED.** Audit và mẫu bằng chứng đã hoàn thành. Chưa có bản ghi phê duyệt triển khai của trưởng nhóm trong tài liệu đã kiểm, toolchain local còn thiếu và phạm vi truy cập Supabase Dev/Test chưa được xác nhận. Trạng thái này chưa cho phép mở T002/T003 theo quan hệ phụ thuộc trong kế hoạch.
+**T001 — DONE.** Xem [nghiệm thu cuối tại §16](#16-kết-luận-sẵn-sàng-t001--29112026). Kết quả audit ban đầu và các lần gỡ chặn được lưu bên dưới.
 
 ## 1. Kiểm kê môi trường
 
@@ -189,3 +189,154 @@ Các phiên bản đề xuất chưa được cài hoặc xác minh chạy cùng
 - **T002** chờ T001 đủ bằng chứng, Supabase CLI và Docker Engine local khả dụng, phiên bản Deno được chốt và máy đáp ứng điều kiện Windows/container.
 - **T003** chờ T001 đủ bằng chứng. Chuẩn bị ignore và mẫu env dùng placeholder theo tên cấu hình đã thống nhất. Kiểm ignore trước khi lưu cấu hình thật.
 - **T001 — BLOCKED.** Ô T001 vẫn mở. Các nghiệm thu môi trường local chạy thật, hosted, JWT, RLS và Supavisor vẫn **NOT VERIFIED**.
+
+## 14. Cập nhật Cloud-first — 29/11/2026
+
+Mục này cập nhật điều kiện đang áp dụng. Các mục audit local, lỗi ref và đề xuất toolchain cũ ở trên là bằng chứng lịch sử.
+
+### 14.1. Kiểm kê repository và bằng chứng dự án
+
+| Hạng mục | Trạng thái | Căn cứ |
+| --- | --- | --- |
+| Git trên clone mới | READY | `smartshop-ai-clean`, nhánh `chore/be-t001-environment`, HEAD `84f4b26`, working tree sạch trước cập nhật. Ref `origin/main` cục bộ phân giải được tới `4daa4bb`. BF-02 và hồ sơ T001 đã có. Bảy tài liệu Approved khớp mốc `40f1906`. |
+| Cloud Dev/Test | Do người dùng quan sát | Người dùng đã tạo `smartshop-ai-dev`, vùng **South Asia (Mumbai)**, mục đích Development/Testing, chỉ dữ liệu giả. Người dùng quan sát Healthy trên Dashboard và cho biết đã có URL cùng publishable key. |
+| Local và công cụ | Điều kiện local đã hoãn | Giai đoạn này dùng Cloud Dev/Test. Docker/WSL 2 không còn là điều kiện mở T002/T003. Node `24.14.1`, npm `11.11.0`, pnpm `11.25.0` và Specify `1.4.4` đã kiểm. Supabase CLI và Deno hiện không tìm thấy trên PATH. |
+| CLI và runtime Cloud | NOT VERIFIED | Chưa đăng nhập, link, đối chiếu ref/quyền, kiểm lịch sử migration/dry-run hoặc chạy DB/JWT/RLS/Edge/Storage/Supavisor. Dashboard Healthy là bằng chứng người dùng báo về dự án. |
+| Phê duyệt | NEEDS APPROVAL | Trưởng nhóm phê duyệt đặc tả trước khi viết mã theo Hiến chương I. Duyệt BF-01 của Backend Lead và quyết định đổi sang Cloud chưa thay bản ghi đó. Backend Lead review lại BF-02, đặc biệt bằng chứng T010/T011 và đích phục hồi. |
+
+### 14.2. Công cụ, quyền và điều kiện trước migration
+
+- Phương án mới pin Supabase CLI **3.4.0**, dùng `npx supabase@3.4.0` từ Node 24 và một tệp `supabase/config.jsonc`. Cần quyền tải gói trước khi kiểm phiên bản. Deno dùng cho ca ngoại tuyến ở mốc liên quan. B xác minh phiên bản trước khi áp dụng kế hoạch mới. [Cài CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) · [Release 3.4.0](https://github.com/supabase/cli/releases/tag/v3.4.0)
+- B quản lý Dev/Test, secrets và thực hiện triển khai trong phạm vi được cấp. Người quản lý dự án xác nhận quyền đọc CLI và quyền riêng cho migration, Auth/Storage hoặc Edge. Tách quyền quản trị/migration/bootstrap khỏi runtime hạn quyền `app_runtime`. `service_role` không dùng cho runtime nghiệp vụ. A nhận cấu hình công khai của Dev/Test và tài khoản thử qua kênh được phép.
+- Trước thao tác remote, B đối chiếu project ref với Dashboard, xác nhận quyền và đích Cloud Dev/Test, kiểm ignore cho metadata liên kết, xem lịch sử migration, review nguồn SQL trong Git, chạy dry-run và có phương án sao lưu/khôi phục phù hợp. Xác nhận riêng bước ghi remote và seed giả. Dừng khi đích/quyền không rõ hoặc lịch sử lệch. Remote reset tự động nằm ngoài quy trình này. [Quickstart Cloud-first](../../specs/001-backend-foundation/quickstart.md)
+- BF-AC-01 giữ hai lần kiểm riêng. T010 cần đích đã xác minh trống. T011 cần đích Cloud Dev/Test cách ly được phê duyệt riêng để khôi phục DB/seed. Chưa xác nhận đích phục hồi. Thiếu đích hoặc chưa thực hiện thì kết quả vẫn NOT VERIFIED. BF-AC-02 và BF-AC-08 tiếp tục áp dụng cho cấu hình, log, fixture và bằng chứng đã lọc. [Plan BF-02](../../specs/001-backend-foundation/plan.md) · [Tasks](../../specs/001-backend-foundation/tasks.md)
+
+**T001 — BLOCKED.** Đã có dự án Cloud theo thông tin người dùng và clone mới giải quyết lỗi ref của workspace cũ. Cần bản ghi phê duyệt triển khai, review Cloud-first và xác minh CLI/pin, project ref, quyền, đầu mối secrets và dữ liệu thử để đóng T001. T002/T003 chờ T001. Các thao tác ghi remote còn có cổng xác nhận riêng. Checklist T001 vẫn để mở.
+
+## 15. Review sẵn sàng Cloud-first — 29/11/2026
+
+### 15.1. Bằng chứng CLI và config
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Pin CLI và Node | **READY.** Node 24.14.1, npm 11.11.0, pnpm 11.25.0. Kiểm cache mặc định offline trả `ENOTCACHED`. Sau khi được phép tải bản pin vào cache tạm, chạy `npx --yes --package=supabase@3.4.0 -- supabase --version`, nhận `3.4.0`, exit 0. Đây là xác minh binary qua npx. |
+| Chuẩn CLI v3 và JSONC | **READY về cú pháp.** Trợ giúp CLI 3.4.0 chạy thành công bằng cache offline và tắt telemetry cho phiên kiểm bằng `SUPABASE_TELEMETRY_DISABLED=1` sau khi sandbox chặn ghi tệp telemetry. Xác nhận `init` dùng `supabase/config.jsonc`, `link` nhận `--project-ref` và `migration list`/ `db push` nhận `--remote=<ref>`. `db push --help` xác nhận `--dry-run` và `--skip-vault`. Quickstart giữ JSONC duy nhất, kiểm biến đích và tách schema khỏi Vault/seed. Config dự án thật thuộc T002 và **NOT VERIFIED**. |
+| Cloud Dev/Test | **NOT VERIFIED.** Healthy của `smartshop-ai-dev` ở Mumbai là quan sát người dùng trên Dashboard. Vòng review này kiểm phiên bản và trợ giúp. Chưa dùng tài khoản Supabase, link, thử quyền DB/CLI, xem lịch sử migration từ xa hay chạy dry-run/deploy. |
+| Git và Spec Kit | `smartshop-ai-clean` ở nhánh `chore/be-t001-environment`, HEAD `84f4b26`. Giữ thay đổi Cloud-first có sẵn. Đối chiếu tài liệu, checklist và truy vết yêu cầu. |
+
+[Release CLI 3.4.0](https://github.com/supabase/cli/releases/tag/v3.4.0) · [Cú pháp và đích CLI v3](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3) · [Tham chiếu db push](https://supabase.com/docs/reference/cli/supabase-config#supabase-db-push)
+
+### 15.2. T010/T011 và tiêu chí nghiệm thu
+
+| Tiêu chí | Kết luận review và điều kiện còn lại |
+| --- | --- |
+| BF-AC-01 · T010 | Tách lần thiết lập từ trắng khỏi diễn tập khôi phục. Dashboard Healthy chưa xác nhận baseline. Cần kiểm đích được phép, xác minh schema/lịch sử, rà chuỗi SQL và dry-run trên đúng ref. Lần áp dụng và nạp seed giả cần được xác nhận riêng. Chỉ ghi đạt sau kiểm 16 bảng, các ràng buộc và fixture. |
+| BF-AC-01 · T011 | **NOT VERIFIED.** Cần đích Cloud cách ly đã được duyệt và một phương thức khôi phục dữ liệu không phụ thuộc Docker. `supabase db dump` dùng container và loại các schema do Supabase quản lý như Auth/Storage trong chế độ được mô tả. B kiểm quyền và khả năng backup của gói trước khi chọn. Phương án Dashboard khôi phục sang project mới chỉ áp dụng với physical backups trên gói trả phí và cần quyết định riêng. Phương án khác là backup/restore bằng PostgreSQL native trên đích cách ly đã duyệt, với phiên bản, phạm vi dữ liệu và cách xử lý UUID Auth/quyền DB được B đối chiếu. Ghi bằng chứng khôi phục theo Quickstart. Một lần dựng lại migration và seed riêng chưa đủ bằng chứng cho lần khôi phục. |
+| BF-AC-02/08 | Giữ lọc secrets khỏi mẫu env, fixture, log, bundle và bằng chứng. Truy vết giữ đủ 12 yêu cầu, 8 AC và 24 task. Bằng chứng quyền, dữ liệu và runtime còn NOT VERIFIED. |
+| BF-AC-03–07 | Tiêu chí giữ nguyên. JWT/RLS/Supavisor, gateway, Storage và Web/Android/iOS cần các ca thực tế trên đích được phép. Fixture/mock chỉ xác nhận bề mặt đã mô phỏng. |
+
+[Quickstart](../../specs/001-backend-foundation/quickstart.md) · [Tasks](../../specs/001-backend-foundation/tasks.md) · [CLI db dump](https://supabase.com/docs/reference/cli/supabase-config#supabase-db-dump) · [Đích khôi phục Supabase](https://supabase.com/docs/guides/platform/clone-project)
+
+### 15.3. Bản ghi phê duyệt BF-02 Cloud-first
+
+| Trường | Nội dung |
+| --- | --- |
+| Quyết định | **APPROVED WITH CONDITIONS** |
+| Người phê duyệt | **Project Lead / Backend Lead** — người dùng xác nhận trực tiếp với tư cách trưởng nhóm SmartShop AI, đồng thời là Backend Lead. |
+| Ngày xác nhận | **29/11/2026** (Asia/Bangkok) |
+| Phạm vi | **Backend Foundation Cloud-first (BF-02)** trên nhánh `chore/be-t001-environment`. Quyết định cho phép tiếp tục T001 theo các điều kiện bên dưới. |
+| Bằng chứng | Xác nhận trực tiếp của người dùng trong cuộc trò chuyện ngày 29/11/2026. Nguồn bằng chứng là cuộc trò chuyện này. |
+| Điều kiện | Xác minh môi trường Supabase Dev/Test, project ref, phạm vi quyền truy cập và quản lý secrets. Xác nhận riêng đích được phép, quyền và phạm vi tác động trước mọi thao tác ghi Cloud. T002/T003 chỉ mở khi T001 đủ bằng chứng. |
+
+> Tôi xác nhận với tư cách trưởng nhóm SmartShop AI: APPROVED WITH CONDITIONS cho BF-02 Backend Foundation Cloud-first. Ghi nhận phê duyệt vào hồ sơ dự án và tiếp tục T001.
+
+[Hiến chương I](../../.specify/memory/constitution.md) · [Checklist reviewer](../../specs/001-backend-foundation/checklists/foundation-review.md)
+
+### 15.4. Đối chiếu T001 sau phê duyệt — 29/11/2026
+
+| Hạng mục | Trạng thái và bằng chứng |
+| --- | --- |
+| Phê duyệt theo Hiến chương I | **Đã ghi nhận.** BF-02 vẫn **APPROVED WITH CONDITIONS** theo §15.3. Phạm vi và quyền thao tác Cloud được xác minh riêng. |
+| CLI 3.4.0 và chuẩn config | **READY ở mức CLI.** Kiểm trước đó qua npx từ cache ngoại tuyến trả `3.4.0`, exit 0. Trợ giúp của bản pin xác nhận JSONC, `--project-ref`, `--remote`, `--dry-run` và `--skip-vault`. Repo chưa có `supabase/config.jsonc`. Tệp cấu hình thuộc T002. |
+| Xác thực CLI và project ref | **Có bằng chứng từ Backend Lead.** B trực tiếp chạy `npx --yes supabase@3.4.0 login` và `npx --yes supabase@3.4.0 projects list` thành công. Dự án **smartshop-ai-dev**, ref `htzmsvkzbixhszmiuhuu`, vùng **South Asia (Mumbai)** xuất hiện trong danh sách tài khoản. Nguồn bằng chứng là báo cáo trực tiếp của B trong cuộc trò chuyện, còn lần audit này chỉ kiểm checkout cục bộ. |
+| Phạm vi quyền | **Đã ghi nhận khả năng xem/liệt kê project** từ `projects list`. Kết nối hay đọc dữ liệu DB, quyền ghi DB/migration và quyền deploy Edge đều **NOT VERIFIED**. B cần xác nhận từng quyền với người quản lý môi trường trước thao tác tương ứng. |
+| Metadata liên kết | **Chưa link.** B xác nhận repository chưa liên kết project. Kiểm cục bộ không thấy `supabase/.temp/project-ref` hoặc `supabase/.temp/linked-project.json`. T003 cần hoàn tất kiểm ignore trước khi link. |
+| Secrets và dữ liệu thử | **READY về phân công và quy tắc.** B quản lý secrets phía server theo OPEN-02. Dev/Test chỉ dùng dữ liệu giả. Kho secrets theo môi trường, quyền cấp thực tế, tài khoản/fixture giả và mốc thông báo A trước thay đổi cụ thể vẫn cần bằng chứng. |
+| Checklist và runtime | Checklist chất lượng tài liệu 12/12. Runtime JWT, RLS, migration, Supavisor, khôi phục và kiểm thử tích hợp vẫn **NOT VERIFIED**. |
+
+### 15.5. Ignore trước khi link
+
+Checkout hiện thiếu `.gitignore` gốc và `.env.example`. `git check-ignore --no-index` cho thấy tệp env và đường dẫn metadata Supabase đã dò đều chưa được ignore. Git chưa theo dõi tệp khớp các mẫu env hoặc metadata đã kiểm.
+
+**Quy tắc đề xuất cho T003**
+
+```gitignore
+.env
+.env.*
+!.env.example
+/supabase/.temp/
+/supabase/.branches/
+```
+
+Bộ quy tắc đã qua 14 ca kiểm đường dẫn bằng file exclude tạm, gồm env và metadata cần ignore, cùng mẫu env, config, migration và source Edge cần theo dõi. Checkout chưa áp dụng các quy tắc này. T003 kiểm lại trên `.gitignore` thực. Mẫu `.env.example` chỉ chứa tên biến và placeholder, cấu hình công khai của client chỉ gồm URL và publishable key theo BF-01.
+
+### 15.6. Đối chiếu nghiệm thu trước xác nhận kho secrets
+
+| Tiêu chí | Kết quả hiện tại |
+| --- | --- |
+| BF-AC-01 · Tái lập | Đã định danh đích Dev/Test và có bằng chứng quyền xem project. Baseline DB, lần thiết lập từ trắng và lần khôi phục DB/seed vẫn NOT VERIFIED. Ca khôi phục có đích và quyền riêng tại T011. |
+| BF-AC-02 · Bảo vệ bí mật | Đã kiểm tra tình trạng ignore và bộ mẫu đề xuất. T003 cần triển khai rule và mẫu placeholder rồi kiểm lại trên checkout trước khi link hoặc lưu cấu hình thật. Kho secrets và quyền cấp theo môi trường vẫn cần xác nhận. |
+| BF-AC-08 · Bằng chứng | Đã tách phê duyệt, kết quả CLI do B thực hiện, kiểm Git cục bộ và các ca chưa chạy. |
+
+**T001 — BLOCKED.** Đã gỡ điều kiện xác thực CLI, project ref và quyền xem dự án. Trước khi đóng T001, B cần ghi bằng chứng kho secrets/quyền cấp theo môi trường, phạm vi tài khoản/fixture giả và đầu mối hoặc mốc thông báo A. Quyền ghi DB và deploy Edge là các cổng riêng trước thao tác Cloud. T002/T003 tiếp tục theo phụ thuộc trong [Tasks](../../specs/001-backend-foundation/tasks.md). T001 vẫn để mở.
+
+## 16. Kết luận sẵn sàng T001 — 29/11/2026
+
+Mục này ghi nhận kết quả nghiệm thu cuối và thay thế kết luận tại §15.6. Phê duyệt BF-02 tại §15.3 giữ nguyên **APPROVED WITH CONDITIONS**.
+
+### 16.1. Tiêu chí đóng T001
+
+| Điều kiện chuẩn bị | Kết quả | Bằng chứng và mốc kiểm |
+| --- | --- | --- |
+| Phê duyệt và giới hạn môi trường | **PASS** | Project Lead xác nhận chỉ dùng Supabase Cloud Dev/Test `smartshop-ai-dev`, ref `htzmsvkzbixhszmiuhuu`, vùng South Asia (Mumbai), trong phạm vi Backend Foundation Cloud-first. Mỗi thao tác ghi Cloud cần xác nhận lại đích, quyền và phạm vi. |
+| CLI và quyền xem project | **PASS** | Đã kiểm pin CLI 3.4.0 và chuẩn JSONC. B báo đã xác thực và liệt kê được đúng project/ref qua CLI, như §15.4. Quyền này xác nhận khả năng xem project qua CLI. Quyền đọc hoặc ghi dữ liệu DB và deploy Edge được kiểm riêng ở mốc được phép. |
+| Đầu mối secrets | **PASS** | Project Lead xác nhận thành viên B là đầu mối quyền Cloud và secrets phía server. Xác nhận phân công tách biệt với việc xác minh kho và quyền cấp thực tế. |
+| Kho secrets và phạm vi cấp quyền | **PASS ở mức chuẩn bị** | Project Lead xác nhận kho Bitwarden Dev/Test và chủ kho B. §16.2 ghi phạm vi truy cập, cơ chế cấp thủ công và giới hạn của bằng chứng. |
+| Phạm vi fixture tổng hợp | **PASS cho kế hoạch** | Quy tắc chỉ dùng dữ liệu tổng hợp và ma trận vai trò được ghi tại §16.3. Việc tạo fixture thật vẫn NOT VERIFIED và được kiểm tại task triển khai tương ứng. |
+| Quy tắc thông báo A | **PASS cho quy tắc** | B chịu trách nhiệm theo §16.4. Mỗi thông báo thật được ghi khi có đợt thay đổi cụ thể. |
+
+### 16.2. Bảng xác nhận kho secrets theo môi trường
+
+Project Lead / Backend Lead xác nhận trong cuộc trò chuyện ngày 29/11/2026 (Asia/Bangkok) rằng Thành viên B quản lý mục Dev/Test trong **Bitwarden Personal Vault**, thư mục `SmartShop AI / Dev-Test`, cho `smartshop-ai-dev` (`htzmsvkzbixhszmiuhuu`).
+
+| Môi trường | Người quản lý và phạm vi | Cơ chế cấp |
+| --- | --- | --- |
+| Cloud Dev/Test · `smartshop-ai-dev` | Thành viên B sở hữu kho cá nhân, quản lý và cấp cấu hình cho tác vụ backend được phép trên đúng project ref. A chỉ nhận URL và publishable key qua kênh bàn giao cấu hình công khai. | B lấy từng mục thủ công khi có tác vụ được phép và cấp vào phiên CLI, phiên quản trị DB hoặc cấu hình server tương ứng. Tách các phiên và quyền theo mục đích. Giữ giá trị bí mật ngoài Git, log và gói client. |
+| Production hoặc ref khác | Ngoài phạm vi T001. | Đích khác cần quyết định riêng của Project Lead. |
+
+| Trạng thái bằng chứng | Ghi nhận |
+| --- | --- |
+| **Project Lead xác nhận đã lưu** | Các mục `Supabase Dev Database Password`, `Supabase Backend Secret Key` và mục `Supabase CLI Access Token` nếu mục này chứa token thực tế. Sự hiện diện của token thực tế trong mục CLI chưa được xác nhận riêng. |
+| **Codex đối chiếu dữ kiện không nhạy cảm** | Tên môi trường và project ref khớp với hồ sơ CLI tại §15.4. Hồ sơ chỉ ghi nhận tên mục, chủ kho và phạm vi cấp thủ công từ xác nhận của Project Lead. Codex kiểm tài liệu cục bộ và ghi nhận kho theo nguồn này. |
+| **Quyền và thao tác Cloud chưa được kiểm thử** | Kết nối DB, quyền ghi DB, migration, seed, thay đổi Auth/Storage và deploy Edge vẫn **NOT VERIFIED**. B xác nhận riêng đích, quyền và phạm vi trước mỗi thao tác ghi Cloud. |
+
+B dùng phiên Supabase CLI đã xác thực cho tác vụ CLI được phép. Database password dành cho tác vụ quản trị DB được duyệt. Backend secret key chỉ dùng ở phía server cho tác vụ đặc quyền đã duyệt, ngoài đường chạy nghiệp vụ dùng `app_runtime`.
+
+### 16.3. Kế hoạch fixture Dev/Test
+
+| Vai trò | Số lượng | Phạm vi thử |
+| --- | --- | --- |
+| Guest | 1 ngữ cảnh | Dùng phiên chưa đăng nhập để kiểm bề mặt công khai. |
+| Customer | 2 tài khoản | Hai chủ sở hữu độc lập, dùng để kiểm cặp ca cùng chủ và khác chủ. |
+| Seller | 2 tài khoản, 2 shop | Mỗi tài khoản thuộc một shop riêng, dùng để đối chiếu truy cập chéo shop. |
+| Admin | 1 tài khoản | Vai trò Admin nghiệp vụ, giới hạn theo spec. |
+
+Tất cả danh tính và dữ liệu nghiệp vụ dùng fixture tổng hợp. B ghi bí danh ca kiểm và vai trò, giữ thông tin đăng nhập thử trong kênh đã được cấp quyền. **Tạo fixture thực tế — NOT VERIFIED.** T010 thực hiện bootstrap dữ liệu giả sau khi đích và quyền được xác nhận. Các ca JWT/RLS chạy tại mốc tương ứng.
+
+### 16.4. Quy tắc thông báo A và thứ tự trước link
+
+- B thông báo A qua GitHub trước khi xác nhận thao tác reset DB, thay đổi Auth hoặc thay đổi gây ảnh hưởng tích hợp. Thông báo ghi bí danh đích, cửa sổ dự kiến theo Asia/Bangkok, phạm vi ảnh hưởng, cách phục hồi và thời điểm A có thể kiểm lại. Sau thao tác, B ghi kết quả và trạng thái sẵn sàng. Thông báo không thay thế quyền hoặc xác nhận thao tác Cloud.
+- Chuỗi phụ thuộc giữ nguyên **T001 → T003 → link**, với T002 và T003 chạy song song sau T001. T001 dùng bằng chứng `projects list` chỉ đọc từ phiên được phép và bằng chứng đã lọc về secrets. T003 tạo và kiểm `.gitignore`/`.env.example`; bộ mẫu ở §15.5 đã thử trên file exclude tạm. Link chỉ sau khi quy tắc thực tế của T003 đạt và đích/quyền được xác nhận. [Tasks T001/T003](../../specs/001-backend-foundation/tasks.md) · [Plan BF-02](../../specs/001-backend-foundation/plan.md) · [Quickstart](../../specs/001-backend-foundation/quickstart.md)
+- BF-AC-01 theo dõi lần thiết lập và khôi phục thật ở T010/T011. BF-AC-02 theo dõi ignore/mẫu ở T003 và đầu ra runtime tại mốc kiểm. BF-AC-08 dùng bằng chứng có nguồn theo từng mốc. Baseline DB, migration, JWT, RLS, Supavisor, Edge, khôi phục và tích hợp vẫn **NOT VERIFIED**. T011 chưa có đích khôi phục cách ly được duyệt trong phạm vi hiện tại. Các ca này không thay thế bằng chứng chuẩn bị của T001.
+
+**T001 — DONE.** Bằng chứng chuẩn bị đáp ứng BF-AC-01/02/08 trong phạm vi T001. T002 và T003 có thể bắt đầu song song theo Plan. Link chờ T003 kiểm ignore và xác nhận đích/quyền. Mỗi thao tác ghi Cloud tiếp tục qua cổng xác nhận riêng.
