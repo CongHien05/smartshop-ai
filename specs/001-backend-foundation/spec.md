@@ -1,7 +1,9 @@
 # Đặc tả tính năng — Backend Foundation
 
-**Nhánh** — `001-backend-foundation` · **Ngày tạo** — 28/11/2026
-**Trạng thái** — Bản nháp chờ duyệt · **Chủ trì** — B (Backend) · **Review phần dùng chung** — A (Frontend)
+**Nhánh đặc tả gốc** — `001-backend-foundation` · **Ngày tạo** — 28/11/2026
+**Trạng thái BF-01** — Approved by Backend Lead · **Ngày** — 28/11/2026
+
+**Phạm vi phê duyệt** — Yêu cầu Backend Foundation, năm quyết định phối hợp đã ghi và điều kiện bàn giao sang BF-02. Ý kiến A được dẫn theo lượt review OPEN-01–05. Các điều kiện triển khai và nghiệm thu thực tế chờ bằng chứng.
 
 ## Bối cảnh, mục tiêu và phạm vi
 
@@ -9,7 +11,7 @@ A và B cần một nền tảng dùng chung có thể tái lập để triển 
 
 - **Trong phạm vi** — Thiết lập môi trường phát triển/kiểm thử được phép và tái lập dữ liệu mẫu. Kiểm chứng cấu hình công khai, bí mật phía server, Auth ở mức danh tính, schema, grants, RLS, ngữ cảnh theo giao dịch, routing/contract API, vùng Storage riêng tư và bàn giao tích hợp A/B.
 - **Ngoài phạm vi** — Toàn bộ luồng nghiệp vụ đăng ký/khôi phục tài khoản, duyệt Seller, catalog, giỏ và checkout, quản lý đơn, tải/xác minh/hiển thị video, AI Chat và quản trị được nghiệm thu ở các feature tương ứng. Foundation dùng fixture và các ca đại diện theo contract để kiểm ranh giới. P1 và thanh toán thật nằm ngoài phạm vi. Ca kiểm chứng dùng route Approved hoặc bộ kiểm thử nội bộ, không mở endpoint kiểm thử.
-- **Căn cứ** — Các bất biến từ bộ thiết kế Approved được dẫn chiếu bên dưới. Các yêu cầu và tiêu chí riêng của Foundation là bản nháp để nhóm duyệt. Các quyết định gắn `OPEN` cần chủ sở hữu xác nhận, còn các giả định phải có bằng chứng khi kiểm chứng.
+- **Căn cứ** — Các bất biến từ bộ thiết kế Approved được dẫn chiếu bên dưới. Quyết định đã chốt, điều kiện thực thi và kết quả kiểm chứng có trạng thái riêng.
 
 ## Làm rõ
 
@@ -17,20 +19,28 @@ A và B cần một nền tảng dùng chung có thể tái lập để triển 
 
 - **Phạm vi dữ liệu nghiệp vụ** — Database §3–4 là danh sách 16 bảng cần đối chiếu. Auth và Storage có dữ liệu nền tảng nằm ngoài số đếm.
 - **Phạm vi hợp đồng** — API §4 là bảng chuẩn của 38 cặp method/path. Auth SDK và thao tác trực tiếp với đối tượng Storage có đường gọi riêng. Kiểm chứng đại diện sử dụng route Approved hoặc bộ kiểm thử nội bộ.
-- **Phiên đăng nhập** — UC-01 và ADR-001 §2 xác định ba kết quả cần phân biệt. Phạm vi thu hồi cụ thể và việc từ chối access token trước khi hết hạn vẫn OPEN.
+- **Phiên đăng nhập** — UC-01 và ADR-001 §2 yêu cầu kiểm riêng phiên cục bộ, refresh token và access token đã cấp. Phạm vi phiên được ghi trong quyết định OPEN-03 bên dưới.
 - **Bằng chứng thật** — Review Phase 2 §5 yêu cầu JWT thật và vai trò DB hạn quyền, có kiểm tra chéo shop và tái sử dụng kết nối. SRS NFR-001 yêu cầu bằng chứng Web/Android và ghi riêng phần iOS.
 
-### Quyết định còn mở để A/B review
+### Quyết định đã chốt
 
-| Mã | Câu hỏi cần nhóm quyết định | Người chuẩn bị và điểm chốt |
-| --- | --- | --- |
-| OPEN-01 | Môi trường Supabase dev/test nào được phép, ai quản lý quyền và ai giữ bằng chứng? | B đề xuất phạm vi truy cập, tái lập và quản lý dự án. A xác nhận nhu cầu tích hợp. Ghi owner và điều kiện cấp quyền khi duyệt đặc tả, xác nhận môi trường cụ thể trước kiểm chứng. |
-| OPEN-02 | Ai cấp, lưu, thay và thu hồi secrets theo từng môi trường, và cấu hình công khai nào được A nhận? | B đề xuất quy trình secrets, A review phần chia sẻ và cấu hình build. Ghi chính sách và đầu mối trước khi cấp quyền hoặc chia sẻ cấu hình. |
-| OPEN-03 | Thu hồi refresh token trong phạm vi nào, access token có hiệu lực bao lâu và có yêu cầu từ chối sớm hay không? | A/B review tác động lên client và backend. Chốt trước Plan nếu tác động hợp đồng hay tiêu chí nghiệm thu Foundation. Ca đăng xuất đầy đủ thuộc feature tài khoản. |
-| OPEN-04 | Ai sửa và duyệt mỗi phần của contract/file dùng chung, và bộ bàn giao nào đủ cho A bắt đầu đối chiếu? | B gửi bảng route, schema tham chiếu, fixture và tiêu chí ca đại diện. A xác nhận owner và điều kiện chấp nhận. Chốt ranh giới ở review đặc tả, ghi thiết kế bàn giao ở Plan. |
-| OPEN-05 | Nhóm chọn ca quyền/RLS và ngữ cảnh nào để chứng minh mức bao phủ, và chạy bộ ca chung trên trình duyệt, thiết bị thật nào? | B đề xuất ma trận theo vai trò, chủ tài nguyên và commit/rollback. A đề xuất trình duyệt, thiết bị Android và điều kiện chạy iOS. Chốt bộ ca, người chạy và cách ghi ca chưa kiểm chứng trước nghiệm thu. |
+Ý kiến review của A đồng ý với hướng xử lý và nêu các điều kiện tích hợp. B ghi các điều kiện đó vào đặc tả theo chỉ đạo cộng tác hiện hành.
 
-Các giá trị giới hạn, timeout, thời hạn cấp quyền Storage và cơ chế kiểm chứng tệp được xử lý ở Plan hoặc feature liên quan theo API §12.1. Danh sách trường Admin/Seller và quyết định LLM được chốt trước feature chịu ảnh hưởng. Trạng thái OPEN chưa ghi nhận đồng thuận.
+| Mã | Quyết định và trách nhiệm |
+| --- | --- |
+| OPEN-01 | B quản lý Supabase Dev/Test và thông báo A trước khi reset dữ liệu hoặc đổi cấu hình Auth ảnh hưởng tích hợp. B bàn giao URL, publishable key, fixture giả và thiết lập redirect Web/deep link Expo. Nhóm xác nhận môi trường, đường dẫn và tài khoản thử theo vai trò trước khi kiểm thử. |
+| OPEN-02 | B quản lý secrets phía server theo từng môi trường. Cấu hình Supabase phía client của A chỉ gồm URL và publishable key. JWT và refresh token của phiên, khóa đặc quyền, DSN và secrets bị loại khỏi Git, log, fixture và bằng chứng. |
+| OPEN-03 | Đăng xuất giới hạn ở phiên hiện tại. Web/Expo xóa phiên và dữ liệu riêng tư cục bộ kể cả khi mất mạng, dùng `AUTH_REVOCATION_UNCONFIRMED` nếu chưa xác nhận thu hồi. Sau khi dịch vụ xác nhận, refresh token của phiên hiện tại bị từ chối. Access token đã cấp có thể còn hiệu lực tới hạn. Foundation chưa yêu cầu từ chối sớm. B và A xác nhận `scope: 'local'` với phiên bản SDK đã chọn trước khi triển khai luồng đăng xuất. B ghi và kiểm chứng thời hạn JWT Dev/Test. |
+| OPEN-04 | A sở hữu `apps/web/`, `apps/mobile/` và client adapters. B sở hữu `supabase/`, migrations, Edge Functions và backend tests. A/B tự review phần mình, đồng bộ qua GitHub và đối chiếu shared contracts, workspace config và specs tại mốc tích hợp. PR Backend do B review trong phạm vi sở hữu. Thay đổi contract hoặc thiết kế Approved cần nhóm quyết định. B bàn giao bảng endpoint, fixture, ví dụ phản hồi, mã lỗi, header, bằng chứng và trạng thái từng route. |
+| OPEN-05 | B kiểm JWT/RLS/Edge/DB/Storage. A kiểm Web trên trình duyệt và Expo trên thiết bị Android thực. A/B chạy cùng ít nhất một ca PUB, một ca bảo vệ và một ca lỗi qua Edge, Web và Android khi adapter sẵn sàng. iOS có báo cáo riêng cho bản dựng và các ca đã chạy. Ca chưa chạy ghi **chưa kiểm chứng**. |
+
+Bàn giao ghi route **đã khai báo** trong ma trận, **mock** bằng fixture, **handler hoạt động** khi có bằng chứng trực tiếp và **đã tích hợp** khi có bằng chứng qua client. Ma trận giữ nguyên API Design 1.0 và ghi riêng bề mặt đã kiểm.
+
+### Điều kiện thực thi cần xác nhận
+
+- Trước ca hosted, B xác nhận dự án Dev/Test và quyền được phép, cấu hình Auth/redirect, tài khoản giả thử theo vai trò và đầu mối secrets. Trước ca liên nền tảng, A xác nhận trình duyệt, thiết bị và điều kiện iOS.
+- Trước khi triển khai luồng đăng xuất, xác nhận phiên bản SDK và hành vi `scope: 'local'` ở Web/Expo. Khi kiểm chứng Auth, ghi thời hạn JWT Dev/Test thực tế và kết quả trước/sau khi hết hạn. Ba kết quả UC-01 được ghi riêng trong feature tài khoản.
+- Các giá trị rate limit, timeout, thời hạn Storage và cơ chế xác minh tệp ở API §12.1 vẫn cần quyết định và bằng chứng ở giai đoạn liên quan. Danh sách trường Admin/Seller và lựa chọn LLM do feature tương ứng xử lý.
 
 ## Kịch bản vận hành và kiểm thử
 
@@ -83,10 +93,10 @@ Các giá trị giới hạn, timeout, thời hạn cấp quyền Storage và c�
 
 - **BF-FR-01 — Môi trường tái lập.** Người được phân công có thể thiết lập môi trường phát triển/kiểm thử được phép từ checkout sạch, tạo dữ liệu mẫu giả và khôi phục bộ DB/seed nền. Hướng dẫn ghi phiên bản, điều kiện truy cập, thứ tự và cách nhận biết lần tái lập đạt.
 - **BF-FR-02 — Schema P0.** Kết quả tái lập có schema `app` với đúng 16 bảng thuộc Database Design §3–4. Danh tính nghiệp vụ dùng tham chiếu Auth; kiểm kê kiểm tra khóa, quan hệ, ràng buộc và quyền theo nguồn. Các bảng do nền tảng quản lý nằm ngoài số đếm.
-- **BF-FR-03 — Danh tính và nhóm truy cập.** Supabase Auth là nguồn danh tính. Guest là truy cập ẩn danh, Customer dùng tài nguyên của mình, Seller kế thừa quyền mua và có quyền bán của shop mình, Admin có quyền rõ theo thao tác và trường được cấp. Theo UC-01, đăng xuất kết thúc phiên cục bộ kể cả khi chưa xác nhận thu hồi. Sau khi dịch vụ xác nhận, refresh token trong phạm vi thu hồi bị từ chối. Access token hết hạn bị từ chối. Hành vi trước khi hết hạn theo chính sách nhóm duyệt tại OPEN-03.
+- **BF-FR-03 — Danh tính và nhóm truy cập.** Supabase Auth là nguồn danh tính. Guest là truy cập ẩn danh, Customer dùng tài nguyên của mình, Seller kế thừa quyền mua và có quyền bán của shop mình, Admin có quyền rõ theo thao tác và trường được cấp. Theo UC-01, đăng xuất kết thúc phiên cục bộ kể cả khi chưa xác nhận thu hồi. Sau khi dịch vụ xác nhận, refresh token trong phạm vi thu hồi bị từ chối. Access token hết hạn bị từ chối. Access token đã cấp có thể còn hiệu lực tới hạn theo quyết định OPEN-03. Trường hợp chưa xác nhận thu hồi dùng `AUTH_REVOCATION_UNCONFIRMED`.
 - **BF-FR-04 — Hai điểm vào API.** Bảng Approved gồm đúng 38 cặp method/path, với 7 PUB chỉ đọc qua `api-v1-public` và 31 cặp U/C/S/A qua `api-v1-private` theo API §2.1 và §4. Khung routing kiểm được toàn bộ phân nhóm. Bằng chứng chạy dùng ca đại diện trên route Approved có handler đã được duyệt hoặc ở bộ kiểm thử nội bộ. Kết quả này không thay cho nghiệm thu các handler của từng feature.
 - **BF-FR-05 — Response và lỗi dùng chung.** Dùng quy tắc validation, `snake_case`, `data` khi có body thành công, `204` rỗng, phân trang và kiểu dữ liệu theo API §2/§5. Lỗi từ handler có `error.code`, thông báo tiếng Việt và `error.request_id` khớp `X-Request-Id`. Áp dụng `Cache-Control: no-store` và `Retry-After` theo trường hợp đã duyệt. Chi tiết lỗi nội bộ được giữ trong log đã lọc.
-- **BF-FR-06 — Bàn giao tích hợp.** A nhận tham chiếu API Design 1.0, bảng phân nhóm, fixture công khai, thông tin môi trường được chia sẻ và kết quả ca đại diện. Web gọi cùng origin qua Next.js proxy, Expo gọi trực tiếp Edge theo cùng bảng. Giữ method, path/query, body, status và các header được API §2.1 quy định. A và B dùng cùng bộ đặc tả và ca đối chiếu.
+- **BF-FR-06 — Bàn giao tích hợp.** A nhận tham chiếu API Design 1.0, bảng phân nhóm, fixture đã lọc, thông tin môi trường được chia sẻ, ví dụ phản hồi/mã lỗi/header, trạng thái route và kết quả ca đại diện. Web gọi cùng origin qua Next.js proxy, Expo gọi trực tiếp Edge theo cùng bảng. Giữ method, path/query, body, status và các header được API §2.1 quy định. A và B dùng cùng bộ đặc tả và ca đối chiếu.
 - **BF-FR-07 — Bằng chứng nghiệm thu.** Mỗi ca có mã truy vết, môi trường, vai trò, dữ liệu giả, kết quả mong đợi/thực tế và trạng thái đạt/không đạt/chưa kiểm chứng. B thu bằng chứng Supabase thật. A chủ trì bằng chứng Web/Expo. iOS ghi riêng bản dựng, thiết bị và từng luồng đã chạy.
 
 ### Yêu cầu bảo mật
@@ -147,8 +157,8 @@ Các giá trị giới hạn, timeout, thời hạn cấp quyền Storage và c�
 | Hợp đồng và bàn giao | Dẫn API Design, gửi bảng phân nhóm route, fixture đã lọc, mã lỗi/header và kết quả kiểm thử đại diện. | Review độ bao phủ hợp đồng và fixture dùng chung. Nối Web proxy, Auth và Expo adapter trong các công việc của A. |
 | Nghiệm thu nền tảng | Chạy lại ca đại diện qua Edge và cùng A đối chiếu kết quả. | Chốt trình duyệt, thiết bị và người ghi bằng chứng. Web kiểm theo phạm vi phân bổ của SRS, Expo Android kiểm vai trò thuộc phạm vi, iOS ghi riêng. |
 
-Đường dẫn `packages/contracts/`, file gốc ảnh hưởng hai bên và đặc tả dùng chung cần có đầu mối rà soát A/B. Cách phân công chi tiết chờ nhóm xác nhận theo Audit §4.
+A/B tự review phần thuộc sở hữu và đối chiếu tính tương thích của `packages/contracts/`, workspace config và specs theo mốc tích hợp. Dùng GitHub để đồng bộ các thay đổi và ghi kết quả nghiệm thu.
 
 ## Điều kiện đủ để bắt đầu Plan
 
-Trưởng nhóm phê duyệt đặc tả sau khi A review biên sở hữu, contract, phiên và điều kiện bàn giao. A/B ghi chủ sở hữu và quyết định cho những mục OPEN làm thay đổi phạm vi hoặc tiêu chí nghiệm thu. Các lựa chọn tổ chức môi trường, công cụ và thực thi có thể đưa vào Plan khi đã xác định người chịu trách nhiệm, điều kiện và cách kiểm chứng. Các ca trên hệ thống thật là tiêu chí nghiệm thu sau triển khai.
+Các quyết định ảnh hưởng phạm vi, tiêu chí nghiệm thu, bảo mật và contract đã được ghi tại mục Làm rõ. Phê duyệt Backend Lead trong phạm vi BF-01 là cổng bàn giao sang BF-02 theo yêu cầu hiện hành. Viết mã ứng dụng vẫn theo điều kiện phê duyệt của trưởng nhóm tại Hiến chương I. Điều kiện thực thi và các ca trên hệ thống thật được kiểm theo mốc tương ứng.
