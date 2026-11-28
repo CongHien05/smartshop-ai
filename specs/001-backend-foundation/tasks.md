@@ -11,7 +11,7 @@
 
 ## Giai đoạn 2 — Nền dùng chung
 
-- [ ] T004 **B** tạo migration `supabase/migrations/*_foundation_schema_roles.sql` trong Git cho schema `app`, vai trò, chủ đối tượng và quyền mặc định từ chối. **Phụ thuộc** T002/T003. **AC** BF-AC-01/03, schema ngoài Data API, runtime/writer tách biệt và không có quyền rộng. **Kiểm** rà SQL và quyền theo DB §8.1 trước áp dụng. Đối chiếu Data API, chủ và quyền mặc định trên Cloud sau cổng migration. **Yêu cầu** BF-FR-02, BF-SR-03.
+- [x] T004 **B** tạo migration `supabase/migrations/*_foundation_schema_roles.sql` trong Git cho schema `app`, vai trò, chủ đối tượng và quyền mặc định từ chối. **Phụ thuộc** T002/T003. **AC** BF-AC-01/03, schema ngoài Data API, runtime/writer tách biệt và không có quyền rộng. **Kiểm** rà SQL và quyền theo DB §8.1 trước áp dụng. Đối chiếu Data API, chủ và quyền mặc định trên Cloud sau cổng migration. **Yêu cầu** BF-FR-02, BF-SR-03. **Bằng chứng** SQL và ACL đã kiểm trên PostgreSQL 17.12 cục bộ. Triển khai và quyền trên Supabase Cloud vẫn **NOT VERIFIED**.
 
 ## Giai đoạn 3 — US1 · Tái lập môi trường và dữ liệu mẫu (P0)
 
