@@ -1,0 +1,12 @@
+# Local environment files at any depth. Track placeholder examples only.
+.env
+.env.*
+*.env
+*.env.*
+.envrc
+.envrc.*
+!*.env.example
+
+# Supabase CLI link and local branch metadata.
+/supabase/.temp/
+/supabase/.branches/
