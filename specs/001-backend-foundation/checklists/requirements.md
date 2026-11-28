@@ -12,7 +12,7 @@
 
 ## Độ đầy đủ của yêu cầu
 
-- [ ] Các quyết định liên nhóm ảnh hưởng bảo mật hoặc phạm vi nghiệm thu đã được xác nhận.
+- [x] Các quyết định liên nhóm ảnh hưởng bảo mật hoặc phạm vi nghiệm thu đã được xác nhận.
 - [x] Các yêu cầu Foundation có mã, hành vi quan sát được và tiêu chí đối chiếu.
 - [x] Các tiêu chí thành công có số đếm hoặc điều kiện đạt cụ thể.
 - [x] Các tiêu chí tập trung vào kết quả, giữ các ràng buộc thiết kế có nguồn.
@@ -31,4 +31,5 @@
 ## Ghi chú
 
 - Checklist này rà chất lượng văn bản theo `$speckit-specify` và `$speckit-clarify`. Kết quả nghiệm thu hệ thống được ghi ở giai đoạn kiểm chứng.
-- B chủ trì bản nháp. A review phần dùng chung và trưởng nhóm phê duyệt đặc tả theo hiến chương.
+- B ghi phê duyệt đặc tả trong phạm vi Backend ngày 28/11/2026. Ý kiến review của A áp dụng cho OPEN-01–05. Điều kiện phê duyệt trước khi viết mã ứng dụng theo Hiến chương I được giữ trong đặc tả.
+- Tình trạng 16/16 phản ánh chất lượng đặc tả. Môi trường Dev/Test và các ca kiểm thử thực tế vẫn chưa kiểm chứng.
