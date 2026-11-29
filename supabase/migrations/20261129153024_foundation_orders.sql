@@ -129,3 +129,6 @@ ALTER TABLE app.cart_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.checkout_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.order_items ENABLE ROW LEVEL SECURITY;
+
+-- Trả về role đăng nhập để CLI ghi migration journal trong cùng transaction.
+SET LOCAL ROLE NONE;

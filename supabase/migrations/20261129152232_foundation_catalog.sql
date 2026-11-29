@@ -68,3 +68,6 @@ ALTER TABLE app.shops ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.product_images ENABLE ROW LEVEL SECURITY;
+
+-- Trả về role đăng nhập để CLI ghi migration journal trong cùng transaction.
+SET LOCAL ROLE NONE;
