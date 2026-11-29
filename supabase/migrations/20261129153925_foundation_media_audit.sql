@@ -81,3 +81,6 @@ CREATE INDEX audit_logs_target_created_at_idx ON app.audit_logs (target_type, ta
 ALTER TABLE app.videos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.video_products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- Trả về role đăng nhập để CLI ghi migration journal trong cùng transaction.
+SET LOCAL ROLE NONE;
