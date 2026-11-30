@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
+import VideoDetailPlayer from '@/components/video/VideoDetailPlayer';
 import { MOCK_VIDEO_CARDS, MOCK_SELLER_VIDEOS, MOCK_PRODUCT_CARDS } from '@/lib/mocks';
 import { formatDate, formatDuration } from '@/lib/utils';
 
@@ -54,26 +55,7 @@ export default async function VideoDetailPage({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Video player */}
           <div className="lg:col-span-2">
-            <div className="bg-black rounded-2xl overflow-hidden aspect-[9/16] max-h-[70vh] flex flex-col items-center justify-center relative">
-              {/* Demo placeholder */}
-              <div className="absolute inset-0 bg-gradient-to-b from-gray-900/80 via-gray-900/60 to-gray-900/90" />
-              <div className="relative z-10 text-center px-6">
-                <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center mx-auto mb-4 border-2 border-white/20">
-                  <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                </div>
-                <p className="text-white font-semibold text-lg mb-2">{video.caption}</p>
-                <p className="text-white/60 text-sm">
-                  Demo — Video thực chưa khả dụng
-                </p>
-                {video.duration_ms && (
-                  <p className="text-white/40 text-xs mt-1">
-                    Thời lượng: {formatDuration((video.duration_ms ?? 0) / 1000)}
-                  </p>
-                )}
-              </div>
-            </div>
+            <VideoDetailPlayer videoId={video.id} />
 
             {/* Video info */}
             <div className="mt-4 bg-white rounded-2xl p-5 shadow-sm border border-gray-100">

@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/Toast';
 import { mockApi } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
 import type { AiAnswer } from '@/lib/types';
+import RecommendedProducts from '@/components/video/RecommendedProducts';
 
 const SUGGESTED_QUERIES = [
   'Tai nghe dưới 500k',
@@ -109,6 +110,13 @@ export default function AiPage() {
             Hỏi AI để tìm sản phẩm phù hợp nhất với nhu cầu của bạn. AI sẽ gợi ý dựa trên mô tả của bạn.
           </p>
         </div>
+
+        {/* Personalized Video-to-Shop Recommendations */}
+        <RecommendedProducts
+          limit={4}
+          variant="ai-page"
+          title="Sản phẩm dành cho bạn (từ Video đã xem)"
+        />
 
         {/* Chat area */}
         <div className="flex-1 flex flex-col gap-4 min-h-[400px]">
