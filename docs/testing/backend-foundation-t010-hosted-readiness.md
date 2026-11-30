@@ -1,8 +1,84 @@
 # T010 Phase B · Supabase hosted readiness
 
-**BLOCKED · NO-GO cho triển khai hosted.** Ngày 29/11/2026 (Asia/Bangkok). Chưa có ref cách ly được duyệt. Bản sửa role lifecycle cho T007–T009 cần Backend Lead review trước lần áp dụng hosted đầu tiên. T010 và T011 vẫn mở. Các bước ghi trong tài liệu cần phê duyệt riêng. [Quickstart BF-02](../../specs/001-backend-foundation/quickstart.md) · [Tasks](../../specs/001-backend-foundation/tasks.md) · [Bằng chứng Phase A](backend-foundation-t010-preflight.md)
+**30/11/2026 (Asia/Bangkok) · NO-GO cho triển khai hosted.** Executor qua psql trực tiếp và baseline trên Supabase Test đã PASS. Chờ phê duyệt riêng Recovery A, preview chỉ đọc và áp dụng migration. T010 và T011 vẫn mở. [Quickstart BF-02](../../specs/001-backend-foundation/quickstart.md) · [Tasks](../../specs/001-backend-foundation/tasks.md) · [Bằng chứng Phase A](backend-foundation-t010-preflight.md)
 
-## Bằng chứng Phase B
+## Preflight project cách ly ngày 30/11/2026
+
+| Hạng mục | Trạng thái | Bằng chứng |
+| --- | --- | --- |
+| Định danh | PASS | Supabase CLI 3.4.0 và Dashboard khớp tên `smartshop-ai-migration-test` và ref `fflaqgakytndxbmrhlkt`. CLI trả `ap-northeast-2` (Seoul), `ACTIVE_HEALTHY`, `linked=false` và image DB `17.12.0.002`. Dashboard hiển thị gói Free và endpoint trực tiếp `db.fflaqgakytndxbmrhlkt.supabase.co:5432`. [Dashboard test](https://supabase.com/dashboard/project/fflaqgakytndxbmrhlkt) |
+| Phiên kiểm catalog | PASS | `db query --read-only` trả `current_user=session_user=supabase_read_only_user`, `transaction_read_only=on`, PostgreSQL `17.12` (`170012`), database `postgres`, OID `5`, `pg_is_in_recovery()=false`. |
+| Baseline và history | PASS cho lần đầu | Vắng schema `app`, ba role ứng dụng, schema `supabase_migrations` và journal. Số bảng `app` và quan hệ `public` theo catalog đều bằng 0. Ba role nền `anon`, `authenticated`, `service_role` đều có. Đối chiếu journal vắng với `main` tại `a1a97c9` cho ra 5 migration dự kiến theo đúng thứ tự ở dưới. |
+| Quyền ứng viên `postgres` | PASS theo catalog | `LOGIN`, `CREATEROLE`, mặc định `INHERIT`, `CREATE` trên database và `USAGE` trên `auth` đều có, `rolsuper=false`. `auth.users(id)` là PK kiểu UUID, ứng viên có `REFERENCES(id)` và `SELECT(id,email)`. |
+| Login và membership thực tế | PASS cho login psql | Project Lead xác nhận `session_user=current_user=postgres` trên kết nối trực tiếp tới project test. Xác minh membership `SET TRUE, INHERIT TRUE`, owner và quyền ghi journal sau lần áp dụng được duyệt. |
+| Data API | PASS cho exposure | Dashboard xác nhận bật Data API và tắt tự động expose bảng mới. `config diff` xác nhận `public` và `graphql_public` khớp Git. Bản cấu hình repo có 11 mục `remote_only` gồm Auth (8), DB/pooler (2) và Storage (1), với 0 mục cập nhật. [Data API Settings](https://supabase.com/dashboard/project/fflaqgakytndxbmrhlkt/integrations/data_api/settings) |
+| Kết nối trực tiếp và TLS | PASS cho phiên psql | Project Lead báo phiên trực tiếp đã xác thực với `tls=true` và `executor_gate=PASS`. Trong lần thử trước, kho CA hệ thống báo `certificate verify failed`. Dùng CA từ Database Settings với `sslmode=verify-full` đã tới bước xác thực. Dashboard khi preflight hiển thị Enforce SSL đang tắt và chưa có giới hạn IP. [Database Settings](https://supabase.com/dashboard/project/fflaqgakytndxbmrhlkt/database/settings) |
+| Backup/PITR | NO-GO | Dashboard hiển thị Free và `No backups`. CLI trả `backups=null`, `physical_backup_data={}`, `pitr_enabled=false`, `walg_enabled=true`. Chưa ghi nhận điểm khôi phục sử dụng được. |
+| Replay cục bộ | PASS | CLI 3.4.0 `migration up` trên PostgreSQL 17.12 mới ở loopback, role `postgres` đăng nhập trực tiếp và `rolsuper=false`. Journal 5/5, T005 trả `PASS\|16\|16\|0\|[]`, ca quyền T004 đạt và PostgreSQL tạm đã dừng. |
+
+## Cổng triển khai cuối
+
+**Executor PASS qua psql trực tiếp · Baseline PASS · Recovery chờ duyệt · NO-GO.** Bằng chứng do Project Lead cung cấp từ lần chạy `t010_executor_preflight.sql` qua psql trực tiếp trên ref `fflaqgakytndxbmrhlkt`.
+
+- `session_user=postgres`, `current_user=postgres`, PostgreSQL `17.12` và `tls=true`.
+- `role_can_create_role=true`, `database_create=true`, `auth_schema_usage=true`, `auth_id_references=true`.
+- `executor_gate=PASS`, `baseline_gate=PASS`. Schema `app` và bảng journal `supabase_migrations.schema_migrations` chưa tồn tại.
+- Lệnh bên ngoài đã mở `BEGIN`, nên psql báo cảnh báo khi script mở transaction. File kết thúc bằng `ROLLBACK`. Khi kiểm lại, chạy file trực tiếp bằng `psql -f` theo lệnh bên dưới, để script tự quản lý transaction.
+
+Script preflight đã được chạy trên PostgreSQL 17.12 cô lập với TLS. Trường hợp đủ quyền đạt cả hai cổng. Thiếu `REFERENCES` chặn executor. Có sẵn schema `app` chặn baseline. Bằng chứng journal 5/5, T005 16/16 và role lifecycle của CLI 3.4.0 vẫn là kết quả cục bộ.
+
+### Xác minh executor trên Windows
+
+1. Mở project test ở Dashboard. Đối chiếu ref `fflaqgakytndxbmrhlkt`, **Connect → Direct connection** và lấy CA từ **Database Settings → SSL configuration → Download certificate**. Chuẩn bị một thư mục riêng dưới `%LOCALAPPDATA%`, ngoài repo và thư mục đồng bộ. Trong **Properties → Security → Advanced**, bỏ các quyền thừa kế rộng và chỉ giữ quyền cho tài khoản Windows chạy psql cùng các principal quản trị bắt buộc. Có thể dùng `icacls <đường-dẫn>` để xem ACL của thư mục và passfile. [Database Settings](https://supabase.com/dashboard/project/fflaqgakytndxbmrhlkt/database/settings)
+2. Lưu CA tên `supabase-root.crt`. Dùng trình soạn thảo cục bộ tạo `pgpass.conf` trong cùng thư mục, chỉ cho đúng host, port, database và user ở dòng dưới. Thay placeholder bằng mật khẩu hiện có của project test ngay trong trình soạn thảo. Trong mật khẩu, escape `:` thành `\:` và `\` thành `\\`. Giữ passfile ngoài Git, chat, command line và terminal output. [libpq passfile](https://www.postgresql.org/docs/17/libpq-pgpass.html)
+
+   ```text
+   db.fflaqgakytndxbmrhlkt.supabase.co:5432:postgres:postgres:<mật-khẩu-test>
+   ```
+
+3. Mở PowerShell mới tại repo root. Ví dụ dùng thư mục `%LOCALAPPDATA%\SmartShopAI\T010`. Điền biến đường dẫn nếu dùng thư mục khác.
+
+   ```powershell
+   $t010PrivateDir = Join-Path $env:LOCALAPPDATA 'SmartShopAI/T010'
+   Remove-Item Env:PGHOSTADDR,Env:PGSERVICE,Env:PGSERVICEFILE,Env:PGPASSWORD,Env:PGOPTIONS -ErrorAction SilentlyContinue
+   $env:PGPASSFILE = Join-Path $t010PrivateDir 'pgpass.conf'
+   $env:PGSSLROOTCERT = Join-Path $t010PrivateDir 'supabase-root.crt'
+   if (!(Test-Path -LiteralPath $env:PGPASSFILE -PathType Leaf) -or
+       !(Test-Path -LiteralPath $env:PGSSLROOTCERT -PathType Leaf)) {
+     throw 'BLOCKED: thiếu passfile hoặc CA Supabase'
+   }
+   $env:PGSSLMODE = 'verify-full'
+   $env:PGGSSENCMODE = 'disable'
+   $env:PGCONNECT_TIMEOUT = '8'
+   psql -X -w -v ON_ERROR_STOP=1 --host=db.fflaqgakytndxbmrhlkt.supabase.co `
+     --port=5432 --username=postgres --dbname=postgres `
+     --file=supabase/tests/database/t010_executor_preflight.sql
+   if ($LASTEXITCODE -ne 0) { throw 'BLOCKED: phiên psql không hoàn tất' }
+   ```
+
+4. Yêu cầu đúng một dòng với `executor_gate=PASS` và `baseline_gate=PASS`. Kiểm `session_user=current_user=postgres`, `read_only=on`, TLS, `CREATEROLE`, database `CREATE`, `USAGE` trên `auth` và `REFERENCES` trên PK UUID `auth.users(id)`. Exit 0 của psql chỉ xác nhận câu SQL chạy được. Nếu trượt kiểm tra hoặc thiếu thông tin xác thực, giữ BLOCKED. Dùng đúng endpoint trực tiếp trong suốt bước này và dừng khi có đề xuất pooler hoặc login tạm. [SQL preflight](../../supabase/tests/database/t010_executor_preflight.sql) · [PostgreSQL TLS](https://www.postgresql.org/docs/17/libpq-ssl.html)
+
+### Phương án recovery cần Project Lead duyệt
+
+| Phương án | Phạm vi và điều kiện |
+| --- | --- |
+| **A. Dựng lại trên project cách ly mới · đề xuất cho Free** | Chỉ phù hợp khi Lead xác nhận toàn bộ dữ liệu test và fixture có thể bỏ. Kiểm slot Free trước khi duyệt provisioning riêng nếu cần recovery. Sau khi tạo, xác nhận ref mới trước khi cho phép áp dụng migration. Giữ project lỗi để kiểm journal và thu bằng chứng. Trên project mới, xác minh baseline và executor, tái tạo role/owner/ACL từ chuỗi Git bằng login mới của đích, rồi kiểm journal đúng 5 version và T005 16/16. Khi Auth/seed được duyệt, tạo lại fixture, lấy UUID mới từ Auth, lưu ánh xạ và chạy lại ca FK/audit. Lịch sử trên đích mới được sinh từ lần migration mới. |
+| **B. Backup logic và diễn tập restore** | Chọn nếu cần giữ trạng thái hoặc UUID. Trước migration, chốt snapshot, đối tượng và đích restore cách ly. Dùng công cụ native với TLS đã xác minh và chỉ lưu artifact đã bảo vệ. `pg_dump` một database không lưu các role cấp cluster và không sao lưu byte Storage. Lập kế hoạch riêng cho role/owner/ACL, UUID Auth và mapping, journal cùng snapshot, và tệp Storage nếu có. Diễn tập trên đích riêng rồi kiểm FK Auth, inventory, quyền và history trước khi dùng làm phương án recovery. |
+
+Recovery chỉ **READY** sau khi Lead duyệt phạm vi dữ liệu có thể bỏ hoặc phải giữ, quota/đích, người vận hành, thời gian khôi phục chấp nhận được và tiêu chí nghiệm thu. Nếu chọn A, việc tạo project mới vẫn là một phê duyệt ghi riêng khi cần. Nếu slot Free chưa có, giữ BLOCKED cho đến khi có đích hợp lệ hoặc phương án khác được duyệt. [Supabase Backups](https://supabase.com/docs/guides/platform/backups) · [Quota Free](https://supabase.com/docs/guides/platform/billing-faq) · [PostgreSQL pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html)
+
+### Checklist triển khai và phê duyệt
+
+- [x] **1. Xác nhận project, executor psql và baseline.** Lead đã xác nhận hai cổng PASS trên ref `fflaqgakytndxbmrhlkt`.
+- [ ] **2. Duyệt Recovery A.** Lead xác nhận dữ liệu giả có thể bỏ, khả năng cấp slot Free, người vận hành, thời gian khôi phục và tiêu chí nghiệm thu. Nếu lỗi, giữ lại ref, version và SQLSTATE đã lọc. Đối chiếu prefix journal với schema và ownership trước khi quyết định.
+- [ ] **3. Duyệt preview migration chỉ đọc.** Lead duyệt năm version trong bảng bên dưới tại `a1a97c9` theo đúng thứ tự. Đối chiếu lại baseline và history sát giờ chạy. Dừng nếu có sai lệch. Cờ dry-run của CLI có thể phân giải sang login tạm trước phần preview. [CLI 3.4.0 về kết nối](https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/command-internal/db-config.layer.ts)
+- [ ] **4. Duyệt áp dụng migration.** Lead duyệt riêng lần ghi Cloud đầu tiên, gồm đúng năm file tại SHA đã duyệt và journal tương ứng, chỉ trên ref test `fflaqgakytndxbmrhlkt`. Chốt lệnh thực thi, kết nối trực tiếp, CA/hostname, login `postgres` và transaction từng file. Nếu dùng CLI, xác minh đường kết nối của chính CLI giữ `session_user=current_user=postgres`, TLS xác thực hostname và ghi journal đúng quy trình. Phê duyệt này chỉ bao gồm migration và journal.
+- [ ] **5. Kiểm sau migration.** Đọc đúng 5 version và T005 16/16, `issue_count=0`. Kiểm owner `app_owner`, 16/16 bật RLS, default ACL, membership `SET`/`INHERIT`, quyền journal của login đã dùng và hạn chế ghi của runtime. Xác nhận `app` vẫn ngoài Data API.
+- [ ] **6. Duyệt tạo Auth fixture.** Lead phê duyệt riêng năm tài khoản giả. Đối chiếu ref và ánh xạ UUID do Auth trên đích trả về.
+- [ ] **7. Duyệt seed.** Lead phê duyệt riêng manifest, CA cho bootstrap, role seed, SHA-256 và fixture đã đối chiếu. Kiểm kho CA trên máy chạy bootstrap.
+- [ ] **8. Kiểm constraints, ACL, RLS và audit.** Kiểm catalog chỉ đọc, rồi xin duyệt ca DML dù có rollback. Kiểm FK/CHECK/UNIQUE, ACL/RLS, 5 profiles, 7 role, 2 shop, 2 phê duyệt và 2 audit. Đối chiếu actor, action, target và request ID khi replay.
+
+## Bằng chứng Phase B ngày 29/11/2026
 
 | Hạng mục | Trạng thái | Bằng chứng |
 | --- | --- | --- |
@@ -14,7 +90,9 @@
 | Executor CLI và migration journal | PASS cục bộ | CLI 3.4.0 `migration up` trên PostgreSQL 17.12 mới tại `127.0.0.1:54322` áp dụng đúng năm file trong working tree bằng login role không phải superuser. Exit 0, journal 5/5, T005 16/16 và `issue_count=0`. |
 | Duyệt preview, backup và thao tác hosted | BLOCKED | Thiếu đích, role thực thi đã xác nhận, preview được duyệt, điểm khôi phục và phê duyệt từng thao tác ghi. Seed, Auth fixture và restore hosted giữ **NOT VERIFIED**. |
 
-## Tạo project cách ly sau phê duyệt
+## Đề xuất tạo project cách ly ngày 29/11/2026
+
+Mục này lưu bối cảnh trước provisioning. Project thực tế ở Seoul theo kết quả preflight ngày 30/11/2026.
 
 1. Backend Lead chọn organization được phép trong [Supabase Dashboard](https://supabase.com/dashboard/projects). Xác nhận tài khoản có quyền tạo project ở organization, kiểm tra plan, quota Free, compute, add-on và chi phí hiển thị trước khi xác nhận. Có thể đối chiếu phần Billing của organization khi quyền liệt kê project không cung cấp số slot.
 2. Chọn **New project**, nhập `smartshop-ai-migration-test`, chọn **South Asia (Mumbai)** / `ap-south-1` nếu Dashboard cho phép, và đặt mật khẩu database riêng theo quy trình quản lý secrets đã duyệt. Nếu Mumbai không khả dụng hoặc Dashboard yêu cầu nâng gói, dừng ở màn hình xác nhận để B quyết định.
@@ -32,10 +110,11 @@ Supabase công bố PostgreSQL 17 là mặc định của Platform. Đích mới
 - Role migration dự kiến là role DB đăng nhập được B xác nhận, ứng viên `postgres` của project cách ly. Kiểm **trên đúng đích** thuộc tính `CREATEROLE`, `CREATE` trên database, `USAGE` trên schema `auth`, `REFERENCES` trên `auth.users(id)` và quyền đối với migration journal nếu journal đã tồn tại. Khi kiểm qua Management API, chỉ coi `has_*_privilege` là bằng chứng catalog cho role được chỉ định. Dùng kết nối trực tiếp được phép và SQL chỉ đọc để so `session_user`, `current_user` và TLS của phiên dự kiến. T006 yêu cầu hai danh tính này trùng nhau khi bắt đầu.
 - T004 cấp membership `SET TRUE` và `INHERIT TRUE` cho role migration. Các quyền hiệu dụng này, owner của đối tượng, ACL mặc định và RLS cần kiểm lại sau áp dụng. Tách role bootstrap khỏi runtime. B phải duyệt quyền bootstrap hiệu dụng để đọc `auth.users(id,email)` và ghi đúng các bảng fixture trong `app` dưới cấu hình RLS thực tế.
 
-Sau khi đối chiếu `$IsolatedRef` với ref được B duyệt, có thể dùng các lệnh đọc sau từ repo. Chạy truy vấn `version` riêng khi catalog xác nhận journal tồn tại và phiên có quyền đọc.
+Các lệnh đọc dưới đây cố định project test đã xác nhận. Chạy truy vấn `version` riêng khi catalog xác nhận journal tồn tại và phiên có quyền đọc.
 
 ```powershell
-if ($IsolatedRef -cnotmatch '^[a-z]{20}$' -or $IsolatedRef -ceq 'htzmsvkzbixhszmiuhuu') {
+$IsolatedRef = 'fflaqgakytndxbmrhlkt'
+if ($IsolatedRef -cne 'fflaqgakytndxbmrhlkt') {
   throw 'Cần ref cách ly đã được xác nhận'
 }
 npx supabase@3.4.0 db query "--remote=$IsolatedRef" --read-only "SELECT current_setting('server_version_num') AS server_version_num, current_setting('transaction_read_only') AS read_only, to_regnamespace('app') AS app_schema, to_regclass('supabase_migrations.schema_migrations') AS journal"
@@ -55,7 +134,7 @@ Hồi quy T004–T009 và ca DML T005 đều đạt sau lần chạy CLI. Đã k
 
 Đây là thay đổi có kiểm soát đối với ba migration đã merge, dựa trên preflight cho thấy project hiện tại chưa có journal hay schema `app`. Backend Lead cần duyệt diff và mã băm mới. Trước khi áp dụng lên ref cách ly, xác nhận baseline và lịch sử trên chính ref đó. Nếu bất kỳ version đã sửa nào đã được ghi ở đích, dừng để review lịch sử và phương án xử lý.
 
-Login tạm `cli_login_*` vẫn là rủi ro riêng. Source CLI cho thấy đường này đặt `SET SESSION ROLE postgres`, trong khi guard T006 yêu cầu `current_user = session_user`. Đường hosted vẫn **NOT VERIFIED**. Trước deployment, B xác nhận role đăng nhập trực tiếp, quyền journal, `CREATEROLE`, `CREATE`, quyền tham chiếu Auth và việc giữ nguyên hai danh tính khi bắt đầu T006. [CLI v3.4.0 về login tạm](https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/command-internal/db-connection.sql-pg.layer.ts) · [Guard T006](../../supabase/migrations/20261129150817_foundation_identity.sql)
+Login tạm `cli_login_*` vẫn là rủi ro riêng. Source CLI cho thấy đường này đặt `SET SESSION ROLE postgres`, trong khi guard T006 yêu cầu `current_user = session_user`. Đường psql trực tiếp đã PASS preflight. Executor áp dụng migration, khả năng ghi journal trên hosted và việc giữ nguyên hai danh tính khi bắt đầu T006 vẫn cần xác minh theo cổng triển khai. [CLI v3.4.0 về login tạm](https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/command-internal/db-connection.sql-pg.layer.ts) · [Guard T006](../../supabase/migrations/20261129150817_foundation_identity.sql)
 
 ### Thứ tự thao tác
 
@@ -87,7 +166,7 @@ Login tạm `cli_login_*` vẫn là rủi ro riêng. Source CLI cho thấy đư�
 - Mốc đối chiếu số bảng nghiệp vụ theo prefix là T004 = 0, T006 = 3, T007 = 7, T008 = 13, T009 = 16. Nếu prefix và đối tượng khớp, chỉ xem xét chạy tiếp phần còn thiếu sau khi xử lý nguyên nhân, làm lại preview và được B duyệt. Nếu lệch giữa schema và history, giữ NO-GO và chọn phương án khôi phục đã duyệt hoặc chuyển sang đích thử mới. Không chạy lại mù, reset hoặc sửa migration history.
 - Sau restore, kiểm đúng ref khác nguồn, version, FK Auth, dữ liệu fixture, ACL/RLS, history và T005 16/16 với 0 sai lệch. Kiểm cả số bản ghi và các quan hệ. Ghi thời gian và điểm khôi phục đã dùng.
 
-## Checklist GO/NO-GO
+## Checklist Phase B ngày 29/11/2026
 
 - [x] Kiểm nhánh, PR #13, config, năm migration và hồi quy PostgreSQL 17.12 cục bộ.
 - [x] Đối chiếu chỉ đọc project hiện tại và xác định tên project thử chưa xuất hiện trong phiên CLI.
