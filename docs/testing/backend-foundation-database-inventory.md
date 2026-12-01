@@ -27,15 +27,15 @@ psql -X -v ON_ERROR_STOP=1 --dbname="service=$env:SMARTSHOP_TEST_PG_SERVICE" `
   -f supabase/tests/database/schema_constraints_test.sql
 ```
 
-Chỉ ghi **PASS** khi nhận `T005 PASS`, lệnh thoát 0 và transaction rollback. Giữ nhật ký đã lọc. Sau T010 chạy lại cả hai file và xác nhận không còn hàng thử. Ca ghi rollback không dùng kết nối transaction pooling để giữ biến phiên giữa lệnh `SET` và file SQL.
+Chỉ ghi **PASS** khi nhận `T005 PASS`, lệnh thoát 0 và transaction rollback. Giữ nhật ký đã lọc. Hậu kiểm sau ca DML xác nhận không còn hàng thử. Ca ghi rollback dùng kết nối trực tiếp để giữ biến phiên giữa lệnh `SET` và file SQL.
 
-## Bằng chứng ngoại tuyến và giới hạn
+## Bằng chứng ngoại tuyến, hosted và giới hạn
 
 | Ca | Kết quả |
 | --- | --- |
 | PostgreSQL 17.12 cô lập, chỉ áp dụng T004 | **EXPECTED FAIL** ở mức kiểm kê. Truy vấn chạy trong transaction chỉ đọc, báo thiếu 16 bảng. |
 | Năm bảng giả đạt cấu trúc, sau đó cố ý tạo sai lệch trên bản DB cô lập | **PASS** cho khả năng phát hiện. Bộ kiểm báo FK sai, thiếu CHECK/UNIQUE, cột sai kiểu hoặc NULL, cột thiếu/thừa, predicate UNIQUE sai và bảng P1 thừa. |
 | DML giả trên cấu trúc có ràng buộc | **PASS**. Ca FK/CHECK/UNIQUE bị từ chối đúng SQLSTATE, CHECK tồn kho bị nới lỏng làm bộ kiểm thất bại, và không còn hàng thử. |
-| Schema hoàn chỉnh và Supabase Dev/Test | **NOT VERIFIED**. Tiếp tục sau khi chuỗi migration và fixture được áp dụng theo cổng T010. |
+| Schema hoàn chỉnh và Supabase Test `fflaqgakytndxbmrhlkt` | **PASS** theo hồ sơ T010 ngày 01/12/2026. Catalog 16/16, `issue_count=0`. T005 DML PASS, rollback và 0 dòng probe. [Nghiệm thu T005 Hosted DML](backend-foundation-t010-hosted-readiness.md#t005-hosted-dml-acceptance--pass--01122026) |
 
 Catalog xác minh cấu trúc CHECK. Ca DML xác minh điều kiện thực thi cho các ràng buộc đại diện. Tập giá trị audit và các điều kiện Checkout, video, quan hệ chéo được đối chiếu trên migration tương ứng và kiểm với dữ liệu giả tại các mốc sau. Kết quả T005 không thay cho kiểm tra dữ liệu nghiệp vụ, RLS hoặc diễn tập khôi phục.

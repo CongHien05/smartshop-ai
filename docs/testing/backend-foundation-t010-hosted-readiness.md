@@ -1,6 +1,6 @@
 # T010 Phase B · Supabase hosted readiness
 
-**30/11/2026 (Asia/Bangkok) · Cloud Schema Deployment PASS · Post-deployment Verification PASS.** Phạm vi PASS gồm năm migration và các kết quả nghiệm thu catalog bên dưới. T010 còn mở cho Auth fixture, seed và kiểm thử ràng buộc trên Test. T011 tiếp tục theo dõi diễn tập khôi phục riêng. [Quickstart BF-02](../../specs/001-backend-foundation/quickstart.md) · [Tasks](../../specs/001-backend-foundation/tasks.md) · [Bằng chứng Phase A](backend-foundation-t010-preflight.md)
+**01/12/2026 (Asia/Bangkok) · Cloud Schema Deployment PASS · Post-deployment Verification PASS · Hosted Seed Acceptance PASS · Hosted Seed Replay PASS · T005 Hosted DML PASS.** Project Lead đã phê duyệt đóng T010. Hồ sơ và trạng thái hoàn thành được đưa vào PR chờ review và merge. [T010 Closure Readiness](#t010-closure-readiness) · [Quickstart BF-02](../../specs/001-backend-foundation/quickstart.md) · [Tasks](../../specs/001-backend-foundation/tasks.md) · [Bằng chứng Phase A](backend-foundation-t010-preflight.md)
 
 ## Nghiệm thu hosted sau PR #17
 
@@ -11,14 +11,82 @@ Bằng chứng do Project Lead cung cấp cho `smartshop-ai-migration-test`, ref
 | Cloud Schema Deployment | **PASS** | Supabase CLI 3.4.0 áp dụng T004, T006, T007, T008 và T009. Journal 5/5 PASS. |
 | Post-deployment Verification | **PASS trong phạm vi đã báo cáo** | T005 `schema_test.sql` PASS, 16/16 bảng, `issue_count=0`. Schema owner `app_owner`, 0 bảng hoặc index sai owner, 16/16 bảng bật RLS, 6/6 ACL gate PASS và default ACL có 0 grant ngoài owner. Phiên có `TLS=true`. Transaction nghiệm thu `READ ONLY` kết thúc bằng `ROLLBACK`. |
 | Membership và quyền journal | **PASS** | `executor_can_set_owner=true`, `executor_inherits_owner=true`, `executor_journal_insert=true`, `app_owner_journal_insert=false`. |
-| Data API exposure sau deployment | **Chưa xác nhận lại** | Trước apply, chỉ expose `public` và `graphql_public`. Đối chiếu lại Dashboard hoặc `config diff` chỉ đọc trên ref Test, rồi ghi kết quả vào bằng chứng hậu kiểm. |
-| Auth fixture, seed và T005 DML | **PENDING** | Chờ phê duyệt và bằng chứng riêng trên Test. RLS nghiệp vụ và ca JWT thuộc T012–T016. |
+| Data API exposure sau deployment | **PASS** | CLI `config diff` chỉ đọc trên ref Test xác nhận Data API bật và chỉ expose `public`, `graphql_public`. |
+| Auth fixture | **PASS** | Trên ref Test, 5/5 cặp email–UUID khớp Auth và đều đã xác nhận email. File ánh xạ lưu ngoài Git. |
+| Hosted Seed Acceptance | **PASS** | Project Lead báo `T010 seed thành công`. Kiểm tra độc lập chỉ đọc đối chiếu chính xác các bản ghi theo bảng dưới đây. |
+| Hosted Seed Replay | **PASS** | Project Lead xác nhận replay đúng một lần, SHA-256 trước/sau giống nhau và fixture giữ nguyên 5/7/2/2/2. Preflight DML đọc lại được cùng fingerprint. |
+| T005 DML | **PASS** | Đúng một lần chạy đã được duyệt riêng trên Test. FK, CHECK và UNIQUE đạt, transaction rollback, hậu kiểm có 0 dòng probe. |
 
-### Điều kiện đóng T010
+### Hosted Seed Acceptance ngày 01/12/2026
 
-1. Phê duyệt riêng việc tạo năm tài khoản Auth giả, lấy UUID thực từ Auth trên đúng ref Test và đối chiếu ánh xạ ngoài Git. Chốt manifest và hash, CA mà runner bootstrap tin cậy, role và quyền seed, rồi phê duyệt lần chạy bootstrap/seed riêng. Ghi bằng chứng đủ vai trò, ít nhất hai người mua và hai shop. Đối chiếu 5 profiles, 7 bản ghi vai trò, 2 shop, 2 phê duyệt và 2 audit theo runbook, gồm quan hệ UUID/chủ shop và replay.
-2. Phê duyệt riêng các ca DML T005 trên fixture Test. Ghi kết quả FK `23503`, CHECK `23514` và UNIQUE `23505`, xác nhận rollback và không còn hàng thử. PASS của `schema_test.sql` đã đáp ứng phần kiểm kê catalog.
-3. Hoàn tất bằng chứng dựng từ baseline trống và rà cấu hình, log, fixture cùng các đầu ra có sẵn theo BF-AC-02. Chỉ ghi nhận đạt trong phạm vi đã kiểm và loại bỏ bí mật hoặc dữ liệu nhạy cảm khỏi bằng chứng. Phần diễn tập restore riêng của BF-AC-01 thuộc T011. [T010 và T011](../../specs/001-backend-foundation/tasks.md) · [Tiêu chí BF-AC-01/02](../../specs/001-backend-foundation/spec.md#tiêu-chí-thành-công-đo-được)
+Đối chiếu qua endpoint trực tiếp `db.fflaqgakytndxbmrhlkt.supabase.co:5432`, dùng CA Supabase với `sslmode=verify-full`. Phiên trả TLS 1.3, `session_user=current_user=postgres`, database `postgres`, OID `5`. Truy vấn chạy trong `REPEATABLE READ READ ONLY` và kết thúc bằng `ROLLBACK`.
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Auth và profiles | 5/5 cặp email–UUID đúng, đều đã xác nhận email. 5 profiles khớp UUID và tên theo manifest. Có 0 Auth user ngoài tập fixture. |
+| Vai trò và buyer | Đúng 7 dòng `user_roles`: Admin có `admin`, Buyer A/B có `customer`, Seller A/B có `customer` và `seller`. Có 2 buyer riêng biệt. |
+| Shop và phê duyệt Seller | T010 Shop A thuộc Seller A và T010 Shop B thuộc Seller B. Đúng 2 application ID trong seed, mỗi hồ sơ ở trạng thái `approved`, đúng UUID Seller, UUID Admin ở `reviewed_by` và có `reviewed_at`. |
+| Audit | Đúng 2 dòng. Mỗi dòng có actor là UUID Admin, action `approve_seller`, target type `seller_application`, target ID và `request_id` đúng cặp trong `seed.sql`. |
+| Bản ghi ngoài manifest | So multiset bằng `EXCEPT ALL` theo hai chiều trả 0 dòng thiếu và 0 dòng thừa trong cả năm bảng seed. Không có dữ liệu trong 11 bảng app còn lại. |
+| Journal và schema | Journal có đúng 5 version đã duyệt. T005 catalog PASS 16/16, `issue_count=0`. |
+
+SHA-256 snapshot toàn bộ dòng của năm bảng seed là `e13a87e2707312117c1e322795806cbaa311a2d46365e6242dce695d50a89e4a`. Giữ mapping UUID ngoài Git.
+
+### T005 Hosted DML Acceptance — PASS — 01/12/2026
+
+Bằng chứng theo kết quả thực thi đã được Project Lead cung cấp. Lần cập nhật tài liệu này chỉ đối chiếu hồ sơ local.
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Final Preflight | **PASS**. Endpoint trực tiếp `db.fflaqgakytndxbmrhlkt.supabase.co:5432`, project `smartshop-ai-migration-test`, database `postgres` OID `5`, `session_user=current_user=postgres`, TLS `verify-full`. Guard xác minh đúng T010 Shop A thuộc Seller A. |
+| Execution Count và dòng đối chứng | **1**. Project Lead đã duyệt riêng. Control insert hợp lệ **PASS**. |
+| UNIQUE và FK | **PASS**. Slug danh mục trùng trả `23505`, danh mục không tồn tại trả `23503`. |
+| CHECK | **PASS 5/5** với `23514` cho tên trống, JSON dạng mảng, giá âm, tồn âm và trạng thái sai. |
+| Kết thúc transaction | PostgreSQL trả notice `T005 PASS`, hoàn tất `DO` và trả `ROLLBACK` cho transaction DML. Hậu kiểm xác nhận phiên đã kết thúc. |
+| Hậu kiểm dữ liệu | Transaction `READ ONLY` kết thúc `ROLLBACK`. Danh mục/sản phẩm còn **0/0** dòng. Fixture **5/7/2/2/2**, shop ownership và nội dung audit giữ nguyên, 0 dòng fixture thiếu hoặc thừa. |
+| Hậu kiểm journal và schema | Journal **5/5**, T005 catalog **16/16**, `issue_count=0`. |
+
+SHA-256 fingerprint trước và sau DML cùng bằng `e13a87e2707312117c1e322795806cbaa311a2d46365e6242dce695d50a89e4a`. [Script T005](../../supabase/tests/database/schema_constraints_test.sql) · [Guard chỉ đọc](../../supabase/tests/database/t010_dml_target_readonly.sql) · [Checklist hậu kiểm](#hậu-kiểm-chỉ-đọc)
+
+### T010 Closure Readiness
+
+**T010 closure approved by Project Lead.** Phần dựng foundation từ baseline trống và nghiệm thu hosted đã PASS trên ref Test, gồm seed lần đầu, một lần replay và một lần DML. BF-AC-02 **PASS** trong phạm vi bằng chứng có sẵn đã rà. Client build giữ **NOT VERIFIED** theo spec vì chưa tìm thấy gói dựng trong phạm vi kiểm tra. Transcript hosted độc lập chưa được xác minh. [Task T010](../../specs/001-backend-foundation/tasks.md) · [Tiêu chí BF-AC-01/02](../../specs/001-backend-foundation/spec.md#tiêu-chí-thành-công-đo-được)
+
+> BF-AC-02: Rà cấu hình, tài liệu, log mẫu, fixture và gói client có sẵn. Số giá trị bí mật hoặc dữ liệu nhạy cảm bị lộ trong các đầu ra đã kiểm là **0**. Phần chưa có gói dựng được ghi chưa kiểm chứng.
+
+| Tiêu chí nghiệm thu | Bằng chứng hiện có | Nguồn | Trạng thái | Việc còn thiếu |
+| --- | --- | --- | --- | --- |
+| BF-AC-01 · Dựng từ baseline trống | Đúng ref Test. Catalog trước apply vắng schema `app`, role ứng dụng và journal. Executor và preview chỉ đọc PASS trước lần áp dụng đã duyệt. | [Baseline và preview](#bằng-chứng-preflight-hosted-trước-khi-áp-dụng) | PASS | — |
+| BF-AC-01 · Migration, journal và schema | Đúng T004, T006, T007, T008 và T009. Journal 5/5 và catalog 16/16 với 0 sai lệch sau áp dụng và sau DML. | [Nghiệm thu hosted](#nghiệm-thu-hosted-sau-pr-17), [DML](#t005-hosted-dml-acceptance--pass--01122026) | PASS | — |
+| BF-AC-01 · Owner, ACL và RLS baseline | Owner `app_owner`, 0 bảng/index sai owner, 6/6 ACL gate, default ACL không cấp ngoài owner, RLS bật trên 16/16 bảng. | [Nghiệm thu hosted](#nghiệm-thu-hosted-sau-pr-17) | PASS | Kiểm quyền nghiệp vụ theo T012–T016. |
+| BF-AC-01 · Auth fixture, seed và replay | 5/5 email giả đã xác nhận và khớp UUID Auth. Seed và đúng một replay đạt, có 2 buyer và 2 shop, số đếm 5/7/2/2/2. | [Hosted Seed Acceptance](#hosted-seed-acceptance-ngày-01122026), [Hosted Seed Replay](#quy-trình-hosted-seed-replay-đã-thực-hiện) | PASS | — |
+| BF-AC-01 · Ràng buộc và rollback | FK, CHECK 5/5, UNIQUE, control insert và rollback đạt. 0 dòng probe, fingerprint trước/sau trùng khớp. | [DML](#t005-hosted-dml-acceptance--pass--01122026), [Hướng dẫn T005](backend-foundation-database-inventory.md) | PASS | — |
+| Data API baseline | Bằng chứng hậu triển khai đã ghi chỉ expose `public` và `graphql_public`. | [Nghiệm thu hosted](#nghiệm-thu-hosted-sau-pr-17) | PASS | Kiểm quyền nghiệp vụ theo T012–T016. |
+| BF-AC-02 · Cấu hình, tài liệu và fixture trong hồ sơ | T003 ghi phạm vi ignore và mẫu cấu hình đã lọc. Hồ sơ PR đã rà có 0 giá trị bí mật/dữ liệu nhạy cảm phát hiện được. Tài khoản dùng `example.test`, ánh xạ UUID thật, passfile và manifest vận hành giữ ngoài PR. | [Task T003](../../specs/001-backend-foundation/tasks.md), [Manifest fixture](#manifest-auth-fixture-cho-supabase-test), danh sách PR bên dưới | PASS | Áp dụng kết quả này cho đúng phạm vi hồ sơ đã rà. |
+| BF-AC-02 · Log mẫu | Đã rà bốn file `postgres.log` độc lập từ các lần kiểm PostgreSQL cục bộ. Không phát hiện secrets, credentials, UUID mapping hoặc dữ liệu nhạy cảm trong các mẫu. | [Rà log mẫu và gói client](#rà-log-mẫu-và-gói-client) | PASS | Transcript hosted độc lập chưa tìm thấy. Kết quả hosted dựa trên bằng chứng nghiệm thu đã ghi. |
+| BF-AC-02 · Gói client có sẵn | Kiểm cây Git và các vị trí artifact local đã nêu bên dưới. Web có source và mock. Chưa tìm thấy gói Web, Expo/Mobile hoặc API client để rà. | [Rà log mẫu và gói client](#rà-log-mẫu-và-gói-client), [BF-AC-02](../../specs/001-backend-foundation/spec.md#tiêu-chí-thành-công-đo-được) | NOT VERIFIED | Nếu đã có gói ở vị trí khác, bổ sung vị trí để rà gói đó. Spec cho phép ghi chưa kiểm chứng khi chưa có gói dựng. |
+
+T011 tiếp tục theo dõi diễn tập backup/restore riêng trên đích cách ly của BF-AC-01. Nghiệm thu RLS nghiệp vụ, Auth/JWT và cách ly ngữ cảnh qua pool thuộc T012–T016. [Tasks](../../specs/001-backend-foundation/tasks.md)
+
+#### Rà log mẫu và gói client
+
+Đã tìm trong `docs/testing`, `supabase/tests`, các vị trí log/evidence/artifact ở gốc checkout, thư mục riêng của T010 dưới `%LOCALAPPDATA%` và thư mục tạm SmartShop liên quan. Metadata CLI trong `supabase/.temp` được nhận diện theo tên file. Bốn mẫu log dưới đây là đầu ra PostgreSQL loopback đã lưu sẵn. Hồ sơ PR chỉ giữ kết quả rà, tên mẫu và SHA-256.
+
+| Mẫu dưới `%TEMP%` | SHA-256 | Kết quả rà lỗi |
+| --- | --- | --- |
+| `smartshop-t005-dml-review-*/postgres.log` | `3092e56da8c126f0a44f977e7807d3c48bc7aee47ed2ed199cab0ff824911221` | Bốn lỗi dự kiến trong ca kiểm âm cục bộ gồm sai shop, thiếu CHECK, thiếu FK và thiếu UNIQUE. |
+| `smartshop-t010-gate-sql-*/postgres.log` | `7c4c868af66c165d8ec9d157e51c213245855d376a68a41f8c32db1fe9e22dba` | 0 lỗi hoặc cảnh báo. |
+| `smartshop-t010-local-*/postgres.log` | `fae4999a4f6b6b2e41dfe107b798f48beb9a68dd24c8b9c6b1def23839b1997e` | Một lỗi thiếu bảng journal và tám cảnh báo `SET LOCAL` ngoài transaction. |
+| `smartshop-t010-postdeploy-local-*/postgres.log` | `c158a53b36d3da8eb096825ec2a43cc48bbd6bef885ea16eaa765d8c23a54506` | Một lỗi thiếu bảng journal và tám cảnh báo `SET LOCAL` ngoài transaction. |
+
+Trong bốn mẫu, không phát hiện mật khẩu, token, chuỗi kết nối chứa credential, UUID, ánh xạ fixture hoặc dữ liệu cá nhân. Hai mẫu có cảnh báo `SET LOCAL` chỉ được dùng làm bằng chứng rà nội dung log. Bằng chứng migration, seed và DML hosted nằm ở các mục nghiệm thu tương ứng.
+
+Đã kiểm cây Git, tên artifact trong các thư mục liên quan và các vị trí build/export hoặc báo cáo kiểm thử dưới `apps/web`. `package.json` khai báo lệnh build và `mock-products.ts` là dữ liệu giả trong source. Không tìm thấy output Next.js, bản export Web, báo cáo kiểm thử client, gói Expo/Mobile hay gói API client trong phạm vi này. Gói đã lưu ở nơi khác và dịch vụ CI nằm ngoài phạm vi rà local. [Web package.json](../../apps/web/package.json) · [Mock sản phẩm](../../apps/web/src/lib/mock-products.ts)
+
+**File đề xuất cho PR T010**
+
+- Runbook này cùng [bằng chứng Phase A](backend-foundation-t010-preflight.md), [hướng dẫn T005](backend-foundation-database-inventory.md) và [tasks.md](../../specs/001-backend-foundation/tasks.md) để truy vết phạm vi và trạng thái.
+- [bootstrap.ts](../../supabase/tests/fixtures/bootstrap.ts) và [guard DML](../../supabase/tests/database/t010_dml_target_readonly.sql) từ thay đổi local có sẵn, tương ứng với CA đã ghim và giới hạn shop khi thực thi.
 
 ### Thứ tự thực hiện Backend
 
@@ -123,10 +191,11 @@ Recovery A có đường giải phóng slot qua pause Test lỗi. Xác nhận sl
 - [x] **3. Duyệt và thực hiện preview chỉ đọc.** Năm version và SHA-256 khớp GitHub `main` tại `eb79a74`. Kiểm hosted xác nhận journal vắng.
 - [x] **4. Cloud Schema Deployment — PASS.** Project Lead xác nhận đã áp dụng đúng năm migration và journal trên ref Test.
 - [x] **5. Post-deployment Verification — PASS trong phạm vi đã báo cáo.** Journal 5/5, T005 16/16, `issue_count=0`, owner, RLS bật, ACL, membership và quyền INSERT journal đạt theo bảng nghiệm thu hosted.
-- [ ] **5a. Xác nhận lại Data API exposure sau deployment.** Kiểm chỉ đọc trên ref Test và yêu cầu danh sách chỉ gồm `public`, `graphql_public`.
-- [ ] **6. Duyệt tạo Auth fixture.** Lead phê duyệt riêng năm tài khoản giả. Đối chiếu ref và ánh xạ UUID do Auth trên đích trả về.
-- [ ] **7. Duyệt seed.** Lead phê duyệt riêng manifest, CA cho bootstrap, role seed, SHA-256 và fixture đã đối chiếu. Kiểm kho CA trên máy chạy bootstrap.
-- [ ] **8. Kiểm constraints, ACL, RLS và audit.** Kiểm catalog chỉ đọc, rồi xin duyệt ca DML dù có rollback. Kiểm FK/CHECK/UNIQUE, ACL/RLS, 5 profiles, 7 role, 2 shop, 2 phê duyệt và 2 audit. Đối chiếu actor, action, target và request ID khi replay.
+- [x] **5a. Data API exposure sau deployment — PASS.** Kiểm chỉ đọc trên ref Test xác nhận chỉ expose `public`, `graphql_public`.
+- [x] **6. Tạo và đối chiếu Auth fixture — PASS.** Có đúng năm tài khoản giả, năm UUID riêng biệt và năm email xác nhận trên ref Test.
+- [x] **7. Seed lần đầu và hậu kiểm chỉ đọc — PASS.** Lead xác nhận bootstrap thành công và dữ liệu khớp manifest theo bảng Hosted Seed Acceptance.
+- [x] **8. Replay seed.** Project Lead xác nhận một lần replay được duyệt. Snapshot trước/sau trùng khớp. Preflight DML đối chiếu lại actor, action, target và request ID.
+- [x] **9. DML acceptance — PASS.** Project Lead xác nhận một lần chạy được duyệt riêng. Hậu kiểm chỉ đọc xác nhận rollback, 0 dòng probe và fingerprint không đổi.
 
 ## Bằng chứng Phase B ngày 29/11/2026
 
@@ -273,8 +342,8 @@ Lấy UUID từ Dashboard hoặc `data.user.id` do Admin SDK trả. Đối chi�
 
 ### Kế hoạch seed và chặn nhầm đích
 
-1. Trước khi duyệt seed, xác nhận đúng ref Test trong Dashboard, journal 5/5, T005 16/16 và Data API vẫn chỉ expose `public`, `graphql_public`. Dùng `db.fflaqgakytndxbmrhlkt.supabase.co:5432` với TLS `verify-full` và passfile chỉ có entry của Test. Kiểm bằng phiên chỉ đọc tên database, OID, `session_user=current_user`, TLS và quyền của role seed trên `auth.users(id,email)` cùng các bảng ứng dụng cần đọc/chèn dưới RLS. Runner hiện dùng `sslrootcert=system`. Bằng chứng psql dùng CA chỉ định riêng chưa xác minh được cấu hình CA của runner. Dừng nếu CA hoặc quyền hiệu dụng chưa đạt. [Bootstrap](../../supabase/tests/fixtures/bootstrap.ts) · [Bằng chứng Phase A](backend-foundation-t010-preflight.md)
-2. Lưu `target-manifest.json` ngoài repo với đúng sáu trường. Dùng `mode="hosted"`, `projectRef="fflaqgakytndxbmrhlkt"`, `database="postgres"`, `port=5432`, `databaseOid` là số nguyên từ phiên kiểm sát giờ chạy và `role` là login role seed đã duyệt. Lead đối chiếu ref và SHA-256 của byte file qua kênh riêng. Không dùng ref tích hợp `htzmsvkzbixhszmiuhuu`. Chỉ gọi runner qua psql có đường dẫn tuyệt đối sau phê duyệt.
+1. Trước khi duyệt seed, xác nhận đúng ref Test trong Dashboard, journal 5/5, T005 16/16 và Data API vẫn chỉ expose `public`, `graphql_public`. Dùng `db.fflaqgakytndxbmrhlkt.supabase.co:5432` với TLS `verify-full` và passfile chỉ có entry của Test. Kiểm bằng phiên chỉ đọc tên database, OID, `session_user=current_user`, TLS và quyền của role seed trên `auth.users(id,email)` cùng các bảng ứng dụng cần đọc/chèn dưới RLS. Trên Windows, `sslrootcert=system` đã báo `certificate verify failed`. psql trực tiếp dùng CA Supabase chỉ định tường minh đã qua `verify-full`. Runner kiểm hash file CA từ manifest, truyền đường dẫn đã kiểm cho libpq và loại override từ môi trường. [Bootstrap](../../supabase/tests/fixtures/bootstrap.ts) · [Bằng chứng Phase A](backend-foundation-t010-preflight.md)
+2. Lưu `target-manifest.json` ngoài repo với đúng tám trường. Dùng `mode="hosted"`, `projectRef="fflaqgakytndxbmrhlkt"`, `database="postgres"`, `port=5432`, `databaseOid` là số nguyên từ phiên kiểm sát giờ chạy và `role` là login role seed đã duyệt. Thêm `caPath` là đường dẫn tuyệt đối của file CA Supabase và `caSha256` là SHA-256 chữ thường của byte file CA. Lead đối chiếu ref và SHA-256 của byte file manifest qua kênh riêng. Không dùng ref tích hợp `htzmsvkzbixhszmiuhuu`. Chỉ gọi runner qua psql có đường dẫn tuyệt đối sau phê duyệt.
 
    ```powershell
    node supabase/tests/fixtures/bootstrap.ts $TrustedPsqlPath $TargetManifestPath $ApprovedTargetSha256 $FixtureIdsPath
@@ -282,13 +351,68 @@ Lấy UUID từ Dashboard hoặc `data.user.id` do Admin SDK trả. Đối chi�
 
 3. Bootstrap ghim hostname theo ref, xác thực CA/hostname, bỏ override kết nối và chạy một phiên `SERIALIZABLE`. SQL kiểm database/OID, role, port, TLS và từng cặp Auth UUID–email. UUID Auth là `profiles.id`, `user_roles.user_id` và, với hai Seller, là `shops.owner_id`. `shops.id` là ID độc lập do DB tạo. Hai hồ sơ Seller dùng UUID của Seller làm `customer_id` và UUID Admin làm `reviewed_by`.
 4. Đối chiếu kết quả theo năm bí danh. Yêu cầu **5 profiles, 7 dòng vai trò, 2 buyer riêng biệt, 2 shop với hai Seller khác nhau, 2 hồ sơ approved và 2 audit**. Mỗi audit khớp Admin, `approve_seller`, `seller_application`, ID hồ sơ và `request_id` ổn định trong seed. Kiểm cả tập role và tên hồ sơ vì seed bỏ qua dòng profile/role đã tồn tại khi trùng khóa. [Seed và giá trị audit kỳ vọng](../../supabase/seed.sql)
-5. Chỉ replay trong phạm vi phê duyệt, với cùng ref, manifest/hash, commit seed và ánh xạ UUID. So snapshot đã lọc trước/sau, gồm ID shop, vai trò, approval và audit. Khi có drift hoặc kết quả commit chưa rõ, dừng và đọc lại dữ liệu trước khi đề xuất chạy lại. Seed trả `T010_AUDIT_DRIFT` nếu thiếu, trùng hoặc sai audit. Các ca sai UUID, audit bị sửa và lỗi giữa transaction đã được thử cục bộ theo Phase A. [Kiểm thử replay và rollback](backend-foundation-t010-preflight.md)
+### Quy trình Hosted Seed Replay đã thực hiện
+
+1. Chỉ trên ref Test. Lead duyệt riêng một lần replay với cùng manifest/hash, file CA, passfile Test, role, nội dung `seed.sql` và ánh xạ UUID. Kiểm lại journal 5/5 và sự khớp của các hàng fixture. Ghi fingerprint trước khi chạy. Dừng nếu khác baseline đã ghi hoặc có thao tác khác đang ghi các bảng fixture.
+2. Sau lần replay được duyệt, lặp truy vấn chỉ đọc. Yêu cầu cùng fingerprint, ID shop, vai trò nghiệp vụ, hồ sơ duyệt và audit, với 0 dòng thiếu hoặc thừa. Khi có drift hoặc chưa rõ commit, dừng và đọc lại. Seed trả `T010_AUDIT_DRIFT` nếu thiếu, trùng hoặc sai audit. Các ca chủ động gây lỗi giữa transaction dùng PostgreSQL cô lập. [Kiểm thử replay và rollback](backend-foundation-t010-preflight.md)
+
+   ```sql
+   BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+   SET LOCAL search_path = pg_catalog;
+   SET LOCAL statement_timeout = '10s';
+   SET LOCAL TIME ZONE 'UTC';
+   SELECT encode(sha256(convert_to(jsonb_build_object(
+     'profiles', (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM app.profiles p),
+     'user_roles', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.user_id, r.role) FROM app.user_roles r),
+     'shops', (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM app.shops s),
+     'seller_applications', (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM app.seller_applications s),
+     'audit_logs', (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM app.audit_logs a)
+   )::text, 'UTF8')), 'hex') AS snapshot_sha256;
+   ROLLBACK;
+   ```
 
 ### Kế hoạch DML acceptance và phê duyệt
 
-- Sau seed, lấy `shops.id` của shop giả đã đối chiếu chủ sở hữu. Kiểm lại hostname Test, TLS `verify-full` và role DML đã duyệt. Chạy [schema_constraints_test.sql](../../supabase/tests/database/schema_constraints_test.sql) trong một phiên trực tiếp độc lập, đặt `smartshop_test.synthetic_shop_id` trên phiên đó và bật `ON_ERROR_STOP=1`. Ghi bằng chứng dòng đối chứng hợp lệ, FK sai danh mục `23503`, CHECK sai tên/JSON/giá/tồn/trạng thái `23514`, UNIQUE slug `23505`, thông báo `T005 PASS` và `ROLLBACK`. Kiểm lại chỉ đọc để xác nhận không còn hàng probe và fixture/audit giữ nguyên. [Hướng dẫn T005](backend-foundation-database-inventory.md)
-- Nghiệm thu audit hosted bằng đối chiếu hai sự kiện sau seed và snapshot sau replay đã duyệt. Ca chủ động gây drift audit hoặc lỗi giữa transaction dùng PostgreSQL cô lập theo Phase A. Nếu cần đưa ca ghi bổ sung lên Test, trình Lead duyệt riêng dữ liệu, phạm vi và rollback.
-- Xin Project Lead duyệt riêng từng thao tác ghi trên **ref Test** gồm tạo năm Auth fixture, cấp hoặc chỉnh quyền seed nếu phát hiện cần, chạy bootstrap/seed lần đầu, replay seed và chạy DML T005 dù rollback. Mọi xử lý sửa/xóa fixture sau lỗi cần phê duyệt riêng. Kiểm catalog, UUID và snapshot chỉ đọc có thể dùng để chuẩn bị các cổng.
+Preflight chỉ đọc trên ref Test xác nhận TLS 1.3 với `verify-full` và CA ghim, `session_user=current_user=postgres`, database OID 5 và passfile chỉ chứa entry Test với ACL giới hạn. Truy vấn xác nhận 5 Auth UUID đã xác nhận email, 0 dòng fixture thiếu/thừa, đúng shop ownership, 2 hồ sơ approved và 2 audit khớp actor, action, target, request ID. Journal 5/5, T005 inventory 16/16 với `issue_count=0`, snapshot SHA-256 khớp baseline. Role thực thi có quyền SELECT và INSERT hiệu dụng trên cả hai bảng probe. Kiểm tra catalog thấy 7 constraint đích, 0 user trigger bật, 0 rewrite rule, 0 cột identity/default dùng sequence trên hai bảng. Chưa thấy lock ghi trên các bảng được kiểm tại thời điểm đọc và cả hai bảng probe đang rỗng.
+
+[Script T005](../../supabase/tests/database/schema_constraints_test.sql) chèn đối chứng vào `app.categories` và `app.products`, sau đó kiểm FK danh mục `23503`, năm CHECK `23514` và UNIQUE slug `23505`. Các ca lỗi dự kiến được bắt trong subtransaction. Chạy thành công cho `T005 PASS`, `ROLLBACK` và mã thoát 0. Khi có lỗi ngoài dự kiến, phiên `psql` riêng với `ON_ERROR_STOP=1` thoát. Máy chủ hủy transaction còn mở khi ngắt phiên, nên ca lỗi có thể thiếu dòng `ROLLBACK` trên terminal. Kiểm thử PostgreSQL cục bộ cô lập đã xác nhận 0 hàng lưu lại ở ca thành công và bốn ca lỗi (sai shop, mất FK, mất CHECK, mất UNIQUE).
+
+#### Mẫu lệnh PowerShell từ lần DML đã nghiệm thu
+
+Mẫu tham chiếu dùng biến thay cho đường dẫn riêng của máy chạy. Chỉ dùng lại sau phê duyệt riêng của Project Lead. Từ checkout đã duyệt, đặt `$TrustedPsqlPath` là đường dẫn tuyệt đối tới psql đã kiểm, `$T010PrivateDir` là thư mục riêng ngoài Git chứa CA, passfile Test, manifest và ánh xạ fixture, và `$ApprovedTargetSha256` là hash manifest do Lead duyệt. Đối chiếu lại ACL, checksum, snapshot và hoạt động ghi ngay trước lúc chạy. [Guard chỉ đọc](../../supabase/tests/database/t010_dml_target_readonly.sql) chỉ chọn đúng một shop `T010 Shop A` thuộc Seller A trong fixture đã xác minh. Guard và T005 dùng chung một kết nối trực tiếp. Guard dừng trước T005 nếu không khớp đúng một dòng.
+
+```powershell
+$root=git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0 -or !$root -or !$TrustedPsqlPath -or !$T010PrivateDir -or ![IO.Path]::IsPathFullyQualified($TrustedPsqlPath) -or !(Test-Path -LiteralPath $TrustedPsqlPath -PathType Leaf) -or ![IO.Path]::IsPathFullyQualified($T010PrivateDir)) { throw 'T010 checkout, psql or private directory missing' }; $d=$T010PrivateDir; $ca=Join-Path $d 'supabase-root-2021.crt'; if ($ApprovedTargetSha256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath (Join-Path $d 'target-manifest.json') -Algorithm SHA256 -ErrorAction Stop).Hash -ne $ApprovedTargetSha256 -or (Get-FileHash -LiteralPath $ca -Algorithm SHA256 -ErrorAction Stop).Hash -ne '700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7') { throw 'T010 manifest or CA mismatch' }; $seller=[guid]::ParseExact((Get-Content -Raw -LiteralPath (Join-Path $d 'fixture-ids.json') -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).seller_a,'D'); if ($seller -eq [guid]::Empty) { throw 'T010 Seller A UUID is empty' }; Get-ChildItem Env:PG* | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) -ErrorAction Stop }; $env:PGPASSFILE=Join-Path $d 'seed-test.pgpass'; $env:PGSSLROOTCERT=$ca; $env:PGSSLMODE='verify-full'; $env:PGGSSENCMODE='disable'; $env:PGCONNECT_TIMEOUT='5'; $env:PGAPPNAME='smartshop-t010-dml-acceptance'; $env:SMARTSHOP_T010_SELLER_A=$seller.ToString('D'); try { & $TrustedPsqlPath -X -w -v ON_ERROR_STOP=1 --host=db.fflaqgakytndxbmrhlkt.supabase.co --port=5432 --username=postgres --dbname=postgres -f (Join-Path $root 'supabase/tests/database/t010_dml_target_readonly.sql') -f (Join-Path $root 'supabase/tests/database/schema_constraints_test.sql'); if ($LASTEXITCODE -ne 0) { throw 'T005 failed; stop and verify read-only' } } finally { Remove-Item Env:SMARTSHOP_T010_SELLER_A }
+```
+
+#### Hậu kiểm chỉ đọc
+
+Dùng cùng endpoint, role và CA, trong một phiên `psql -X -w -v ON_ERROR_STOP=1` riêng. Yêu cầu danh mục và sản phẩm đều 0, số đếm fixture 5/7/2/2/2, và SHA-256 trùng `e13a87e2707312117c1e322795806cbaa311a2d46365e6242dce695d50a89e4a`. Hash bao gồm toàn bộ hàng audit, kể cả actor, action, target và request ID. Có thể dùng truy vấn này ngay trước ca DML để đối chiếu một lần nữa.
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL statement_timeout = '10s';
+SET LOCAL TIME ZONE 'UTC';
+SELECT
+  (SELECT count(*) FROM app.categories) AS category_rows,
+  (SELECT count(*) FROM app.products) AS product_rows,
+  (SELECT count(*) FROM app.profiles) AS profiles,
+  (SELECT count(*) FROM app.user_roles) AS roles,
+  (SELECT count(*) FROM app.shops) AS shops,
+  (SELECT count(*) FROM app.seller_applications WHERE status = 'approved') AS approvals,
+  (SELECT count(*) FROM app.audit_logs) AS audit_rows,
+  encode(sha256(convert_to(jsonb_build_object(
+    'profiles', (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM app.profiles p),
+    'user_roles', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.user_id, r.role) FROM app.user_roles r),
+    'shops', (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM app.shops s),
+    'seller_applications', (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM app.seller_applications s),
+    'audit_logs', (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM app.audit_logs a)
+  )::text, 'UTF8')), 'hex') AS snapshot_sha256;
+ROLLBACK;
+```
+
+Dừng nếu sai ref, quyền, fingerprint hoặc shop, phát hiện thao tác ghi đồng thời, SQLSTATE lệch, lỗi/timeout/mất kết nối, thiếu `T005 PASS` hoặc `ROLLBACK`, hoặc hậu kiểm khác baseline. Lưu mã thoát và SQLSTATE an toàn, kiểm lại chỉ đọc khi trạng thái chưa rõ. Mọi lần chạy lại hoặc sửa dữ liệu cần Project Lead duyệt riêng.
 
 ## Backup, recovery và triển khai một phần
 
@@ -299,6 +423,8 @@ Lấy UUID từ Dashboard hoặc `data.user.id` do Admin SDK trả. Đối chi�
 - Sau restore, kiểm đúng ref khác nguồn, version, FK Auth, dữ liệu fixture, ACL/RLS, history và T005 16/16 với 0 sai lệch. Kiểm cả số bản ghi và các quan hệ. Ghi thời gian và điểm khôi phục đã dùng.
 
 ## Checklist Phase B ngày 29/11/2026
+
+Ảnh chụp tại thời điểm 29/11 trước khi triển khai. Trạng thái hiện hành nằm ở [T010 Closure Readiness](#t010-closure-readiness).
 
 - [x] Kiểm nhánh, PR #13, config, năm migration và hồi quy PostgreSQL 17.12 cục bộ.
 - [x] Đối chiếu chỉ đọc project hiện tại và xác định tên project thử chưa xuất hiện trong phiên CLI.

@@ -1,6 +1,6 @@
 # Cổng triển khai Supabase T010 Phase A
 
-**NO-GO** ngày 29/11/2026 (Asia/Bangkok). Đã xác minh baseline Cloud bằng thao tác chỉ đọc và kiểm seed trên PostgreSQL cô lập. Cổng triển khai còn chờ xác nhận đích gắn nhãn `production`, role thực thi, dry-run, phương án khôi phục và phê duyệt riêng từng thao tác ghi. T010 vẫn mở. [Quickstart BF-02](../../specs/001-backend-foundation/quickstart.md) · [Tasks](../../specs/001-backend-foundation/tasks.md)
+**NO-GO tại mốc Phase A ngày 29/11/2026 (Asia/Bangkok).** Đã xác minh baseline Cloud bằng thao tác chỉ đọc và kiểm seed trên PostgreSQL cô lập. Tại thời điểm đó, cổng triển khai còn chờ xác nhận đích gắn nhãn `production`, role thực thi, dry-run, phương án khôi phục và phê duyệt riêng từng thao tác ghi. [Hồ sơ nghiệm thu và phê duyệt đóng T010](backend-foundation-t010-hosted-readiness.md#t010-closure-readiness) · [Quickstart BF-02](../../specs/001-backend-foundation/quickstart.md) · [Tasks](../../specs/001-backend-foundation/tasks.md)
 
 ## Bằng chứng chỉ đọc
 
@@ -38,14 +38,14 @@ Seed cũ chỉ so cặp UUID–email nên có thể ghi vào một bản sao dat
 
 [`bootstrap.ts`](../../supabase/tests/fixtures/bootstrap.ts) chạy trên Node 24 và khởi động một tiến trình `psql` duy nhất. Runner so SHA-256 của manifest với giá trị do Backend Lead duyệt và chuyển riêng qua kênh tin cậy. Manifest cố định mode, database, database OID, role và port. SHA-256 nhận diện đúng nội dung đã được duyệt. Việc duyệt thuộc quy trình vận hành của B.
 
-Manifest dùng các trường `mode`, `database`, `databaseOid` (số nguyên), `role`, `port` (số nguyên) và một trường định danh theo mode. File fixture riêng chứa đúng năm cặp bí danh–UUID gồm `admin`, `buyer_a`, `buyer_b`, `seller_a` và `seller_b`. Giữ cả hai file ngoài Git.
+Manifest dùng các trường `mode`, `database`, `databaseOid` (số nguyên), `role`, `port` (số nguyên) và một trường định danh theo mode. Hosted thêm `caPath` tuyệt đối và `caSha256` chữ thường của file CA. File fixture riêng chứa đúng năm cặp bí danh–UUID gồm `admin`, `buyer_a`, `buyer_b`, `seller_a` và `seller_b`. Giữ cả hai file ngoài Git.
 
 ```powershell
 node supabase/tests/fixtures/bootstrap.ts $TrustedPsqlPath $TargetManifestPath $ApprovedTargetSha256 $FixtureIdsPath
 ```
 
 - **Local** dùng TCP loopback `127.0.0.1` và so `systemIdentifier` của cluster thử.
-- **Hosted** chỉ dùng endpoint trực tiếp `db.<projectRef>.supabase.co:5432`, được dựng từ ref đã duyệt. libpq bắt buộc `sslmode=verify-full` và dùng CA hệ thống. Runner loại override kết nối như `PGHOSTADDR`, `PGSERVICE` và `PGOPTIONS`. B cung cấp mật khẩu cho libpq qua passfile riêng theo đúng host, port, database và role. Runner không xuất passfile, connection string hoặc stderr thô.
+- **Hosted** chỉ dùng endpoint trực tiếp `db.<projectRef>.supabase.co:5432`, được dựng từ ref đã duyệt. libpq bắt buộc `sslmode=verify-full` và dùng file CA có SHA-256 khớp manifest đã duyệt. Runner loại override kết nối như `PGHOSTADDR`, `PGSERVICE` và `PGOPTIONS`. B cung cấp mật khẩu cho libpq qua passfile riêng theo đúng host, port, database và role. Runner không xuất passfile, connection string hoặc stderr thô.
 - [`seed.sql`](../../supabase/seed.sql) đối chiếu tên và OID của database, role đăng nhập và role hiệu dụng, TCP port, trạng thái ghi và recovery trên chính phiên chạy seed. Hosted còn kiểm tra TLS đang bật trên backend hiện tại. Driver xác thực hostname của endpoint trước khi truyền SQL. Các kiểm tra SQL bổ sung xác minh database bên trong kết nối, vì PostgreSQL không có cột catalog chuẩn để chứng minh Supabase project ref. Chạy trực tiếp file SQL thiếu input thì dừng.
 - Kiểm đích, đối chiếu đúng năm UUID–email thử thuộc `example.test`, ghi ứng dụng, đối chiếu audit và commit diễn ra trong cùng một transaction `SERIALIZABLE` trên một kết nối. `ON_ERROR_STOP` dừng phiên khi lỗi. Khi kết nối lỗi và chưa rõ commit, B kiểm dữ liệu trước khi quyết định chạy lại.
 - Mỗi phê duyệt fixture có `request_id` tổng hợp ổn định. Replay yêu cầu đúng một audit khớp `actor_id`, `action`, `target_type`, `target_id` và `request_id`. Thiếu, sai hoặc trùng sự kiện trả `T010_AUDIT_DRIFT` và rollback. Fixture được tạo bằng bản seed cũ có thể mang `request_id` ngẫu nhiên. Cần review riêng trạng thái đó trước khi xử lý.
