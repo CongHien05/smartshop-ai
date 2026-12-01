@@ -65,7 +65,7 @@ function readTarget(path: string, approvedHash: string) {
   if (typeof target !== "object" || target === null || Array.isArray(target)) {
     throw new Error("Manifest đích phải là JSON object.");
   }
-  const { mode, database, databaseOid, role, port, systemIdentifier, projectRef } = target;
+  const { mode, database, databaseOid, role, port, systemIdentifier, projectRef, caPath, caSha256 } = target;
   if (typeof database !== "string" || !identifier.test(database) || database.trim() !== database ||
       typeof role !== "string" || !identifier.test(role) || role.trim() !== role ||
       ["app_owner", "app_runtime", "app_writer", "anon", "authenticated", "authenticator", "service_role"].includes(role) ||
@@ -77,11 +77,24 @@ function readTarget(path: string, approvedHash: string) {
   if (mode === "local" && Object.keys(target).length === 6 && !("projectRef" in target) &&
       typeof systemIdentifier === "string" && /^\d{1,20}$/.test(systemIdentifier) &&
       systemIdentifier.trim() === systemIdentifier) {
-    return { mode, host: "127.0.0.1", database, databaseOid, role, port, systemIdentifier };
+    return { connection: { mode, host: "127.0.0.1", database, databaseOid, role, port, systemIdentifier } };
   }
-  if (mode === "hosted" && Object.keys(target).length === 6 && !("systemIdentifier" in target) &&
+  if (mode === "hosted" && Object.keys(target).length === 8 && !("systemIdentifier" in target) &&
       typeof projectRef === "string" && projectRef.length === 20 && /^[a-z]{20}$/.test(projectRef) && port === 5432) {
-    return { mode, host: `db.${projectRef}.supabase.co`, database, databaseOid, role, port };
+    if (typeof caPath !== "string" || !isAbsolute(caPath) || typeof caSha256 !== "string" ||
+        !sha256Pattern.test(caSha256)) {
+      throw new Error("Hosted cần đường dẫn tuyệt đối và SHA-256 của file CA đã duyệt.");
+    }
+    let ca: Buffer;
+    try {
+      ca = readFileSync(caPath);
+    } catch {
+      throw new Error("Không đọc được file CA đã duyệt.");
+    }
+    if (createHash("sha256").update(ca).digest("hex") !== caSha256) {
+      throw new Error("SHA-256 của file CA không khớp manifest đã duyệt.");
+    }
+    return { connection: { mode, host: `db.${projectRef}.supabase.co`, database, databaseOid, role, port }, caPath };
   }
   throw new Error("Manifest đích chưa xác minh được theo chế độ local hoặc hosted trực tiếp.");
 }
@@ -92,7 +105,7 @@ function main(): number {
     throw new Error("Cách dùng: node bootstrap.ts <psql tuyệt đối> <manifest.json> <SHA-256 đã duyệt> <fixture.json>");
   }
   const ids = readFixtures(fixturePath);
-  const target = readTarget(manifestPath, approvedHash);
+  const { connection: target, caPath } = readTarget(manifestPath, approvedHash);
 
   // Loại override libpq, gồm PGHOSTADDR, PGSERVICE, PGOPTIONS và PGPASSWORD.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => {
@@ -107,7 +120,7 @@ function main(): number {
     PGSSLMODE: target.mode === "hosted" ? "verify-full" : "disable",
     PGTARGETSESSIONATTRS: "read-write",
   });
-  if (target.mode === "hosted") env.PGSSLROOTCERT = "system";
+  if (caPath !== undefined) env.PGSSLROOTCERT = caPath;
 
   const binding = JSON.stringify({ target, ids });
   // Đầu vào đã giới hạn thành định danh, chữ số và UUID. Mã hóa hex để tránh ghép literal SQL thô.
