@@ -1,0 +1,591 @@
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import type {
+  CartItem,
+  Address,
+  OrderDetail,
+  Profile,
+  FairFeedControls,
+  SellerProduct,
+  SellerVideo,
+  PaymentMethod,
+  ProductCard,
+} from '@/lib/types';
+import {
+  INITIAL_CART_ITEMS,
+  INITIAL_ADDRESSES,
+  INITIAL_ORDERS,
+  DEMO_CUSTOMER_PROFILE,
+  INITIAL_SELLER_PRODUCTS,
+  INITIAL_SELLER_VIDEOS,
+  MOCK_PRODUCTS,
+  MOCK_VIDEOS,
+} from '@/lib/mocks/catalog';
+import {
+  DEFAULT_FAIRFEED,
+  computeRecommendations,
+  type VideoSignal,
+  type RecommendedProductItem,
+} from '@/lib/recommendation-engine';
+import { saveSecureValue, getSecureValue, deleteSecureValue } from '@/lib/api/secure-storage';
+import { generateIdempotencyKey } from '@/lib/utils';
+
+const SESSION_KEY = 'smartshop_demo_session_v5';
+
+interface ToastState {
+  message: string;
+  type: 'info' | 'success' | 'warning' | 'error';
+}
+
+interface AppStoreValue {
+  // Auth
+  profile: Profile | null;
+  signInDemo: (displayName?: string) => Promise<void>;
+  signOutDemo: () => Promise<void>;
+  // Cart & Addresses & Orders
+  cartItems: CartItem[];
+  addToCart: (product: ProductCard, qty?: number) => void;
+  updateCartQty: (cartItemId: string, qty: number) => void;
+  removeCartItem: (cartItemId: string) => void;
+  addresses: Address[];
+  addAddress: (addr: Omit<Address, 'id'>) => void;
+  removeAddress: (id: string) => void;
+  orders: OrderDetail[];
+  placeSellerCheckout: (params: {
+    shopId: string;
+    addressId: string;
+    paymentMethod: PaymentMethod;
+    idempotencyKey?: string;
+  }) => { ok: boolean; orderId?: string; error?: string };
+  cancelOrder: (orderId: string) => void;
+  // Personalization, FairFeed, Budget, Compare
+  consentGranted: boolean;
+  setConsentGranted: (val: boolean) => void;
+  signals: VideoSignal[];
+  recordSignal: (params: {
+    videoId: string;
+    type: 'watch_progress' | 'watch_complete' | 'skip' | 'like' | 'product_click';
+    watchSeconds?: number;
+    durationSeconds?: number;
+    productId?: string;
+  }) => void;
+  clearSignals: () => void;
+  preferredCategoryIds: string[];
+  togglePreferredCategory: (catId: string) => void;
+  budgetLimitVnd: number | null;
+  setBudgetLimitVnd: (val: number | null) => void;
+  mustHaveRequirements: string[];
+  toggleMustHaveReq: (id: string) => void;
+  fairFeed: FairFeedControls;
+  updateFairFeed: (partial: Partial<FairFeedControls>) => void;
+  resetFairFeed: () => void;
+  recommendations: RecommendedProductItem[];
+  savedCompareIds: string[];
+  toggleCompareProduct: (productId: string) => { added: boolean; limitReached: boolean };
+  setCompareIds: (ids: string[]) => void;
+  // Seller Demo
+  sellerApplicationStatus: 'none' | 'pending';
+  applyForSeller: () => { ok: boolean; code?: string };
+  sellerProducts: SellerProduct[];
+  toggleSellerProductStatus: (id: string) => void;
+  updateSellerProductStock: (id: string, delta: number) => void;
+  updateSellerProductDetails: (
+    id: string,
+    patch: { name: string; priceAmount: string; description: string }
+  ) => void;
+  createSellerDraftProduct: (params: { name: string; priceAmount: string; categoryId: string }) => void;
+  sellerVideos: SellerVideo[];
+  toggleSellerVideoPublic: (id: string) => void;
+  toggleSellerVideoProduct: (videoId: string, productId: string) => void;
+  advanceSellerOrderStatus: (orderId: string) => void;
+  // Toast
+  toast: ToastState | null;
+  showToast: (message: string, type?: ToastState['type']) => void;
+}
+
+const AppStoreContext = createContext<AppStoreValue | null>(null);
+
+export function AppStoreProvider({ children }: { children: React.ReactNode }) {
+  const [profile, setProfile] = useState<Profile | null>(DEMO_CUSTOMER_PROFILE);
+  const [cartItems, setCartItems] = useState<CartItem[]>(INITIAL_CART_ITEMS);
+  const [addresses, setAddresses] = useState<Address[]>(INITIAL_ADDRESSES);
+  const [orders, setOrders] = useState<OrderDetail[]>(INITIAL_ORDERS);
+
+  // Privacy: behavior tracking opt-in defaults to OFF
+  const [consentGranted, setConsentState] = useState(false);
+  const [signalsMap, setSignalsMap] = useState<Map<string, VideoSignal>>(new Map());
+  const [preferredCategoryIds, setPreferredCategoryIds] = useState<string[]>([]);
+  const [budgetLimitVnd, setBudgetLimitVnd] = useState<number | null>(null);
+  const [mustHaveRequirements, setMustHaveRequirements] = useState<string[]>([]);
+  const [fairFeed, setFairFeed] = useState<FairFeedControls>(DEFAULT_FAIRFEED);
+  const [savedCompareIds, setSavedCompareIds] = useState<string[]>(['prod-01', 'prod-09']);
+
+  const [sellerApplicationStatus, setSellerApplicationStatus] = useState<'none' | 'pending'>('none');
+  const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>(INITIAL_SELLER_PRODUCTS);
+  const [sellerVideos, setSellerVideos] = useState<SellerVideo[]>(INITIAL_SELLER_VIDEOS);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  // Restore session marker from SecureStore on mount
+  useEffect(() => {
+    getSecureValue(SESSION_KEY).then((val) => {
+      if (val === 'signed_out') {
+        setProfile(null);
+      }
+    });
+  }, []);
+
+  const showToast = useCallback((message: string, type: ToastState['type'] = 'info') => {
+    setToast({ message, type });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const signInDemo = useCallback(
+    async (displayName?: string) => {
+      await saveSecureValue(SESSION_KEY, 'demo_active');
+      setProfile({
+        ...DEMO_CUSTOMER_PROFILE,
+        display_name: displayName?.trim() || DEMO_CUSTOMER_PROFILE.display_name,
+      });
+      showToast('Đã đăng nhập tài khoản Demo', 'success');
+    },
+    [showToast]
+  );
+
+  const signOutDemo = useCallback(async () => {
+    await deleteSecureValue(SESSION_KEY);
+    await saveSecureValue(SESSION_KEY, 'signed_out');
+    setProfile(null);
+    showToast('Đã đăng xuất', 'info');
+  }, [showToast]);
+
+  const addToCart = useCallback(
+    (product: ProductCard, qty = 1) => {
+      if (!product.in_stock) {
+        showToast('Sản phẩm tạm hết hàng', 'warning');
+        return;
+      }
+      setCartItems((prev) => {
+        const existing = prev.find((i) => i.product_id === product.id);
+        if (existing) {
+          return prev.map((i) =>
+            i.product_id === product.id ? { ...i, quantity: Math.min(10, i.quantity + qty) } : i
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: `ci-${Date.now()}`,
+            product_id: product.id,
+            shop_id: product.shop_id,
+            quantity: qty,
+            availability: 'available',
+            product,
+          },
+        ];
+      });
+      showToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
+    },
+    [showToast]
+  );
+
+  const updateCartQty = useCallback((cartItemId: string, qty: number) => {
+    if (qty <= 0) {
+      setCartItems((prev) => prev.filter((i) => i.id !== cartItemId));
+      return;
+    }
+    setCartItems((prev) =>
+      prev.map((i) => (i.id === cartItemId ? { ...i, quantity: Math.min(10, qty) } : i))
+    );
+  }, []);
+
+  const removeCartItem = useCallback((cartItemId: string) => {
+    setCartItems((prev) => prev.filter((i) => i.id !== cartItemId));
+  }, []);
+
+  const addAddress = useCallback(
+    (addr: Omit<Address, 'id'>) => {
+      const next: Address = { ...addr, id: `addr-${Date.now()}` };
+      setAddresses((prev) => [next, ...prev]);
+      showToast('Đã lưu địa chỉ giao hàng mới', 'success');
+    },
+    [showToast]
+  );
+
+  const removeAddress = useCallback(
+    (id: string) => {
+      setAddresses((prev) => prev.filter((a) => a.id !== id));
+      showToast('Đã xóa địa chỉ giao hàng', 'info');
+    },
+    [showToast]
+  );
+
+  const placeSellerCheckout = useCallback(
+    (params: {
+      shopId: string;
+      addressId: string;
+      paymentMethod: PaymentMethod;
+      idempotencyKey?: string;
+    }) => {
+      const _key = params.idempotencyKey || generateIdempotencyKey();
+      void _key;
+      const shopItems = cartItems.filter((i) => i.shop_id === params.shopId && i.product);
+      if (shopItems.length === 0) {
+        return { ok: false, error: 'Không có sản phẩm hợp lệ cho cửa hàng này.' };
+      }
+      const addr = addresses.find((a) => a.id === params.addressId) ?? addresses[0];
+      if (!addr) {
+        return { ok: false, error: 'Vui lòng chọn địa chỉ giao hàng.' };
+      }
+
+      const total = shopItems.reduce(
+        (s, i) => s + Number(i.product!.price_amount) * i.quantity,
+        0
+      );
+      const orderId = `order-${Date.now().toString().slice(-5)}`;
+      const newOrder: OrderDetail = {
+        id: orderId,
+        shop_id: params.shopId,
+        status: 'pending',
+        payment_method: params.paymentMethod,
+        total_amount: String(total),
+        currency: 'VND',
+        created_at: new Date().toISOString(),
+        items: shopItems.map((i) => ({
+          product_id: i.product_id,
+          product_name: i.product!.name,
+          unit_price: i.product!.price_amount,
+          quantity: i.quantity,
+        })),
+        shipping: {
+          recipient_name: addr.recipient_name,
+          recipient_phone: addr.recipient_phone,
+          address_text: addr.address_text,
+        },
+      };
+
+      setOrders((prev) => [newOrder, ...prev]);
+      // Critical P0 rule: only remove purchased Seller items from cart
+      setCartItems((prev) => prev.filter((i) => i.shop_id !== params.shopId));
+      return { ok: true, orderId };
+    },
+    [cartItems, addresses]
+  );
+
+  const cancelOrder = useCallback(
+    (orderId: string) => {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId && o.status === 'pending' ? { ...o, status: 'cancelled' } : o))
+      );
+      showToast('Đã hủy đơn hàng (Demo)', 'info');
+    },
+    [showToast]
+  );
+
+  const setConsentGranted = useCallback(
+    (val: boolean) => {
+      setConsentState(val);
+      if (!val) {
+        setSignalsMap(new Map());
+      }
+      showToast(
+        val ? 'Đã bật cá nhân hóa theo video (Demo)' : 'Đã tắt cá nhân hóa và xóa tín hiệu xem',
+        'info'
+      );
+    },
+    [showToast]
+  );
+
+  const clearSignals = useCallback(() => {
+    setSignalsMap(new Map());
+    showToast('Đã xóa toàn bộ tín hiệu xem video trong phiên', 'info');
+  }, [showToast]);
+
+  const recordSignal = useCallback(
+    (params: {
+      videoId: string;
+      type: 'watch_progress' | 'watch_complete' | 'skip' | 'like' | 'product_click';
+      watchSeconds?: number;
+      durationSeconds?: number;
+      productId?: string;
+    }) => {
+      if (!consentGranted) return;
+      const vid = MOCK_VIDEOS.find((v) => v.id === params.videoId);
+      const productIds = vid?.product_ids ?? [];
+      const categoryIds = Array.from(
+        new Set(MOCK_PRODUCTS.filter((p) => productIds.includes(p.id)).map((p) => p.category_id))
+      );
+
+      setSignalsMap((prev) => {
+        const next = new Map(prev);
+        const cur: VideoSignal = next.get(params.videoId) ?? {
+          videoId: params.videoId,
+          categoryIds,
+          productIds,
+          watchSeconds: 0,
+          durationSeconds: params.durationSeconds ?? 15,
+          completed: false,
+          skipped: false,
+          liked: false,
+          productClickedIds: [],
+        };
+        const updated: VideoSignal = { ...cur, productClickedIds: [...cur.productClickedIds] };
+        if (typeof params.watchSeconds === 'number' && params.watchSeconds > updated.watchSeconds) {
+          updated.watchSeconds = params.watchSeconds;
+        }
+        if (typeof params.durationSeconds === 'number' && params.durationSeconds > 0) {
+          updated.durationSeconds = params.durationSeconds;
+        }
+        if (params.type === 'watch_complete') {
+          updated.completed = true;
+          updated.skipped = false;
+        } else if (params.type === 'skip' && !updated.completed && updated.watchSeconds < 3) {
+          updated.skipped = true;
+        } else if (params.type === 'like') {
+          updated.liked = !updated.liked;
+        } else if (params.type === 'product_click' && params.productId) {
+          if (!updated.productClickedIds.includes(params.productId)) {
+            updated.productClickedIds.push(params.productId);
+          }
+        }
+        next.set(params.videoId, updated);
+        return next;
+      });
+    },
+    [consentGranted]
+  );
+
+  const togglePreferredCategory = useCallback((catId: string) => {
+    setPreferredCategoryIds((prev) =>
+      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
+    );
+  }, []);
+
+  const toggleMustHaveReq = useCallback((id: string) => {
+    setMustHaveRequirements((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }, []);
+
+  const updateFairFeed = useCallback((partial: Partial<FairFeedControls>) => {
+    setFairFeed((prev) => ({ ...prev, ...partial }));
+  }, []);
+
+  const resetFairFeed = useCallback(() => {
+    setFairFeed(DEFAULT_FAIRFEED);
+  }, []);
+
+  const signals = useMemo(() => Array.from(signalsMap.values()), [signalsMap]);
+
+  const recommendations = useMemo(
+    () =>
+      computeRecommendations({
+        signals,
+        consentGranted,
+        preferredCategoryIds,
+        budgetLimitVnd,
+        mustHaveRequirements,
+        fairFeed,
+        limit: 6,
+      }),
+    [signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed]
+  );
+
+  const toggleCompareProduct = useCallback(
+    (productId: string) => {
+      if (savedCompareIds.includes(productId)) {
+        setSavedCompareIds((prev) => prev.filter((id) => id !== productId));
+        showToast('Đã bỏ sản phẩm khỏi danh sách so sánh', 'info');
+        return { added: false, limitReached: false };
+      }
+      if (savedCompareIds.length >= 4) {
+        showToast('Chỉ so sánh tối đa 4 sản phẩm cùng lúc', 'warning');
+        return { added: false, limitReached: true };
+      }
+      setSavedCompareIds((prev) => [...prev, productId]);
+      showToast('Đã lưu vào So sánh thông minh', 'success');
+      return { added: true, limitReached: false };
+    },
+    [savedCompareIds, showToast]
+  );
+
+  const applyForSeller = useCallback(() => {
+    if (sellerApplicationStatus === 'pending') {
+      showToast('Bạn đã có đơn đăng ký đang chờ duyệt (APPLICATION_PENDING)', 'warning');
+      return { ok: false, code: 'APPLICATION_PENDING' };
+    }
+    setSellerApplicationStatus('pending');
+    showToast('Đã gửi đơn đăng ký Seller (pending) — chờ Admin xét duyệt trên Web', 'success');
+    return { ok: true };
+  }, [sellerApplicationStatus, showToast]);
+
+  const toggleSellerProductStatus = useCallback((id: string) => {
+    setSellerProducts((prev) =>
+      prev.map((p) =>
+        p.id === id ? { ...p, status: p.status === 'active' ? 'hidden' : 'active' } : p
+      )
+    );
+  }, []);
+
+  const updateSellerProductDetails = useCallback(
+    (id: string, patch: { name: string; priceAmount: string; description: string }) => {
+      const cleanName = patch.name.trim();
+      const priceNum = Number(patch.priceAmount.replace(/[^\d]/g, ''));
+      if (!cleanName || !Number.isFinite(priceNum) || priceNum <= 0) {
+        showToast('Tên sản phẩm hoặc giá VND chưa hợp lệ', 'warning');
+        return;
+      }
+      setSellerProducts((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                name: cleanName,
+                price_amount: String(priceNum),
+                description: patch.description.trim() || p.description,
+              }
+            : p
+        )
+      );
+      showToast('Đã cập nhật thông tin sản phẩm (Demo)', 'success');
+    },
+    [showToast]
+  );
+
+  const updateSellerProductStock = useCallback((id: string, delta: number) => {
+    setSellerProducts((prev) =>
+      prev.map((p) => {
+        if (p.id !== id) return p;
+        const nextQty = Math.max(0, p.stock_quantity + delta);
+        return { ...p, stock_quantity: nextQty, in_stock: nextQty > 0 };
+      })
+    );
+  }, []);
+
+  const createSellerDraftProduct = useCallback(
+    (params: { name: string; priceAmount: string; categoryId: string }) => {
+      const cleanName = params.name.trim();
+      const priceNum = Number(params.priceAmount.replace(/[^\d]/g, ''));
+      if (!cleanName || !Number.isFinite(priceNum) || priceNum <= 0) {
+        showToast('Tên sản phẩm hoặc giá VND chưa hợp lệ', 'warning');
+        return;
+      }
+      const next: SellerProduct = {
+        id: `prod-draft-${Date.now().toString().slice(-4)}`,
+        shop_id: 'shop-01',
+        category_id: params.categoryId,
+        name: cleanName,
+        price_amount: String(priceNum),
+        thumbnail_url: null,
+        in_stock: false,
+        stock_quantity: 0,
+        status: 'draft',
+        moderation_hidden: false,
+        description: 'Bản nháp tạo từ Seller Mobile (Demo).',
+        attributes: {},
+        images: [],
+      };
+      setSellerProducts((prev) => [next, ...prev]);
+      showToast('Đã tạo bản nháp sản phẩm (Demo)', 'success');
+    },
+    [showToast]
+  );
+
+  const toggleSellerVideoPublic = useCallback((id: string) => {
+    setSellerVideos((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, is_public: !v.is_public } : v))
+    );
+  }, []);
+
+  const toggleSellerVideoProduct = useCallback((videoId: string, productId: string) => {
+    setSellerVideos((prev) =>
+      prev.map((v) => {
+        if (v.id !== videoId) return v;
+        const exists = v.product_ids.includes(productId);
+        return {
+          ...v,
+          product_ids: exists
+            ? v.product_ids.filter((id) => id !== productId)
+            : [...v.product_ids, productId],
+        };
+      })
+    );
+  }, []);
+
+  const advanceSellerOrderStatus = useCallback(
+    (orderId: string) => {
+      const nextStep: Record<string, OrderDetail['status'] | undefined> = {
+        pending: 'confirmed',
+        confirmed: 'shipping',
+        shipping: 'delivered',
+      };
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (o.id !== orderId) return o;
+          const next = nextStep[o.status];
+          return next ? { ...o, status: next } : o;
+        })
+      );
+      showToast('Đã cập nhật trạng thái đơn hàng (Demo)', 'success');
+    },
+    [showToast]
+  );
+
+  const value: AppStoreValue = {
+    profile,
+    signInDemo,
+    signOutDemo,
+    cartItems,
+    addToCart,
+    updateCartQty,
+    removeCartItem,
+    addresses,
+    addAddress,
+    removeAddress,
+    orders,
+    placeSellerCheckout,
+    cancelOrder,
+    consentGranted,
+    setConsentGranted,
+    signals,
+    recordSignal,
+    clearSignals,
+    preferredCategoryIds,
+    togglePreferredCategory,
+    budgetLimitVnd,
+    setBudgetLimitVnd,
+    mustHaveRequirements,
+    toggleMustHaveReq,
+    fairFeed,
+    updateFairFeed,
+    resetFairFeed,
+    recommendations,
+    savedCompareIds,
+    toggleCompareProduct,
+    setCompareIds: setSavedCompareIds,
+    sellerApplicationStatus,
+    applyForSeller,
+    sellerProducts,
+    toggleSellerProductStatus,
+    updateSellerProductStock,
+    updateSellerProductDetails,
+    createSellerDraftProduct,
+    sellerVideos,
+    toggleSellerVideoPublic,
+    toggleSellerVideoProduct,
+    advanceSellerOrderStatus,
+    toast,
+    showToast,
+  };
+
+  return <AppStoreContext.Provider value={value}>{children}</AppStoreContext.Provider>;
+}
+
+export function useAppStore(): AppStoreValue {
+  const ctx = useContext(AppStoreContext);
+  if (!ctx) throw new Error('useAppStore must be used inside AppStoreProvider');
+  return ctx;
+}
