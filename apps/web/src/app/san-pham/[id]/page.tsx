@@ -7,6 +7,7 @@ import Footer from '@/components/layout/Footer';
 import { MOCK_PRODUCTS, MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
 import ProductActions from './ProductActions';
+import ProductV3Insights from './ProductV3Insights';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -93,6 +94,9 @@ export default async function ProductDetailPage({ params }: Props) {
 
             {/* Actions (interactive — client component) */}
             <ProductActions product={product} />
+
+            {/* V3 Insights: Compare, Budget Fit, Video Evidence */}
+            <ProductV3Insights product={product} />
 
             {/* Shop info */}
             {shop && (

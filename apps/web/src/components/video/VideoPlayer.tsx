@@ -1,11 +1,15 @@
 'use client';
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { formatTimestampMmSs, type VideoEvidenceMarker } from '@/lib/v3-fixtures';
 
 interface VideoPlayerProps {
   src: string;
   poster?: string;
   isActive: boolean;
+  seekRequest?: { seconds: number; nonce: number } | null;
+  markers?: VideoEvidenceMarker[];
+  onSelectMarker?: (marker: VideoEvidenceMarker) => void;
   onEnded?: () => void;
   onPlay?: () => void;
   onPause?: () => void;
@@ -17,6 +21,9 @@ export default function VideoPlayer({
   src,
   poster,
   isActive,
+  seekRequest,
+  markers = [],
+  onSelectMarker,
   onEnded,
   onPlay,
   onPause,
@@ -78,7 +85,23 @@ export default function VideoPlayer({
     if (!video) return;
     setDuration(video.duration);
     setLoading(false);
-  }, []);
+    if (seekRequest && seekRequest.seconds > 0 && seekRequest.seconds < video.duration) {
+      video.currentTime = seekRequest.seconds;
+      setProgress(seekRequest.seconds);
+    }
+  }, [seekRequest]);
+
+  // Apply external seek requests immediately when video metadata is ready
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !seekRequest) return;
+    if (video.readyState >= 1) {
+      const target = Math.max(0, Math.min(seekRequest.seconds, video.duration || seekRequest.seconds));
+      video.currentTime = target;
+      setProgress(target);
+      video.play().catch(() => {});
+    }
+  }, [seekRequest]);
 
   const handleProgress = useCallback(() => {
     const video = videoRef.current;
@@ -263,15 +286,38 @@ export default function VideoPlayer({
 
       {/* Bottom controls overlay */}
       <div className={`absolute inset-x-0 bottom-0 z-20 transition-opacity duration-200 ${showControls || !playing ? 'opacity-100' : 'opacity-0'}`}>
-        {/* Progress bar */}
+        {/* Progress bar + Interactive Evidence Marker Dots */}
         <div
-          className="h-1 w-full cursor-pointer group"
+          className="relative h-2 w-full cursor-pointer group"
           onClick={(e) => { e.stopPropagation(); handleSeek(e); }}
         >
           {/* Buffer bar */}
           <div className="absolute bottom-0 left-0 h-1 bg-white/20 transition-all" style={{ width: `${duration ? (buffered / duration) * 100 : 0}%` }} />
           {/* Progress bar */}
           <div className="absolute bottom-0 left-0 h-1 bg-indigo-500 transition-all group-hover:h-1.5" style={{ width: `${duration ? (progress / duration) * 100 : 0}%` }} />
+          {/* Evidence Marker Dots */}
+          {duration > 0 &&
+            markers.map((m) => {
+              const pct = Math.min(98, Math.max(2, (m.timestampSeconds / duration) * 100));
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  title={`${formatTimestampMmSs(m.timestampSeconds)} — ${m.title}`}
+                  aria-label={`Mốc ${formatTimestampMmSs(m.timestampSeconds)}: ${m.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (videoRef.current) {
+                      videoRef.current.currentTime = m.timestampSeconds;
+                      setProgress(m.timestampSeconds);
+                    }
+                    onSelectMarker?.(m);
+                  }}
+                  style={{ left: `${pct}%` }}
+                  className="absolute bottom-0 -translate-x-1/2 translate-y-1/4 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-black/70 hover:scale-150 transition-transform z-10"
+                />
+              );
+            })}
         </div>
 
         {/* Controls row */}

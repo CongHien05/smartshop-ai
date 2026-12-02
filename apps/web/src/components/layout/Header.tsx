@@ -198,6 +198,10 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Link href="/ai" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-indigo-700 hover:bg-indigo-50" onClick={onClose}>
           <SparkleIcon /> AI Shopping
         </Link>
+        <Link href="/so-sanh" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>So sánh sản phẩm</Link>
+        <Link href="/intent-pilot" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>IntentPilot (Lập kế hoạch)</Link>
+        <Link href="/ngan-sach" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Ngân sách (Budget Guardian)</Link>
+        <Link href="/ai-lab" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>AI Evaluation Lab</Link>
         <div className="border-t border-slate-100 pt-2 mt-2 space-y-1">
           <Link href="/gio-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Giỏ hàng</Link>
           <Link href="/don-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Đơn hàng</Link>
@@ -266,8 +270,20 @@ export default function Header() {
               <Link href="/video" className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                 <VideoIcon /> Video
               </Link>
+              <Link href="/so-sanh" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                So sánh
+              </Link>
+              <Link href="/intent-pilot" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                IntentPilot
+              </Link>
+              <Link href="/ngan-sach" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                Ngân sách
+              </Link>
               <Link href="/ai" className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition">
-                <SparkleIcon /> AI Shopping
+                <SparkleIcon /> AI
+              </Link>
+              <Link href="/ai-lab" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                AI Lab
               </Link>
             </nav>
 

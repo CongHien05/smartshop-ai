@@ -739,9 +739,10 @@ export const mockApi = {
   },
 
   // AI
-  async postAiChat(_question: string): Promise<ApiResponse<import('../types').AiAnswer>> {
-    await delay(1200);
-    return ok(MOCK_AI_ANSWER);
+  async postAiChat(question: string): Promise<ApiResponse<import('../types').AiAnswer>> {
+    await delay(800);
+    const { buildSmartDemoAiAnswer } = await import('../recommendation-demo-engine');
+    return ok(buildSmartDemoAiAnswer(question));
   },
 
   // Admin

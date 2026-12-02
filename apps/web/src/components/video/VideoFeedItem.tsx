@@ -9,7 +9,14 @@ import VideoPlayer from './VideoPlayer';
 import VideoActionRail from './VideoActionRail';
 import VideoProductOverlay from './VideoProductOverlay';
 import ProductBottomSheet from './ProductBottomSheet';
-import { recordVideoSignal } from '@/lib/recommendation-demo-engine';
+import VideoEvidencePanel from './VideoEvidencePanel';
+import TrustLensPanel from './TrustLensPanel';
+import {
+  recordVideoSignal,
+  toggleComparisonProduct,
+} from '@/lib/recommendation-demo-engine';
+import { getEvidenceForVideo, type VideoEvidenceMarker } from '@/lib/v3-fixtures';
+import { getTrustLensClaimsForVideo, type TrustLensClaim } from '@/lib/trustlens-claims';
 import { useToast } from '@/components/ui/Toast';
 
 interface VideoFeedItemProps {
@@ -31,9 +38,17 @@ export default function VideoFeedItem({
   const [expiresAt, setExpiresAt] = useState<number>(0);
   const [products, setProducts] = useState<ProductCard[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [trustLensOpen, setTrustLensOpen] = useState(false);
+  const [seekRequest, setSeekRequest] = useState<{ seconds: number; nonce: number } | null>(null);
+  const [activeMarkerId, setActiveMarkerId] = useState<string | null>(null);
+  const [activeClaimId, setActiveClaimId] = useState<string | null>(null);
   const [urlError, setUrlError] = useState(false);
   const { addToast } = useToast();
   const lastReportedSecRef = useRef<number>(0);
+
+  const evidenceMarkers = getEvidenceForVideo(video.id);
+  const trustLensClaims = getTrustLensClaimsForVideo(video.id);
 
   // Fetch playback URL (only when active or preloading next) & refresh if expired
   useEffect(() => {
@@ -148,6 +163,9 @@ export default function VideoFeedItem({
           <VideoPlayer
             src={playbackUrl}
             isActive={isActive}
+            seekRequest={seekRequest}
+            markers={evidenceMarkers}
+            onSelectMarker={(m) => setActiveMarkerId(m.id)}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleEnded}
             className="w-full h-full"
@@ -160,10 +178,48 @@ export default function VideoFeedItem({
 
         {/* Top gradient + link to detail */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 to-transparent z-10" />
-        <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between">
-          <span className="px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-sm text-[10px] font-semibold text-white/90 border border-white/10">
-            Video Demo
-          </span>
+        <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {trustLensClaims.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setTrustLensOpen(true)}
+                className="px-2.5 py-1 rounded-full bg-indigo-600/85 hover:bg-indigo-500 backdrop-blur-sm text-[11px] font-semibold text-white transition border border-indigo-400/40"
+              >
+                TrustLens ({trustLensClaims.length})
+              </button>
+            )}
+            {evidenceMarkers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setEvidenceOpen(true)}
+                className="px-2.5 py-1 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-sm text-[11px] font-semibold text-white transition border border-white/15"
+              >
+                Mốc ({evidenceMarkers.length})
+              </button>
+            )}
+            {products.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const res = toggleComparisonProduct(products[0].id);
+                  if (res.limitReached) {
+                    addToast('Tối đa 4 sản phẩm trong danh sách so sánh.', 'warning');
+                  } else {
+                    addToast(
+                      res.added
+                        ? `Đã lưu "${products[0].name}" vào So sánh`
+                        : `Đã bỏ "${products[0].name}" khỏi So sánh`,
+                      'info'
+                    );
+                  }
+                }}
+                className="px-2.5 py-1 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-sm text-[11px] font-semibold text-white transition border border-white/15"
+              >
+                + So sánh
+              </button>
+            )}
+          </div>
           <Link
             href={`/video/${video.id}`}
             className="px-2.5 py-1 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-sm text-[11px] font-medium text-white transition border border-white/10"
@@ -239,6 +295,75 @@ export default function VideoFeedItem({
         shopName={shop?.name}
         onProductClick={handleProductClick}
       />
+
+      {/* Video Evidence Sheet */}
+      {evidenceOpen && (
+        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            onClick={() => setEvidenceOpen(false)}
+          />
+          <div className="relative z-10 w-full md:max-w-md bg-slate-900 border border-white/15 rounded-t-3xl md:rounded-3xl p-5 max-h-[75vh] overflow-y-auto text-white shadow-2xl">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold">Mốc bằng chứng trong video</h3>
+              <button
+                type="button"
+                onClick={() => setEvidenceOpen(false)}
+                className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs"
+              >
+                Đóng
+              </button>
+            </div>
+            <VideoEvidencePanel
+              markers={evidenceMarkers}
+              activeMarkerId={activeMarkerId}
+              dark={true}
+              onSelectMarker={(m: VideoEvidenceMarker) => {
+                setActiveMarkerId(m.id);
+                setSeekRequest((prev) => ({
+                  seconds: m.timestampSeconds,
+                  nonce: (prev?.nonce ?? 0) + 1,
+                }));
+                setEvidenceOpen(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {/* TrustLens Claim Verification Sheet */}
+      {trustLensOpen && (
+        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            onClick={() => setTrustLensOpen(false)}
+          />
+          <div className="relative z-10 w-full md:max-w-lg bg-slate-900 border border-white/15 rounded-t-3xl md:rounded-3xl p-5 max-h-[80vh] overflow-y-auto text-white shadow-2xl">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-semibold text-indigo-300">Kiểm chứng tuyên bố sản phẩm</span>
+              <button
+                type="button"
+                onClick={() => setTrustLensOpen(false)}
+                className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs"
+              >
+                Đóng
+              </button>
+            </div>
+            <TrustLensPanel
+              claims={trustLensClaims}
+              activeClaimId={activeClaimId}
+              dark={true}
+              onSelectClaim={(c: TrustLensClaim) => {
+                setActiveClaimId(c.id);
+                setSeekRequest((prev) => ({
+                  seconds: c.timestampSeconds,
+                  nonce: (prev?.nonce ?? 0) + 1,
+                }));
+                setTrustLensOpen(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

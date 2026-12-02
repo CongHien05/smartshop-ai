@@ -206,6 +206,90 @@ function VideoPreview() {
   );
 }
 
+// ---- V3 Intelligent Decision Suite ----
+
+function DecisionSuiteShowcase() {
+  const features = [
+    {
+      href: '/video',
+      badge: 'Video Commerce',
+      title: 'Video Feed & Bằng chứng',
+      desc: 'Xem video dọc 9:16, chạm mốc thời gian để kiểm chứng chi tiết sản phẩm.',
+      iconPath: 'M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+      accent: 'from-indigo-500/15 to-violet-500/15 text-indigo-600',
+    },
+    {
+      href: '/so-sanh',
+      badge: 'Smart Compare',
+      title: 'So sánh 2–4 Sản phẩm',
+      desc: 'Đối chiếu thông số xác thực, phân tích đánh đổi (trade-offs) và xuất tóm tắt.',
+      iconPath: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
+      accent: 'from-violet-500/15 to-fuchsia-500/15 text-violet-600',
+    },
+    {
+      href: '/ngan-sach',
+      badge: 'Budget Guardian',
+      title: 'Kiểm soát Ngân sách',
+      desc: 'Đặt ngưỡng chi tiêu, phân bổ đơn theo từng Seller và cảnh báo vượt mức.',
+      iconPath: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+      accent: 'from-emerald-500/15 to-teal-500/15 text-emerald-600',
+    },
+    {
+      href: '/ai-lab',
+      badge: 'Research Lab',
+      title: 'AI Evaluation Lab',
+      desc: 'Đo lường Precision@4, NDCG@4 và tinh chỉnh trọng số xếp hạng trực tiếp.',
+      iconPath: 'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z',
+      accent: 'from-amber-500/15 to-orange-500/15 text-amber-600',
+    },
+  ];
+
+  return (
+    <section aria-labelledby="v3-suite-heading" className="scroll-mt-28">
+      <div className="mb-5">
+        <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+          Hệ sinh thái quyết định thông minh V3
+        </p>
+        <h2 id="v3-suite-heading" className="mt-1 text-2xl font-black text-slate-900">
+          Mua sắm minh bạch, có bằng chứng và kiểm soát ngân sách
+        </h2>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {features.map((f) => (
+          <Link
+            key={f.href}
+            href={f.href}
+            className="group relative flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs hover:border-indigo-300 hover:shadow-lg hover:-translate-y-1 transition-all duration-200"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${f.accent} flex items-center justify-center`}>
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d={f.iconPath} />
+                  </svg>
+                </div>
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wide">
+                  {f.badge}
+                </span>
+              </div>
+              <h3 className="mt-4 text-base font-bold text-slate-900 group-hover:text-indigo-600 transition">
+                {f.title}
+              </h3>
+              <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">{f.desc}</p>
+            </div>
+            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center text-xs font-semibold text-indigo-600">
+              <span>Khám phá ngay</span>
+              <svg className="w-3.5 h-3.5 ml-1 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ---- AI CTA ----
 
 function AiCta() {
@@ -343,6 +427,9 @@ export default function HomePage() {
 
           {/* Video Preview */}
           <VideoPreview />
+
+          {/* V3 Intelligent Decision Suite */}
+          <DecisionSuiteShowcase />
 
           {/* AI CTA */}
           <AiCta />
