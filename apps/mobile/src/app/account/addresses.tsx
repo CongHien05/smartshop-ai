@@ -3,9 +3,9 @@ import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Palette, Radius, Spacing, Typography } from '@/theme/tokens';
+import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
-import { AppButton, EmptyStateView } from '@/components/ui/MobileUI';
+import { AppButton, EmptyStateView, StatusBadge } from '@/components/ui/MobileUI';
 
 export default function AddressesScreen() {
   const { addresses, addAddress, removeAddress, showToast } = useAppStore();
@@ -33,27 +33,29 @@ export default function AddressesScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={Palette.text} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Sổ địa chỉ ({addresses.length})</Text>
-        <TouchableOpacity onPress={() => setFormOpen((o) => !o)}>
-          <Ionicons name={formOpen ? 'close' : 'add'} size={24} color={Palette.primary} />
+        <TouchableOpacity onPress={() => setFormOpen((o) => !o)} style={styles.iconBtn}>
+          <Ionicons name={formOpen ? 'close' : 'add'} size={22} color={Palette.primary} />
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {formOpen && (
-          <View style={styles.card}>
+          <View style={[styles.card, Shadows.card]}>
             <Text style={styles.cardTitle}>Thêm địa chỉ nhận hàng (Demo)</Text>
             <TextInput
               placeholder="Tên người nhận"
+              placeholderTextColor={Palette.muted}
               value={name}
               onChangeText={setName}
               style={styles.input}
             />
             <TextInput
               placeholder="Số điện thoại"
+              placeholderTextColor={Palette.muted}
               value={phone}
               onChangeText={setPhone}
               keyboardType="phone-pad"
@@ -61,12 +63,13 @@ export default function AddressesScreen() {
             />
             <TextInput
               placeholder="Địa chỉ chi tiết (số nhà, đường, quận/huyện...)"
+              placeholderTextColor={Palette.muted}
               value={addressText}
               onChangeText={setAddressText}
               multiline
-              style={[styles.input, { minHeight: 62, textAlignVertical: 'top' }]}
+              style={[styles.input, { minHeight: 66, textAlignVertical: 'top' }]}
             />
-            <AppButton title="Lưu địa chỉ" onPress={handleSave} />
+            <AppButton title="Lưu địa chỉ" variant="dark" onPress={handleSave} />
           </View>
         )}
 
@@ -78,14 +81,26 @@ export default function AddressesScreen() {
             onAction={() => setFormOpen(true)}
           />
         ) : (
-          addresses.map((addr) => (
-            <View key={addr.id} style={styles.card}>
+          addresses.map((addr, idx) => (
+            <View key={addr.id} style={[styles.card, Shadows.card]}>
               <View style={styles.rowBetween}>
-                <Text style={styles.addrName}>
-                  {addr.recipient_name} · {addr.recipient_phone}
-                </Text>
-                <TouchableOpacity onPress={() => removeAddress(addr.id)} hitSlop={8}>
-                  <Ionicons name="trash-outline" size={18} color={Palette.error} />
+                <View style={styles.addrTitleRow}>
+                  <View style={styles.pinBox}>
+                    <Ionicons name="location" size={16} color={Palette.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.addrName}>
+                      {addr.recipient_name} · {addr.recipient_phone}
+                    </Text>
+                    {idx === 0 && (
+                      <View style={{ marginTop: 4 }}>
+                        <StatusBadge label="Địa chỉ chính" tone="indigo" />
+                      </View>
+                    )}
+                  </View>
+                </View>
+                <TouchableOpacity onPress={() => removeAddress(addr.id)} hitSlop={8} style={styles.delBtn}>
+                  <Ionicons name="trash-outline" size={16} color={Palette.rose} />
                 </TouchableOpacity>
               </View>
               <Text style={styles.addrText}>{addr.address_text}</Text>
@@ -103,32 +118,59 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
     backgroundColor: Palette.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    borderBottomColor: Palette.borderSubtle,
   },
-  topTitle: { ...Typography.h2, color: Palette.text },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: { ...Typography.h3, color: Palette.text },
   content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
   card: {
     backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.lg,
-    gap: 8,
+    gap: 10,
   },
   cardTitle: { ...Typography.h3, color: Palette.text },
   input: {
     borderWidth: 1,
     borderColor: Palette.border,
+    backgroundColor: Palette.background,
     borderRadius: Radius.md,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     fontSize: 13,
     color: Palette.text,
   },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
+  addrTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  pinBox: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   addrName: { fontSize: 14, fontWeight: '700', color: Palette.text },
-  addrText: { fontSize: 13, color: Palette.textSecondary, lineHeight: 18 },
+  addrText: { fontSize: 13, color: Palette.textSecondary, lineHeight: 19 },
+  delBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.roseBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

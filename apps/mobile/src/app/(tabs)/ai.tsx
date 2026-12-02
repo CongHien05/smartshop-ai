@@ -118,6 +118,7 @@ export default function AiShoppingScreen() {
 
           <View style={styles.navGrid}>
             {[
+              { label: 'TrustLens Hub', route: '/research/trustlens' as const, icon: 'shield-checkmark-outline' as const },
               { label: 'IntentPilot', route: '/research/intent-pilot' as const, icon: 'compass-outline' as const },
               { label: 'So sánh', route: '/research/compare' as const, icon: 'git-compare-outline' as const },
               { label: 'Ngân sách', route: '/research/budget' as const, icon: 'wallet-outline' as const },

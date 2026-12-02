@@ -18,6 +18,7 @@ interface MenuEntry {
     | '/account/addresses'
     | '/seller'
     | '/seller/apply'
+    | '/research/trustlens'
     | '/research/compare'
     | '/research/intent-pilot'
     | '/research/budget'
@@ -75,6 +76,14 @@ export default function AccountScreen() {
   ];
 
   const researchMenus: MenuEntry[] = [
+    {
+      label: 'TrustLens Hub — Radar bằng chứng',
+      hint: 'Soi toàn bộ mốc kiểm chứng & xếp hạng Shop',
+      icon: 'shield-checkmark-outline',
+      iconBg: '#ECFDF5',
+      iconColor: '#059669',
+      route: '/research/trustlens',
+    },
     {
       label: 'So sánh sản phẩm (2–4 SP)',
       icon: 'git-compare-outline',

@@ -1,19 +1,20 @@
 import React, { useState, useMemo } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, Switch, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Palette, Radius, Spacing, Typography } from '@/theme/tokens';
+import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_PRODUCTS } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
-import { AppButton } from '@/components/ui/MobileUI';
+import { AppButton, ProductVisual, StatusBadge, EmptyStateView } from '@/components/ui/MobileUI';
 
 const PRESETS = [300000, 500000, 1000000, 2000000];
 
 export default function BudgetGuardianScreen() {
-  const { budgetLimitVnd, setBudgetLimitVnd, cartItems, showToast } = useAppStore();
+  const { budgetLimitVnd, setBudgetLimitVnd, cartItems, addToCart, showToast } = useAppStore();
   const [input, setInput] = useState(budgetLimitVnd ? String(budgetLimitVnd) : '500000');
+  const [filterByRemaining, setFilterByRemaining] = useState(false);
 
   const parsedBudget = useMemo(() => {
     const n = Number(input.replace(/[^\d]/g, ''));
@@ -29,32 +30,92 @@ export default function BudgetGuardianScreen() {
     [cartItems]
   );
 
+  const remainingBudget = parsedBudget !== null ? Math.max(0, parsedBudget - cartTotal) : null;
+  const effectiveCap = filterByRemaining ? remainingBudget : parsedBudget;
+  const usagePct =
+    parsedBudget && parsedBudget > 0 ? Math.min(100, Math.round((cartTotal / parsedBudget) * 100)) : 0;
+  const overBudget = parsedBudget !== null && cartTotal > parsedBudget;
+
   const underBudget = useMemo(
     () =>
       MOCK_PRODUCTS.filter(
-        (p) => p.in_stock && (parsedBudget === null || Number(p.price_amount) <= parsedBudget)
+        (p) => p.in_stock && (effectiveCap === null || Number(p.price_amount) <= effectiveCap)
       ).sort((a, b) => Number(a.price_amount) - Number(b.price_amount)),
-    [parsedBudget]
+    [effectiveCap]
   );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={Palette.text} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Budget Guardian — Ngân sách</Text>
-        <View style={{ width: 22 }} />
+        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
+          <Ionicons name="cart-outline" size={20} color={Palette.text} />
+        </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Đặt giới hạn chi tiêu (VND)</Text>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Obsidian Budget Wallet Banner */}
+        <View style={[styles.walletBanner, Shadows.floating]}>
+          <View style={styles.walletOrb} />
+          <View style={styles.rowBetween}>
+            <StatusBadge label="VÍ KIỂM SOÁT CHI TIÊU (DEMO)" tone="indigo" icon="wallet" />
+            {parsedBudget !== null && (
+              <StatusBadge
+                label={overBudget ? 'Vượt ngân sách' : `Đã dùng ${usagePct}%`}
+                tone={overBudget ? 'error' : 'success'}
+              />
+            )}
+          </View>
+
+          <View style={styles.walletNumbers}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.walletLabel}>Giỏ hàng hiện tại</Text>
+              <Text style={styles.walletCartAmt}>{formatVND(cartTotal)}</Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.walletLabel}>Dư địa còn lại</Text>
+              <Text
+                style={[
+                  styles.walletRemainAmt,
+                  { color: overBudget ? '#FB7185' : '#34D399' },
+                ]}
+              >
+                {remainingBudget !== null ? formatVND(remainingBudget) : 'Chưa giới hạn'}
+              </Text>
+            </View>
+          </View>
+
+          {parsedBudget !== null && (
+            <View style={styles.walletBarTrack}>
+              <View
+                style={[
+                  styles.walletBarFill,
+                  {
+                    width: `${usagePct}%`,
+                    backgroundColor: overBudget ? '#FB7185' : '#34D399',
+                  },
+                ]}
+              />
+            </View>
+          )}
+
+          <Text style={styles.walletNote}>
+            Giá cuối cùng, giảm giá và phí vận chuyển luôn do Backend xác nhận tại Checkout.
+          </Text>
+        </View>
+
+        {/* Budget Input Card */}
+        <View style={[styles.card, Shadows.card]}>
+          <Text style={styles.cardTitle}>Thiết lập hạn mức chi tiêu (VND)</Text>
           <TextInput
             value={input}
             onChangeText={setInput}
             keyboardType="numeric"
             placeholder="Ví dụ: 500000"
+            placeholderTextColor={Palette.muted}
             style={styles.input}
           />
           <View style={styles.presetRow}>
@@ -70,10 +131,26 @@ export default function BudgetGuardianScreen() {
               </TouchableOpacity>
             ))}
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.switchTitle}>Lọc theo ngân sách còn lại sau giỏ hàng</Text>
+              <Text style={styles.switchSub}>
+                Chỉ hiện món có thể mua thêm mà không vượt mức giới hạn
+              </Text>
+            </View>
+            <Switch
+              value={filterByRemaining}
+              onValueChange={setFilterByRemaining}
+              trackColor={{ false: '#CBD5E1', true: Palette.primary }}
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
             <AppButton
               title="Áp dụng vào AI Gợi ý"
               size="sm"
+              icon="checkmark-outline"
               onPress={() => {
                 setBudgetLimitVnd(parsedBudget);
                 showToast('Đã đồng bộ ngân sách cho AI Gợi ý', 'success');
@@ -81,50 +158,73 @@ export default function BudgetGuardianScreen() {
               style={{ flex: 1 }}
             />
             <AppButton
-              title="Xóa"
+              title="Xóa hạn mức"
               variant="outline"
               size="sm"
               onPress={() => {
                 setInput('');
                 setBudgetLimitVnd(null);
+                setFilterByRemaining(false);
               }}
             />
           </View>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Ước tính Giỏ hàng Demo</Text>
-          <Text style={styles.cartAmt}>{formatVND(cartTotal)}</Text>
-          {parsedBudget !== null && (
-            <Text
-              style={[
-                styles.status,
-                { color: cartTotal > parsedBudget ? Palette.error : Palette.success },
-              ]}
-            >
-              {cartTotal > parsedBudget
-                ? `Vượt ngân sách ${formatVND(cartTotal - parsedBudget)}`
-                : `Nằm trong ngân sách ${formatVND(parsedBudget)}`}
-            </Text>
-          )}
-          <Text style={styles.note}>
-            Giá cuối cùng và phí vận chuyển luôn do Backend xác nhận tại Checkout.
-          </Text>
-        </View>
-
+        {/* Eligible Products */}
         <Text style={styles.sectionTitle}>
-          Sản phẩm phù hợp ngân sách ({underBudget.length})
+          Sản phẩm phù hợp hạn mức ({underBudget.length})
         </Text>
-        {underBudget.map((p) => (
-          <TouchableOpacity
-            key={p.id}
-            onPress={() => router.push(`/product/${p.id}`)}
-            style={styles.prodRow}
-          >
-            <Text style={styles.prodName}>{p.name}</Text>
-            <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
-          </TouchableOpacity>
-        ))}
+        {underBudget.length === 0 ? (
+          <EmptyStateView
+            icon="wallet-outline"
+            title="Không còn dư địa ngân sách cho sản phẩm mới"
+            description="Tăng hạn mức chi tiêu hoặc tắt lọc theo dư địa còn lại để xem thêm sản phẩm."
+            actionLabel="Xem theo hạn mức gốc"
+            onAction={() => setFilterByRemaining(false)}
+          />
+        ) : (
+          underBudget.map((p) => {
+            const sharePct =
+              parsedBudget && parsedBudget > 0
+                ? Math.round((Number(p.price_amount) / parsedBudget) * 100)
+                : null;
+            return (
+              <TouchableOpacity
+                key={p.id}
+                onPress={() => router.push(`/product/${p.id}`)}
+                style={[styles.prodRow, Shadows.card]}
+              >
+                <ProductVisual
+                  productId={p.id}
+                  categoryId={p.category_id}
+                  size={48}
+                  iconSize={23}
+                  borderRadius={Radius.md}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.prodName} numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
+                    {sharePct !== null && (
+                      <Text style={styles.shareText}>{sharePct}% ngân sách</Text>
+                    )}
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    addToCart(p, 1);
+                  }}
+                  style={styles.addBtn}
+                >
+                  <Ionicons name="add" size={17} color={Palette.white} />
+                </TouchableOpacity>
+              </TouchableOpacity>
+            );
+          })
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -136,55 +236,109 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
     backgroundColor: Palette.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    borderBottomColor: Palette.borderSubtle,
   },
-  topTitle: { ...Typography.h2, color: Palette.text },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: { ...Typography.h3, color: Palette.text },
   content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  walletBanner: {
+    backgroundColor: Palette.obsidian,
+    borderRadius: Radius.xxl,
+    padding: Spacing.xl,
+    gap: 12,
+    overflow: 'hidden',
+  },
+  walletOrb: {
+    position: 'absolute',
+    top: -35,
+    right: -30,
+    width: 140,
+    height: 140,
+    borderRadius: 999,
+    backgroundColor: 'rgba(16,185,129,0.22)',
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  walletNumbers: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  walletLabel: { fontSize: 11, color: '#94A3B8', fontWeight: '600' },
+  walletCartAmt: { fontSize: 22, fontWeight: '900', color: Palette.white, marginTop: 2 },
+  walletRemainAmt: { fontSize: 18, fontWeight: '900', marginTop: 2 },
+  walletBarTrack: {
+    height: 7,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    overflow: 'hidden',
+  },
+  walletBarFill: { height: '100%', borderRadius: 99 },
+  walletNote: { fontSize: 11, color: '#94A3B8', lineHeight: 16 },
   card: {
     backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.lg,
-    gap: 8,
+    gap: 10,
   },
   cardTitle: { ...Typography.h3, color: Palette.text },
   input: {
     borderWidth: 1,
     borderColor: Palette.border,
+    backgroundColor: Palette.background,
     borderRadius: Radius.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
     color: Palette.text,
   },
   presetRow: { flexDirection: 'row', gap: 8 },
   presetBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    flex: 1,
+    paddingVertical: 9,
     borderRadius: Radius.md,
     backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
   },
-  presetBtnActive: { backgroundColor: Palette.primary },
-  presetText: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
-  cartAmt: { fontSize: 20, fontWeight: '900', color: Palette.primaryDark },
-  status: { fontSize: 12, fontWeight: '700' },
-  note: { fontSize: 11, color: Palette.muted },
+  presetBtnActive: { backgroundColor: Palette.obsidian },
+  presetText: { fontSize: 12, fontWeight: '700', color: Palette.text },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 4,
+  },
+  switchTitle: { fontSize: 13, fontWeight: '700', color: Palette.text },
+  switchSub: { fontSize: 11, color: Palette.muted, marginTop: 1 },
   sectionTitle: { ...Typography.h2, color: Palette.text },
   prodRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     backgroundColor: Palette.surface,
-    padding: Spacing.md,
-    borderRadius: Radius.md,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderSubtle,
+    padding: Spacing.md,
   },
-  prodName: { fontSize: 13, fontWeight: '700', color: Palette.text, flex: 1, marginRight: 8 },
-  prodPrice: { fontSize: 13, fontWeight: '900', color: Palette.primary },
+  prodName: { fontSize: 13, fontWeight: '700', color: Palette.text },
+  prodPrice: { fontSize: 14, fontWeight: '900', color: Palette.primaryDark },
+  shareText: { fontSize: 11, color: Palette.muted, fontWeight: '600' },
+  addBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

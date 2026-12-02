@@ -10,12 +10,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Palette, Radius, Spacing, Typography } from '@/theme/tokens';
+import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
 import type { PaymentMethod } from '@/lib/types';
 import { formatVND, generateIdempotencyKey } from '@/lib/utils';
-import { AppButton, EmptyStateView, StatusBadge } from '@/components/ui/MobileUI';
+import { AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 
 type DemoOutcomeMode =
   | 'succeeded'
@@ -35,6 +35,9 @@ export default function CheckoutScreen() {
   );
 
   const [selectedAddrId, setSelectedAddrId] = useState(addresses[0]?.id ?? '');
+  const effectiveAddrId = addresses.some((a) => a.id === selectedAddrId)
+    ? selectedAddrId
+    : (addresses[0]?.id ?? '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('demo_cod');
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey());
   const [quoteVersion, setQuoteVersion] = useState(1);
@@ -55,8 +58,8 @@ export default function CheckoutScreen() {
   const totalAmount = items.reduce((s, i) => s + Number(i.product!.price_amount) * i.quantity, 0);
 
   const handleSaveAddress = () => {
-    if (!newName.trim() || !newPhone.trim() || !newText.trim()) {
-      showToast('Vui lòng nhập đầy đủ thông tin địa chỉ', 'warning');
+    if (newName.trim().length < 2 || newPhone.trim().length < 9 || newText.trim().length < 6) {
+      showToast('Vui lòng nhập đầy đủ tên, SĐT (≥ 9 số) và địa chỉ chi tiết', 'warning');
       return;
     }
     addAddress({
@@ -102,7 +105,7 @@ export default function CheckoutScreen() {
         setRetrying(false);
         const res = placeSellerCheckout({
           shopId: targetShopId,
-          addressId: selectedAddrId,
+          addressId: effectiveAddrId,
           paymentMethod,
           idempotencyKey,
         });
@@ -116,7 +119,7 @@ export default function CheckoutScreen() {
 
     const res = placeSellerCheckout({
       shopId: targetShopId,
-      addressId: selectedAddrId,
+      addressId: effectiveAddrId,
       paymentMethod,
       idempotencyKey,
     });
@@ -139,14 +142,14 @@ export default function CheckoutScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={Palette.text} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Thanh toán (1 Seller)</Text>
-        <View style={{ width: 22 }} />
+        <Text style={styles.topTitle}>Xác nhận đơn hàng</Text>
+        <View style={{ width: 36 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {items.length === 0 ? (
           <EmptyStateView
             title="Không có sản phẩm để thanh toán"
@@ -155,17 +158,30 @@ export default function CheckoutScreen() {
           />
         ) : (
           <>
-            <View style={styles.noticeBox}>
-              <Text style={styles.noticeTitle}>Chế độ Demo — Không giao dịch tiền thật</Text>
-              <Text style={styles.noticeSub}>
-                Trong Real Mode, giá cuối cùng, tồn kho và phí giao hàng do Backend xác nhận qua POST /checkout/quote (Quote #{quoteVersion}) với Idempotency-Key.
+            {/* Obsidian Checkout Summary Header */}
+            <View style={[styles.heroBanner, Shadows.floating]}>
+              <View style={styles.heroOrb} />
+              <View style={styles.rowBetween}>
+                <StatusBadge label="1 SELLER / 1 ĐƠN" tone="indigo" icon="shield-checkmark" />
+                <StatusBadge label={`Quote #${quoteVersion}`} tone="success" />
+              </View>
+              <Text style={styles.heroShop}>{shop?.name ?? targetShopId}</Text>
+              <Text style={styles.heroSub}>
+                Chế độ Demo — không phát sinh giao dịch tiền thật. Khi bật Real Mode, Backend xác nhận giá cuối và tồn kho qua Idempotency-Key.
               </Text>
+              <View style={styles.keyChip}>
+                <Ionicons name="key-outline" size={12} color="#A5B4FC" />
+                <Text style={styles.keyChipText} numberOfLines={1}>
+                  Idempotency-Key: {idempotencyKey}
+                </Text>
+              </View>
             </View>
 
             {txBanner && (
               <View
                 style={[
                   styles.txBanner,
+                  Shadows.card,
                   txBanner.tone === 'error' ? styles.txError : styles.txIndigo,
                 ]}
               >
@@ -176,18 +192,21 @@ export default function CheckoutScreen() {
                     title="Lấy báo giá mới (Quote Refresh)"
                     size="sm"
                     onPress={handleRefreshQuote}
-                    style={{ marginTop: 6 }}
+                    style={{ marginTop: 8 }}
                   />
                 )}
               </View>
             )}
 
             {/* Address selection */}
-            <View style={styles.card}>
+            <View style={[styles.card, Shadows.card]}>
               <View style={styles.rowBetween}>
-                <Text style={styles.cardTitle}>Địa chỉ nhận hàng</Text>
+                <View style={styles.rowTitle}>
+                  <Ionicons name="location-outline" size={17} color={Palette.primary} />
+                  <Text style={styles.cardTitle}>Địa chỉ nhận hàng</Text>
+                </View>
                 <TouchableOpacity onPress={() => setShowAddAddr((s) => !s)}>
-                  <Text style={styles.linkText}>{showAddAddr ? 'Đóng' : '+ Thêm địa chỉ'}</Text>
+                  <Text style={styles.linkText}>{showAddAddr ? 'Đóng' : '+ Thêm mới'}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -195,12 +214,14 @@ export default function CheckoutScreen() {
                 <View style={styles.addAddrBox}>
                   <TextInput
                     placeholder="Tên người nhận"
+                    placeholderTextColor={Palette.muted}
                     value={newName}
                     onChangeText={setNewName}
                     style={styles.input}
                   />
                   <TextInput
                     placeholder="Số điện thoại"
+                    placeholderTextColor={Palette.muted}
                     value={newPhone}
                     onChangeText={setNewPhone}
                     keyboardType="phone-pad"
@@ -208,6 +229,7 @@ export default function CheckoutScreen() {
                   />
                   <TextInput
                     placeholder="Địa chỉ chi tiết"
+                    placeholderTextColor={Palette.muted}
                     value={newText}
                     onChangeText={setNewText}
                     style={styles.input}
@@ -218,17 +240,24 @@ export default function CheckoutScreen() {
 
               <View style={{ gap: 8, marginTop: 10 }}>
                 {addresses.map((addr) => {
-                  const active = addr.id === selectedAddrId;
+                  const active = addr.id === effectiveAddrId;
                   return (
                     <TouchableOpacity
                       key={addr.id}
                       onPress={() => setSelectedAddrId(addr.id)}
                       style={[styles.addrItem, active && styles.addrItemActive]}
                     >
-                      <Text style={styles.addrName}>
-                        {addr.recipient_name} · {addr.recipient_phone}
-                      </Text>
-                      <Text style={styles.addrText}>{addr.address_text}</Text>
+                      <Ionicons
+                        name={active ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={19}
+                        color={active ? Palette.primary : Palette.muted}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.addrName}>
+                          {addr.recipient_name} · {addr.recipient_phone}
+                        </Text>
+                        <Text style={styles.addrText}>{addr.address_text}</Text>
+                      </View>
                     </TouchableOpacity>
                   );
                 })}
@@ -236,17 +265,27 @@ export default function CheckoutScreen() {
             </View>
 
             {/* Shop Items */}
-            <View style={styles.card}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.cardTitle}>Cửa hàng: {shop?.name ?? targetShopId}</Text>
-                <StatusBadge label={`Quote #${quoteVersion}`} tone="indigo" />
+            <View style={[styles.card, Shadows.card]}>
+              <View style={styles.rowTitle}>
+                <Ionicons name="bag-handle-outline" size={17} color={Palette.primary} />
+                <Text style={styles.cardTitle}>Sản phẩm thanh toán ({items.length})</Text>
               </View>
-              <View style={{ gap: 8, marginTop: 10 }}>
+              <View style={{ gap: 10, marginTop: 10 }}>
                 {items.map((i) => (
-                  <View key={i.id} style={styles.rowBetween}>
-                    <Text style={styles.itemLine} numberOfLines={1}>
-                      {i.quantity}x {i.product!.name}
-                    </Text>
+                  <View key={i.id} style={styles.prodItemRow}>
+                    <ProductVisual
+                      productId={i.product_id}
+                      categoryId={i.product?.category_id ?? 'cat-01'}
+                      size={44}
+                      iconSize={20}
+                      borderRadius={Radius.md}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.itemLine} numberOfLines={1}>
+                        {i.product!.name}
+                      </Text>
+                      <Text style={styles.itemQty}>Số lượng: {i.quantity}</Text>
+                    </View>
                     <Text style={styles.itemAmt}>
                       {formatVND(Number(i.product!.price_amount) * i.quantity)}
                     </Text>
@@ -256,12 +295,15 @@ export default function CheckoutScreen() {
             </View>
 
             {/* Payment Method */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Phương thức thanh toán (Demo)</Text>
+            <View style={[styles.card, Shadows.card]}>
+              <View style={styles.rowTitle}>
+                <Ionicons name="card-outline" size={17} color={Palette.primary} />
+                <Text style={styles.cardTitle}>Phương thức thanh toán (Demo)</Text>
+              </View>
               <View style={{ gap: 8, marginTop: 10 }}>
                 {[
-                  { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (Demo COD)' },
-                  { id: 'demo_paid' as const, label: 'Thanh toán trước giả lập (Demo Paid)' },
+                  { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (Demo COD)', sub: 'Không cần thẻ' },
+                  { id: 'demo_paid' as const, label: 'Thanh toán trước giả lập (Demo Paid)', sub: 'Trạng thái đã thanh toán' },
                 ].map((pm) => {
                   const active = paymentMethod === pm.id;
                   return (
@@ -270,7 +312,15 @@ export default function CheckoutScreen() {
                       onPress={() => setPaymentMethod(pm.id)}
                       style={[styles.addrItem, active && styles.addrItemActive]}
                     >
-                      <Text style={styles.addrName}>{pm.label}</Text>
+                      <Ionicons
+                        name={active ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={19}
+                        color={active ? Palette.primary : Palette.muted}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.addrName}>{pm.label}</Text>
+                        <Text style={styles.addrText}>{pm.sub}</Text>
+                      </View>
                     </TouchableOpacity>
                   );
                 })}
@@ -278,8 +328,11 @@ export default function CheckoutScreen() {
             </View>
 
             {/* Demo Resilience Tester */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Kiểm thử trạng thái Checkout (Demo QA)</Text>
+            <View style={[styles.card, Shadows.card]}>
+              <View style={styles.rowTitle}>
+                <Ionicons name="flask-outline" size={17} color={Palette.primary} />
+                <Text style={styles.cardTitle}>Kiểm thử trạng thái Backend (Demo QA)</Text>
+              </View>
               <View style={styles.outcomeRow}>
                 {(
                   [
@@ -309,24 +362,27 @@ export default function CheckoutScreen() {
                 ))}
               </View>
             </View>
-
-            {/* Summary */}
-            <View style={styles.card}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.totalLabel}>Tổng ước tính (Demo)</Text>
-                <Text style={styles.totalVal}>{formatVND(totalAmount)}</Text>
-              </View>
-              <Text style={styles.idempText}>Idempotency-Key: {idempotencyKey}</Text>
-            </View>
-
-            <AppButton
-              title={retrying ? 'Đang thử lại (202 Retry-After)...' : 'Xác nhận đặt đơn (Demo)'}
-              loading={retrying}
-              onPress={handleConfirm}
-            />
           </>
         )}
       </ScrollView>
+
+      {/* Sticky Bottom Checkout CTA */}
+      {items.length > 0 && (
+        <View style={[styles.bottomBar, Shadows.floating]}>
+          <View style={{ flexShrink: 0 }}>
+            <Text style={styles.totalLabel}>Tổng ước tính (Demo)</Text>
+            <Text style={styles.totalVal}>{formatVND(totalAmount)}</Text>
+          </View>
+          <AppButton
+            title={retrying ? 'Đang thử lại...' : 'Xác nhận đặt đơn'}
+            variant="dark"
+            loading={retrying}
+            icon="checkmark-circle-outline"
+            onPress={handleConfirm}
+            style={{ flex: 1 }}
+          />
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -337,50 +393,84 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
     backgroundColor: Palette.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    borderBottomColor: Palette.borderSubtle,
   },
-  topTitle: { ...Typography.h2, color: Palette.text },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: { ...Typography.h3, color: Palette.text },
   content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
-  noticeBox: {
-    backgroundColor: Palette.warningBg,
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    borderRadius: Radius.lg,
-    padding: Spacing.md,
+  heroBanner: {
+    backgroundColor: Palette.obsidian,
+    borderRadius: Radius.xxl,
+    padding: Spacing.xl,
+    gap: 8,
+    overflow: 'hidden',
   },
-  noticeTitle: { fontSize: 12, fontWeight: '800', color: '#92400E' },
-  noticeSub: { fontSize: 11, color: '#92400E', marginTop: 3, lineHeight: 16 },
-  txBanner: { borderRadius: Radius.lg, padding: Spacing.md, borderWidth: 1, gap: 4 },
-  txError: { backgroundColor: Palette.errorBg, borderColor: '#FCA5A5' },
+  heroOrb: {
+    position: 'absolute',
+    top: -35,
+    right: -25,
+    width: 130,
+    height: 130,
+    borderRadius: 999,
+    backgroundColor: 'rgba(99,102,241,0.3)',
+  },
+  heroShop: { ...Typography.h1, color: Palette.white, marginTop: 2 },
+  heroSub: { fontSize: 12, color: '#CBD5E1', lineHeight: 17 },
+  keyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: Radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 2,
+  },
+  keyChipText: { fontSize: 10, color: '#C7D2FE', fontWeight: '600', flex: 1 },
+  txBanner: { borderRadius: Radius.xl, padding: Spacing.lg, borderWidth: 1, gap: 4 },
+  txError: { backgroundColor: Palette.roseBg, borderColor: '#FDA4AF' },
   txIndigo: { backgroundColor: Palette.primaryLight, borderColor: '#A5B4FC' },
   txTitle: { fontSize: 13, fontWeight: '800', color: Palette.text },
   txDetail: { fontSize: 12, color: Palette.textSecondary, lineHeight: 17 },
   card: {
     backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.lg,
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  rowTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   cardTitle: { ...Typography.h3, color: Palette.text },
   linkText: { fontSize: 12, fontWeight: '700', color: Palette.primary },
-  addAddrBox: { gap: 8, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: Palette.border },
+  addAddrBox: { gap: 8, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: Palette.borderSubtle },
   input: {
     borderWidth: 1,
     borderColor: Palette.border,
+    backgroundColor: Palette.background,
     borderRadius: Radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     fontSize: 13,
     color: Palette.text,
   },
   addrItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     padding: Spacing.md,
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Palette.border,
     backgroundColor: Palette.background,
@@ -388,18 +478,29 @@ const styles = StyleSheet.create({
   addrItemActive: { borderColor: Palette.primary, backgroundColor: Palette.primaryLight },
   addrName: { fontSize: 13, fontWeight: '700', color: Palette.text },
   addrText: { fontSize: 12, color: Palette.textSecondary, marginTop: 2 },
-  itemLine: { flex: 1, fontSize: 13, color: Palette.text },
-  itemAmt: { fontSize: 13, fontWeight: '700', color: Palette.text },
-  outcomeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  prodItemRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  itemLine: { fontSize: 13, fontWeight: '700', color: Palette.text },
+  itemQty: { fontSize: 11, color: Palette.muted, marginTop: 1 },
+  itemAmt: { fontSize: 13, fontWeight: '800', color: Palette.primaryDark },
+  outcomeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   outcomeChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: Radius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
   },
-  outcomeChipActive: { backgroundColor: Palette.primary },
+  outcomeChipActive: { backgroundColor: Palette.obsidian },
   outcomeText: { fontSize: 11, fontWeight: '700', color: Palette.textSecondary },
-  totalLabel: { ...Typography.h3, color: Palette.text },
-  totalVal: { fontSize: 20, fontWeight: '900', color: Palette.primaryDark },
-  idempText: { fontSize: 10, color: Palette.muted, marginTop: 6 },
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    backgroundColor: Palette.surface,
+    borderTopWidth: 1,
+    borderTopColor: Palette.borderSubtle,
+  },
+  totalLabel: { fontSize: 11, color: Palette.muted, fontWeight: '600' },
+  totalVal: { fontSize: 19, fontWeight: '900', color: Palette.obsidian },
 });

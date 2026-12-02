@@ -3,9 +3,10 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Palette, Radius, Spacing, Typography } from '@/theme/tokens';
+import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { runMobileEvaluationSummary } from '@/lib/recommendation-engine';
 import { formatVND } from '@/lib/utils';
+import { StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 
 export default function AiLabMobileScreen() {
   const metrics = useMemo(() => runMobileEvaluationSummary(), []);
@@ -17,44 +18,48 @@ export default function AiLabMobileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={Palette.text} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>AI Evaluation Lab (Mobile)</Text>
-        <View style={{ width: 22 }} />
+        <Text style={styles.topTitle}>AI Evaluation Lab</Text>
+        <View style={{ width: 36 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Đánh giá 4 mô hình trực tiếp trên thiết bị</Text>
-          <Text style={styles.sub}>
-            Toàn bộ chỉ số Precision@4, NDCG@4, Tỉ lệ vi phạm ngân sách và Tỉ lệ thiếu bằng chứng được tính toán trực tiếp trên dữ liệu Demo tổng hợp (không hardcode).
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={[styles.heroBanner, Shadows.floating]}>
+          <View style={styles.heroOrb} />
+          <StatusBadge label="ĐÁNH GIÁ TRỰC TIẾP TRÊN DỮ LIỆU DEMO" tone="indigo" icon="flask" />
+          <Text style={styles.heroTitle}>Kiểm chứng 4 mô hình xếp hạng trên thiết bị</Text>
+          <Text style={styles.heroSub}>
+            Toàn bộ chỉ số Precision@4, NDCG@4, Vi phạm ngân sách và Thiếu bằng chứng được tính thực tế theo thời gian chạy, không hardcode số đẹp.
           </Text>
         </View>
 
         <View style={styles.grid}>
-          <View style={styles.metricBox}>
+          <View style={[styles.metricBox, Shadows.card]}>
             <Text style={styles.metricLabel}>Model D Precision@4</Text>
             <Text style={styles.metricVal}>{metrics.avgPrecisionAt4.toFixed(3)}</Text>
           </View>
-          <View style={styles.metricBox}>
+          <View style={[styles.metricBox, Shadows.card]}>
             <Text style={styles.metricLabel}>Vi phạm ngân sách</Text>
-            <Text style={styles.metricVal}>{(metrics.budgetViolationRate * 100).toFixed(1)}%</Text>
+            <Text style={[styles.metricVal, { color: Palette.emerald }]}>
+              {(metrics.budgetViolationRate * 100).toFixed(1)}%
+            </Text>
           </View>
-          <View style={styles.metricBox}>
+          <View style={[styles.metricBox, Shadows.card]}>
             <Text style={styles.metricLabel}>Sản phẩm / Video</Text>
             <Text style={styles.metricVal}>
               {metrics.catalogSize} / {metrics.videoCount}
             </Text>
           </View>
-          <View style={styles.metricBox}>
+          <View style={[styles.metricBox, Shadows.card]}>
             <Text style={styles.metricLabel}>Tuyên bố TrustLens</Text>
             <Text style={styles.metricVal}>{metrics.claimCount}</Text>
           </View>
         </View>
 
         {/* 4 Models Bar Comparison */}
-        <View style={styles.card}>
+        <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>So sánh Baseline A/B vs Model C/D (V3–V4)</Text>
           <View style={{ gap: 12, marginTop: 6 }}>
             {metrics.models.map((m) => {
@@ -89,7 +94,7 @@ export default function AiLabMobileScreen() {
         </View>
 
         {/* Interactive Scenario Inspector */}
-        <View style={styles.card}>
+        <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Kiểm chứng theo kịch bản (1-Chạm)</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 6 }}>
             {metrics.scenarioRuns.map((sc) => {
@@ -114,13 +119,22 @@ export default function AiLabMobileScreen() {
                   onPress={() => router.push(`/product/${res.product.id}`)}
                   style={styles.resBox}
                 >
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.resTitle}>
-                      #{idx + 1} {res.product.name}
-                    </Text>
-                    <Text style={styles.resScore}>Điểm: {res.rawScore}</Text>
+                  <View style={styles.resTop}>
+                    <ProductVisual
+                      productId={res.product.id}
+                      categoryId={res.product.category_id}
+                      size={40}
+                      iconSize={19}
+                      borderRadius={Radius.md}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.resTitle} numberOfLines={1}>
+                        #{idx + 1} {res.product.name}
+                      </Text>
+                      <Text style={styles.resPrice}>{formatVND(res.product.price_amount)}</Text>
+                    </View>
+                    <StatusBadge label={`Điểm ${res.rawScore}`} tone="indigo" />
                   </View>
-                  <Text style={styles.resPrice}>{formatVND(res.product.price_amount)}</Text>
                   <Text style={styles.resReason}>{res.reason}</Text>
                 </TouchableOpacity>
               ))}
@@ -128,7 +142,7 @@ export default function AiLabMobileScreen() {
           )}
         </View>
 
-        <View style={styles.card}>
+        <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Minh bạch học thuật</Text>
           <Text style={styles.sub}>
             • Đây là thuật toán xếp hạng heuristic có trọng số cấu hình được, không phải mạng nơ-ron huấn luyện trên log thật.{'\n'}
@@ -146,18 +160,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
     backgroundColor: Palette.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    borderBottomColor: Palette.borderSubtle,
   },
-  topTitle: { ...Typography.h2, color: Palette.text },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: { ...Typography.h3, color: Palette.text },
   content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  heroBanner: {
+    backgroundColor: Palette.obsidian,
+    borderRadius: Radius.xxl,
+    padding: Spacing.xl,
+    gap: 8,
+    overflow: 'hidden',
+  },
+  heroOrb: {
+    position: 'absolute',
+    top: -35,
+    right: -25,
+    width: 130,
+    height: 130,
+    borderRadius: 999,
+    backgroundColor: 'rgba(139,92,246,0.3)',
+  },
+  heroTitle: { ...Typography.h1, color: Palette.white, marginTop: 2 },
+  heroSub: { fontSize: 12, color: '#CBD5E1', lineHeight: 17 },
   card: {
     backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.lg,
     gap: 6,
   },
@@ -167,22 +208,23 @@ const styles = StyleSheet.create({
   metricBox: {
     width: '47%',
     backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.lg,
   },
   metricLabel: { fontSize: 11, color: Palette.muted, fontWeight: '600' },
-  metricVal: { fontSize: 22, fontWeight: '900', color: Palette.primary, marginTop: 4 },
+  metricVal: { fontSize: 22, fontWeight: '900', color: Palette.primaryDark, marginTop: 4 },
   modelRow: {
     padding: Spacing.md,
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
     backgroundColor: Palette.background,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
     gap: 6,
   },
   modelRowHighlight: {
     backgroundColor: Palette.primaryLight,
-    borderWidth: 1,
     borderColor: '#C7D2FE',
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -202,18 +244,18 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
   },
-  scChipActive: { backgroundColor: Palette.primary },
+  scChipActive: { backgroundColor: Palette.obsidian },
   scText: { fontSize: 11, fontWeight: '700', color: Palette.textSecondary },
   resBox: {
     padding: Spacing.md,
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
     backgroundColor: Palette.background,
     borderWidth: 1,
-    borderColor: Palette.border,
-    gap: 3,
+    borderColor: Palette.borderSubtle,
+    gap: 6,
   },
-  resTitle: { fontSize: 13, fontWeight: '700', color: Palette.text, flex: 1 },
-  resScore: { fontSize: 11, fontWeight: '800', color: Palette.primary },
+  resTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  resTitle: { fontSize: 13, fontWeight: '700', color: Palette.text },
   resPrice: { fontSize: 12, fontWeight: '800', color: Palette.primaryDark },
-  resReason: { fontSize: 11, color: Palette.textSecondary },
+  resReason: { fontSize: 11, color: Palette.textSecondary, lineHeight: 16 },
 });

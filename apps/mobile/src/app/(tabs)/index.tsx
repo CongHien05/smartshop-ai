@@ -132,10 +132,14 @@ export default function HomeScreen() {
           <View style={styles.heroOrbTop} />
           <View style={styles.heroOrbBottom} />
 
-          <View style={styles.heroTopPill}>
+          <TouchableOpacity
+            onPress={() => router.push('/research/trustlens')}
+            style={styles.heroTopPill}
+          >
             <Ionicons name="shield-checkmark" size={12} color="#34D399" />
             <Text style={styles.heroTopPillText}>TRUSTLENS LIVE COMMERCE</Text>
-          </View>
+            <Ionicons name="chevron-forward" size={11} color="#A7F3D0" />
+          </TouchableOpacity>
 
           <Text style={styles.heroShowcaseTitle}>
             Xem video thực tế,{'\n'}kiểm chứng bằng chứng trước khi mua.
@@ -170,10 +174,13 @@ export default function HomeScreen() {
               <Text style={styles.heroStatLabel}>Video MP4</Text>
             </View>
             <View style={styles.heroStatDivider} />
-            <View style={styles.heroStatItem}>
-              <Text style={styles.heroStatVal}>{MOCK_TRUSTLENS_CLAIMS.length}</Text>
-              <Text style={styles.heroStatLabel}>Mốc TrustLens</Text>
-            </View>
+            <TouchableOpacity
+              onPress={() => router.push('/research/trustlens')}
+              style={styles.heroStatItem}
+            >
+              <Text style={[styles.heroStatVal, { color: '#34D399' }]}>{MOCK_TRUSTLENS_CLAIMS.length}</Text>
+              <Text style={styles.heroStatLabel}>Mốc TrustLens →</Text>
+            </TouchableOpacity>
             <View style={styles.heroStatDivider} />
             <View style={styles.heroStatItem}>
               <Text style={styles.heroStatVal}>{MOCK_PRODUCTS.length}</Text>

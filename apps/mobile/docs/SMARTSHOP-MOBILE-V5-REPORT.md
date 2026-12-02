@@ -12,21 +12,21 @@
 - `/(tabs)/cart` (**Giỏ hàng**): Giỏ hàng đa Seller, gom nhóm theo từng shop, kiểm tra ngân sách.
 - `/(tabs)/account` (**Tài khoản**): Quản lý phiên (`expo-secure-store`), Đơn hàng, Kênh Người bán và các công cụ nghiên cứu.
 
-Các màn hình Stack phụ trợ: `/product/[id]`, `/shop/[id]`, `/checkout`, `/orders`, `/orders/[id]`, `/auth/login`, `/seller`, `/research/compare`, `/research/intent-pilot`, `/research/budget`, `/research/ai-lab`.
+Các màn hình Stack phụ trợ: `/product/[id]`, `/shop/[id]`, `/checkout`, `/orders`, `/orders/[id]`, `/account/addresses`, `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/seller`, `/seller/apply`, `/research/trustlens`, `/research/compare`, `/research/intent-pilot`, `/research/budget`, `/research/ai-lab`.
 
 ---
 
 ## 2. Trạng thái triển khai thực tế
 | Nhóm tính năng | Trạng thái | Ghi chú |
 | --- | --- | --- |
-| Navigation 5 Tab, Design Tokens, UI Kit | **Đã hoàn thành & Kiểm tra tĩnh** | React Native StyleSheet chuẩn, SafeArea |
-| Storefront, Product Detail, Shop, Cart, Seller-scoped Checkout, Orders | **Đã hoàn thành (Demo Mode)** | State trong `AppStoreProvider`, tuân thủ 1 Seller/1 đơn |
+| Navigation 5 Tab, Design Tokens, UI Kit | **Đã hoàn thành & Kiểm tra tĩnh** | React Native StyleSheet chuẩn, Obsidian & Studio Visuals, SafeArea |
+| Storefront, Product Detail, Shop, Cart, Seller-scoped Checkout, Orders, Addresses | **Đã hoàn thành (Demo Mode)** | State trong `AppStoreProvider`, 1 Seller/1 đơn, thử `202 Retry`, `QUOTE_EXPIRED`, `INSUFFICIENT_STOCK` |
 | Native Video Feed (`expo-video` + `FlatList` paging) | **Đã hoàn thành (Demo MP4)** | Cần kiểm tra thực tế trên Emulator/Thiết bị Android |
 | Product Bottom Sheet & Mua hàng từ Video | **Đã hoàn thành (Demo)** | Chọn số lượng, thêm giỏ, mở chi tiết |
-| TrustLens (Kiểm tra tuyên bố & tua đúng giây) | **Đã hoàn thành (Verified Demo Fixtures)** | Phân biệt 4 trạng thái & nguồn |
-| FairFeed, Smart Compare, IntentPilot, Budget Guardian, AI Lab | **Đã hoàn thành (Deterministic Demo)** | Không hardcode kết quả |
-| Seller Mobile (Ẩn/hiện SP & video) | **Đã hoàn thành (Demo)** | Upload video thực chờ Backend Storage |
-| Ask This Moment & Frame2Shop | **Đề xuất nghiên cứu tương lai** | Chưa triển khai inference thực tế do chưa có Backend multimodal |
+| TrustLens & TrustLens Evidence Hub (`/research/trustlens`) | **Đã hoàn thành (Verified Demo Fixtures)** | Phân biệt 4 trạng thái & nguồn, radar minh bạch Shop, tua đúng giây video |
+| FairFeed, Smart Compare Matrix, IntentPilot Combo, Budget Guardian, AI Lab | **Đã hoàn thành (Deterministic Demo)** | Không hardcode kết quả |
+| Seller Mobile (`seller/index`) & Đăng ký Seller (`seller/apply`) | **Đã hoàn thành (Demo)** | Sửa SP, chỉnh tồn kho, tạo nháp, gắn SP vào video; upload video thực chờ Backend Storage |
+| Ask This Moment (Demo grounded) & Frame2Shop | **Demo dựa trên chú thích / Đề xuất tương lai** | `Ask This Moment` trả lời chỉ từ chú thích có sẵn; Frame2Shop chờ Backend multimodal |
 
 ---
 

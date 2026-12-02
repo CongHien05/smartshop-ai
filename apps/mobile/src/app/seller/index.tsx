@@ -3,11 +3,11 @@ import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Palette, Radius, Spacing, Typography } from '@/theme/tokens';
+import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
-import { StatusBadge, AppButton, ProductVisual } from '@/components/ui/MobileUI';
+import { StatusBadge, AppButton, ProductVisual, EmptyStateView } from '@/components/ui/MobileUI';
 
 type SellerTab = 'orders' | 'products' | 'videos';
 
@@ -52,44 +52,55 @@ export default function SellerMobilePortalScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={Palette.text} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Kênh Người bán (Seller)</Text>
-        <View style={{ width: 22 }} />
+        <TouchableOpacity onPress={() => router.push('/shop/shop-01')} style={styles.iconBtn}>
+          <Ionicons name="storefront-outline" size={18} color={Palette.primary} />
+        </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {/* KPI Overview */}
-        <View style={styles.kpiRow}>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Doanh thu Demo</Text>
-            <Text style={styles.kpiVal}>{formatVND(estRevenue)}</Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Đơn Shop</Text>
-            <Text style={styles.kpiVal}>{shopOrders.length}</Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Đang bán</Text>
-            <Text style={styles.kpiVal}>
-              {activeCount}/{sellerProducts.length}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.warnBox}>
-          <Text style={styles.warnText}>
-            Chế độ Demo (TechPro Official Store): Thao tác quản lý tồn kho, đơn hàng và gắn sản phẩm vào video chạy trong phiên. Tải video thực cần POST /seller/videos/upload-session từ Backend.
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Obsidian Seller Studio Banner */}
+        <View style={[styles.studioBanner, Shadows.floating]}>
+          <View style={styles.studioOrb} />
+          <StatusBadge label="TECHPRO OFFICIAL STORE (DEMO)" tone="indigo" icon="storefront" />
+          <Text style={styles.studioTitle}>Trung tâm Quản lý Gian hàng</Text>
+          <Text style={styles.studioSub}>
+            Thao tác tồn kho, xử lý đơn hàng và gắn sản phẩm vào video chạy trong phiên. Upload video thực dùng POST /seller/videos/upload-session từ Backend.
           </Text>
+
+          <View style={styles.kpiRow}>
+            <View style={styles.kpiBox}>
+              <Text style={styles.kpiLabel}>Doanh thu Demo</Text>
+              <Text style={styles.kpiVal}>{formatVND(estRevenue)}</Text>
+            </View>
+            <View style={styles.kpiDivider} />
+            <View style={styles.kpiBox}>
+              <Text style={styles.kpiLabel}>Đơn Shop</Text>
+              <Text style={styles.kpiVal}>{shopOrders.length}</Text>
+            </View>
+            <View style={styles.kpiDivider} />
+            <View style={styles.kpiBox}>
+              <Text style={styles.kpiLabel}>Đang bán</Text>
+              <Text style={styles.kpiVal}>
+                {activeCount}/{sellerProducts.length}
+              </Text>
+            </View>
+          </View>
         </View>
 
-        {/* Sub Tabs */}
-        <View style={styles.tabBar}>
+        {/* Segmented Tab Bar */}
+        <View style={[styles.tabBar, Shadows.card]}>
           {[
-            { id: 'orders' as const, label: `Đơn hàng (${shopOrders.length})` },
-            { id: 'products' as const, label: `Sản phẩm (${sellerProducts.length})` },
-            { id: 'videos' as const, label: `Video (${sellerVideos.length})` },
+            { id: 'orders' as const, label: `Đơn (${shopOrders.length})`, icon: 'receipt-outline' as const },
+            { id: 'products' as const, label: `Sản phẩm (${sellerProducts.length})`, icon: 'cube-outline' as const },
+            { id: 'videos' as const, label: `Video (${sellerVideos.length})`, icon: 'videocam-outline' as const },
           ].map((t) => {
             const active = tab === t.id;
             return (
@@ -98,6 +109,11 @@ export default function SellerMobilePortalScreen() {
                 onPress={() => setTab(t.id)}
                 style={[styles.tabPill, active && styles.tabPillActive]}
               >
+                <Ionicons
+                  name={t.icon}
+                  size={14}
+                  color={active ? Palette.white : Palette.textSecondary}
+                />
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
               </TouchableOpacity>
             );
@@ -106,38 +122,50 @@ export default function SellerMobilePortalScreen() {
 
         {/* Tab 1: Orders */}
         {tab === 'orders' &&
-          shopOrders.map((order) => {
-            const nextLabel = NEXT_ORDER_LABEL[order.status];
-            return (
-              <View key={order.id} style={styles.card}>
-                <TouchableOpacity onPress={() => router.push(`/orders/${order.id}`)} style={styles.rowBetween}>
-                  <Text style={styles.prodName}>Đơn #{order.id} (Xem chi tiết →)</Text>
-                  <StatusBadge
-                    label={orderStatusLabel(order.status)}
-                    tone={
-                      order.status === 'delivered'
-                        ? 'success'
-                        : order.status === 'cancelled'
-                        ? 'error'
-                        : 'indigo'
-                    }
-                  />
-                </TouchableOpacity>
-                <Text style={styles.meta}>
-                  {order.items.map((i) => `${i.quantity}x ${i.product_name}`).join(', ')}
-                </Text>
-                <Text style={styles.price}>{formatVND(order.total_amount)}</Text>
-                {nextLabel && (
-                  <AppButton
-                    title={nextLabel}
-                    size="sm"
-                    onPress={() => advanceSellerOrderStatus(order.id)}
-                    style={{ marginTop: 6 }}
-                  />
-                )}
-              </View>
-            );
-          })}
+          (shopOrders.length === 0 ? (
+            <EmptyStateView
+              icon="receipt-outline"
+              title="Shop chưa có đơn hàng nào"
+              description="Khi khách đặt hàng từ TechPro Official Store, đơn sẽ xuất hiện tại đây."
+            />
+          ) : (
+            shopOrders.map((order) => {
+              const nextLabel = NEXT_ORDER_LABEL[order.status];
+              return (
+                <View key={order.id} style={[styles.card, Shadows.card]}>
+                  <TouchableOpacity
+                    onPress={() => router.push(`/orders/${order.id}`)}
+                    style={styles.rowBetween}
+                  >
+                    <Text style={styles.prodName}>Đơn #{order.id} · Chi tiết →</Text>
+                    <StatusBadge
+                      label={orderStatusLabel(order.status)}
+                      tone={
+                        order.status === 'delivered'
+                          ? 'success'
+                          : order.status === 'cancelled'
+                          ? 'error'
+                          : 'indigo'
+                      }
+                    />
+                  </TouchableOpacity>
+                  <Text style={styles.meta}>
+                    {order.items.map((i) => `${i.quantity}x ${i.product_name}`).join(', ')}
+                  </Text>
+                  <Text style={styles.price}>{formatVND(order.total_amount)}</Text>
+                  {nextLabel && (
+                    <AppButton
+                      title={nextLabel}
+                      variant="dark"
+                      size="sm"
+                      onPress={() => advanceSellerOrderStatus(order.id)}
+                      style={{ marginTop: 4 }}
+                    />
+                  )}
+                </View>
+              );
+            })
+          ))}
 
         {/* Tab 2: Products & Inventory */}
         {tab === 'products' && (
@@ -146,20 +174,23 @@ export default function SellerMobilePortalScreen() {
               title={draftOpen ? 'Đóng form tạo nháp' : '+ Tạo bản nháp sản phẩm (Demo)'}
               variant="secondary"
               size="sm"
+              icon={draftOpen ? 'close-outline' : 'add-circle-outline'}
               onPress={() => setDraftOpen((o) => !o)}
             />
 
             {draftOpen && (
-              <View style={styles.card}>
-                <Text style={styles.prodName}>Tạo sản phẩm nháp</Text>
+              <View style={[styles.card, Shadows.card]}>
+                <Text style={styles.prodName}>Tạo sản phẩm nháp mới</Text>
                 <TextInput
                   placeholder="Tên sản phẩm..."
+                  placeholderTextColor={Palette.muted}
                   value={draftName}
                   onChangeText={setDraftName}
                   style={styles.input}
                 />
                 <TextInput
                   placeholder="Giá (VND), ví dụ: 350000"
+                  placeholderTextColor={Palette.muted}
                   keyboardType="numeric"
                   value={draftPrice}
                   onChangeText={setDraftPrice}
@@ -196,9 +227,15 @@ export default function SellerMobilePortalScreen() {
             )}
 
             {sellerProducts.map((p) => (
-              <View key={p.id} style={styles.card}>
+              <View key={p.id} style={[styles.card, Shadows.card]}>
                 <View style={styles.rowGap}>
-                  <ProductVisual productId={p.id} categoryId={p.category_id} size={46} iconSize={22} />
+                  <ProductVisual
+                    productId={p.id}
+                    categoryId={p.category_id}
+                    size={48}
+                    iconSize={23}
+                    borderRadius={Radius.md}
+                  />
                   <View style={{ flex: 1 }}>
                     <View style={styles.rowBetween}>
                       <Text style={styles.prodName} numberOfLines={1}>
@@ -221,12 +258,12 @@ export default function SellerMobilePortalScreen() {
                         }
                       />
                     </View>
-                    <Text style={styles.meta}>{formatVND(p.price_amount)}</Text>
+                    <Text style={styles.price}>{formatVND(p.price_amount)}</Text>
                   </View>
                 </View>
 
-                <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                  <Text style={styles.meta}>Tồn kho Demo: {p.stock_quantity}</Text>
+                <View style={[styles.rowBetween, styles.stockStrip]}>
+                  <Text style={styles.stockLabel}>Tồn kho Demo: {p.stock_quantity} sản phẩm</Text>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TouchableOpacity
                       onPress={() => updateSellerProductStock(p.id, -1)}
@@ -243,7 +280,7 @@ export default function SellerMobilePortalScreen() {
                   </View>
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
                   <AppButton
                     title={p.status === 'active' ? 'Ẩn sản phẩm' : 'Mở bán'}
                     variant="outline"
@@ -269,15 +306,17 @@ export default function SellerMobilePortalScreen() {
                 </View>
 
                 {editingProdId === p.id && (
-                  <View style={{ gap: 6, marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: Palette.border }}>
+                  <View style={styles.editBox}>
                     <TextInput
                       placeholder="Tên sản phẩm"
+                      placeholderTextColor={Palette.muted}
                       value={editName}
                       onChangeText={setEditName}
                       style={styles.input}
                     />
                     <TextInput
                       placeholder="Giá (VND)"
+                      placeholderTextColor={Palette.muted}
                       keyboardType="numeric"
                       value={editPrice}
                       onChangeText={setEditPrice}
@@ -285,6 +324,7 @@ export default function SellerMobilePortalScreen() {
                     />
                     <TextInput
                       placeholder="Mô tả sản phẩm"
+                      placeholderTextColor={Palette.muted}
                       value={editDesc}
                       onChangeText={setEditDesc}
                       multiline
@@ -292,6 +332,7 @@ export default function SellerMobilePortalScreen() {
                     />
                     <AppButton
                       title="Lưu thay đổi"
+                      variant="dark"
                       size="sm"
                       onPress={() => {
                         updateSellerProductDetails(p.id, {
@@ -313,7 +354,7 @@ export default function SellerMobilePortalScreen() {
         {tab === 'videos' && (
           <>
             {sellerVideos.map((v) => (
-              <View key={v.id} style={styles.card}>
+              <View key={v.id} style={[styles.card, Shadows.card]}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.prodName} numberOfLines={2}>
                     {v.caption ?? v.id}
@@ -324,7 +365,7 @@ export default function SellerMobilePortalScreen() {
                   />
                 </View>
 
-                <Text style={styles.subLabel}>Sản phẩm gắn trong video:</Text>
+                <Text style={styles.subLabel}>Gắn sản phẩm xuất hiện trong video:</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {sellerProducts.map((p) => {
                     const linked = v.product_ids.includes(p.id);
@@ -348,7 +389,7 @@ export default function SellerMobilePortalScreen() {
                   variant="secondary"
                   size="sm"
                   onPress={() => toggleSellerVideoPublic(v.id)}
-                  style={{ marginTop: 6 }}
+                  style={{ marginTop: 4 }}
                 />
               </View>
             ))}
@@ -374,82 +415,126 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
     backgroundColor: Palette.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    borderBottomColor: Palette.borderSubtle,
   },
-  topTitle: { ...Typography.h2, color: Palette.text },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
-  kpiRow: { flexDirection: 'row', gap: Spacing.sm },
-  kpiBox: {
-    flex: 1,
-    backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.md,
-  },
-  kpiLabel: { fontSize: 11, color: Palette.muted, fontWeight: '600' },
-  kpiVal: { fontSize: 15, fontWeight: '900', color: Palette.primaryDark, marginTop: 3 },
-  warnBox: {
-    backgroundColor: Palette.warningBg,
-    borderRadius: Radius.lg,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-  },
-  warnText: { fontSize: 12, color: '#92400E', lineHeight: 17 },
-  tabBar: { flexDirection: 'row', gap: 6 },
-  tabPill: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: Radius.md,
-    backgroundColor: Palette.surface,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    alignItems: 'center',
-  },
-  tabPillActive: { backgroundColor: Palette.primary, borderColor: Palette.primary },
-  tabText: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
-  tabTextActive: { color: Palette.white },
-  card: {
-    backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.md,
-    gap: 8,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  prodName: { fontSize: 13, fontWeight: '700', color: Palette.text, flex: 1 },
-  meta: { fontSize: 12, color: Palette.muted },
-  price: { fontSize: 14, fontWeight: '800', color: Palette.primary },
-  input: {
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: Radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: Palette.text,
-  },
-  catChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: Radius.sm,
-    backgroundColor: Palette.surfaceMuted,
-  },
-  catChipActive: { backgroundColor: Palette.primary },
-  catChipText: { fontSize: 11, fontWeight: '600', color: Palette.textSecondary },
-  stockBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: Radius.sm,
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  subLabel: { fontSize: 11, fontWeight: '700', color: Palette.textSecondary },
+  topTitle: { ...Typography.h3, color: Palette.text },
+  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  studioBanner: {
+    backgroundColor: Palette.obsidian,
+    borderRadius: Radius.xxl,
+    padding: Spacing.xl,
+    gap: 8,
+    overflow: 'hidden',
+  },
+  studioOrb: {
+    position: 'absolute',
+    top: -35,
+    right: -25,
+    width: 140,
+    height: 140,
+    borderRadius: 999,
+    backgroundColor: 'rgba(16,185,129,0.22)',
+  },
+  studioTitle: { ...Typography.h1, color: Palette.white, marginTop: 2 },
+  studioSub: { fontSize: 11, color: '#CBD5E1', lineHeight: 16 },
+  kpiRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 6,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.12)',
+  },
+  kpiBox: { flex: 1, alignItems: 'center' },
+  kpiLabel: { fontSize: 10, color: '#94A3B8', fontWeight: '600' },
+  kpiVal: { fontSize: 15, fontWeight: '900', color: Palette.white, marginTop: 2 },
+  kpiDivider: { width: 1, height: 22, backgroundColor: 'rgba(255,255,255,0.14)' },
+  tabBar: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+    padding: 6,
+  },
+  tabPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: Radius.lg,
+  },
+  tabPillActive: { backgroundColor: Palette.obsidian },
+  tabText: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
+  tabTextActive: { color: Palette.white },
+  card: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+    padding: Spacing.lg,
+    gap: 10,
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  prodName: { fontSize: 13, fontWeight: '800', color: Palette.text, flex: 1 },
+  meta: { fontSize: 12, color: Palette.textSecondary },
+  price: { fontSize: 15, fontWeight: '900', color: Palette.primaryDark, marginTop: 1 },
+  stockStrip: {
+    backgroundColor: Palette.background,
+    borderRadius: Radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  stockLabel: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
+  editBox: {
+    gap: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Palette.borderSubtle,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: Palette.border,
+    backgroundColor: Palette.background,
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: Palette.text,
+  },
+  catChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+  },
+  catChipActive: { backgroundColor: Palette.obsidian },
+  catChipText: { fontSize: 11, fontWeight: '700', color: Palette.textSecondary },
+  stockBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subLabel: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
 });

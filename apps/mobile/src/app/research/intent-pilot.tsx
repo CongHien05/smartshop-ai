@@ -10,19 +10,22 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Palette, Radius, Spacing, Typography } from '@/theme/tokens';
-import { planMobileShoppingMission, REQUIREMENT_OPTIONS } from '@/lib/recommendation-engine';
+import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
+import { planMobileShoppingMission, REQUIREMENT_OPTIONS, getClaimsForProduct } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
-import { AppButton } from '@/components/ui/MobileUI';
+import { AppButton, ProductVisual, StatusBadge } from '@/components/ui/MobileUI';
+import type { ProductDetail } from '@/lib/types';
 
 const SAMPLE_MISSIONS = [
   'Tôi có 2 triệu đồng và muốn mua tai nghe, webcam và đèn bàn để học online.',
   'Ngân sách 900k cho set chạy bộ: giày thể thao và quần jogger.',
+  'Tìm loa bluetooth và balo chống thấm dưới 700k.',
 ];
 
 export default function IntentPilotMobileScreen() {
-  const { setCompareIds, mustHaveRequirements, toggleMustHaveReq } = useAppStore();
+  const { setCompareIds, mustHaveRequirements, toggleMustHaveReq, addToCart, showToast } =
+    useAppStore();
   const [missionText, setMissionText] = useState(SAMPLE_MISSIONS[0]);
   const [budgetText, setBudgetText] = useState('');
 
@@ -35,18 +38,47 @@ export default function IntentPilotMobileScreen() {
     });
   }, [missionText, budgetText, mustHaveRequirements]);
 
+  const budgetUsagePct =
+    plan.budgetVnd && plan.budgetVnd > 0
+      ? Math.min(100, Math.round((plan.totalVnd / plan.budgetVnd) * 100))
+      : 0;
+
+  const handleAddProductsToCart = (products: ProductDetail[], label: string) => {
+    for (const prod of products) {
+      addToCart(prod, 1);
+    }
+    showToast(`Đã thêm ${products.length} sản phẩm từ ${label} vào giỏ`, 'success');
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={Palette.text} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>IntentPilot — Kế hoạch mua sắm</Text>
-        <View style={{ width: 22 }} />
+        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
+          <Ionicons name="cart-outline" size={20} color={Palette.text} />
+        </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Hero Intent Composer */}
+        <View style={[styles.heroBox, Shadows.floating]}>
+          <View style={styles.heroOrb} />
+          <StatusBadge label="LẬP KẾ HOẠCH THEO MỤC TIÊU (DEMO)" tone="indigo" icon="compass" />
+          <Text style={styles.heroTitle}>Biến nhu cầu thành giỏ hàng chuẩn ngân sách</Text>
+          <Text style={styles.heroSub}>
+            Tự động tách nhóm theo Seller (1 Seller / 1 đơn), phát hiện mặt hàng thiếu dữ liệu và cho phép thêm combo chỉ với 1 chạm.
+          </Text>
+        </View>
+
+        {/* Mission Input Card */}
+        <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Mô tả mục tiêu mua sắm</Text>
           <TextInput
             value={missionText}
@@ -54,8 +86,10 @@ export default function IntentPilotMobileScreen() {
             multiline
             numberOfLines={3}
             style={styles.textarea}
+            placeholder="Nhập ngân sách và các món bạn cần..."
+            placeholderTextColor={Palette.muted}
           />
-          <View style={{ gap: 6, marginTop: 8 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 4 }}>
             {SAMPLE_MISSIONS.map((m, idx) => (
               <TouchableOpacity
                 key={idx}
@@ -67,9 +101,9 @@ export default function IntentPilotMobileScreen() {
                 </Text>
               </TouchableOpacity>
             ))}
-          </View>
+          </ScrollView>
 
-          <Text style={[styles.subLabel, { marginTop: 12 }]}>Ngân sách tối đa (để trống nếu lấy từ câu trên):</Text>
+          <Text style={[styles.subLabel, { marginTop: 10 }]}>Ngân sách tối đa (tùy chọn):</Text>
           <TextInput
             value={budgetText}
             onChangeText={setBudgetText}
@@ -77,10 +111,11 @@ export default function IntentPilotMobileScreen() {
             placeholder={
               plan.budgetVnd ? `Đang nhận diện: ${formatVND(plan.budgetVnd)}` : 'Ví dụ: 2000000'
             }
+            placeholderTextColor={Palette.muted}
             style={styles.input}
           />
 
-          <Text style={[styles.subLabel, { marginTop: 10 }]}>Yêu cầu kỹ thuật:</Text>
+          <Text style={[styles.subLabel, { marginTop: 10 }]}>Tiêu chí ưu tiên:</Text>
           <View style={styles.reqWrap}>
             {REQUIREMENT_OPTIONS.map((opt) => {
               const active = mustHaveRequirements.includes(opt.id);
@@ -91,6 +126,7 @@ export default function IntentPilotMobileScreen() {
                   style={[styles.reqChip, active && styles.reqChipActive]}
                 >
                   <Text style={[styles.reqText, active && { color: Palette.white }]}>
+                    {active ? '✓ ' : '+ '}
                     {opt.label}
                   </Text>
                 </TouchableOpacity>
@@ -101,7 +137,10 @@ export default function IntentPilotMobileScreen() {
 
         {plan.unfulfilledNeeds.length > 0 && (
           <View style={styles.warnBox}>
-            <Text style={styles.warnTitle}>Mặt hàng chưa có trong Catalog Demo</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="alert-circle" size={16} color="#92400E" />
+              <Text style={styles.warnTitle}>Mặt hàng chưa có trong Catalog Demo</Text>
+            </View>
             {plan.unfulfilledNeeds.map((w, i) => (
               <Text key={i} style={styles.warnLine}>
                 • {w}
@@ -110,61 +149,143 @@ export default function IntentPilotMobileScreen() {
           </View>
         )}
 
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Tổng quan &amp; Đánh đổi</Text>
-          <Text style={styles.total}>Tổng ước tính: {formatVND(plan.totalVnd)}</Text>
+        {/* Budget Allocation Summary + One-Click Plan Actions */}
+        <View style={[styles.card, Shadows.card]}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.cardTitle}>Tổng quan kế hoạch</Text>
+            {plan.withinBudget !== null && (
+              <StatusBadge
+                label={plan.withinBudget ? 'Đạt ngân sách' : 'Vượt ngân sách'}
+                tone={plan.withinBudget ? 'success' : 'error'}
+              />
+            )}
+          </View>
+
+          <Text style={styles.total}>{formatVND(plan.totalVnd)}</Text>
+
           {plan.budgetVnd !== null && (
-            <Text
-              style={[
-                styles.budgetState,
-                { color: plan.withinBudget ? Palette.success : Palette.error },
-              ]}
-            >
-              {plan.withinBudget
-                ? `Còn dư ngân sách: ${formatVND(plan.budgetVnd - plan.totalVnd)}`
-                : `Vượt ngân sách: ${formatVND(plan.totalVnd - plan.budgetVnd)}`}
-            </Text>
+            <View style={{ gap: 5 }}>
+              <View style={styles.budgetBarTrack}>
+                <View
+                  style={[
+                    styles.budgetBarFill,
+                    {
+                      width: `${budgetUsagePct}%`,
+                      backgroundColor: plan.withinBudget ? Palette.emerald : Palette.rose,
+                    },
+                  ]}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.budgetState,
+                  { color: plan.withinBudget ? Palette.emerald : Palette.rose },
+                ]}
+              >
+                {plan.withinBudget
+                  ? `Còn dư ${formatVND(plan.budgetVnd - plan.totalVnd)} trong ngân sách ${formatVND(plan.budgetVnd)}`
+                  : `Vượt ${formatVND(plan.totalVnd - plan.budgetVnd)} so với ${formatVND(plan.budgetVnd)}`}
+              </Text>
+            </View>
           )}
+
           {plan.tradeOffs.map((t, i) => (
             <Text key={i} style={styles.tradeOff}>
               • {t}
             </Text>
           ))}
-          {plan.selected.length >= 2 && (
-            <AppButton
-              title="Đưa các sản phẩm này vào So sánh"
-              variant="secondary"
-              size="sm"
-              onPress={() => {
-                setCompareIds(plan.selected.map((p) => p.id).slice(0, 4));
-                router.push('/research/compare');
-              }}
-              style={{ marginTop: 8 }}
-            />
+
+          {plan.selected.length > 0 && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+              <AppButton
+                title={`Thêm ${plan.selected.length} món vào giỏ`}
+                size="sm"
+                variant="dark"
+                icon="cart-outline"
+                onPress={() => handleAddProductsToCart(plan.selected, 'kế hoạch')}
+                style={{ flex: 1 }}
+              />
+              {plan.selected.length >= 2 && (
+                <AppButton
+                  title="So sánh"
+                  variant="secondary"
+                  size="sm"
+                  icon="git-compare-outline"
+                  onPress={() => {
+                    setCompareIds(plan.selected.map((p) => p.id).slice(0, 4));
+                    router.push('/research/compare');
+                  }}
+                />
+              )}
+            </View>
           )}
         </View>
 
-        {plan.selected.map((p) => (
-          <TouchableOpacity
-            key={p.id}
-            onPress={() => router.push(`/product/${p.id}`)}
-            style={styles.card}
-          >
-            <Text style={styles.prodName}>{p.name}</Text>
-            <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
-            <Text style={styles.meta}>Xem chi tiết &amp; bằng chứng TrustLens →</Text>
-          </TouchableOpacity>
-        ))}
+        {/* Recommended Items */}
+        {plan.selected.map((p) => {
+          const verified = getClaimsForProduct(p.id).some((c) => c.verificationStatus === 'supported');
+          return (
+            <View key={p.id} style={[styles.itemCard, Shadows.card]}>
+              <TouchableOpacity
+                onPress={() => router.push(`/product/${p.id}`)}
+                style={styles.itemRow}
+              >
+                <ProductVisual
+                  productId={p.id}
+                  categoryId={p.category_id}
+                  size={52}
+                  iconSize={24}
+                  borderRadius={Radius.lg}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.prodName}>{p.name}</Text>
+                  <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {verified && <StatusBadge label="TrustLens xác thực" tone="success" />}
+                    <Text style={styles.meta}>Chi tiết →</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            </View>
+          );
+        })}
 
+        {/* Seller Scoped Combo Groups */}
         {plan.sellerGroups.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Nhóm đơn theo Seller ({plan.sellerGroups.length})</Text>
-            {plan.sellerGroups.map((g) => (
-              <View key={g.shopId} style={styles.sellerRow}>
-                <Text style={styles.sellerName}>{g.shopName}</Text>
-                <Text style={styles.sellerAmt}>{formatVND(g.subtotalVnd)}</Text>
-              </View>
-            ))}
+          <View style={[styles.card, Shadows.card]}>
+            <Text style={styles.cardTitle}>
+              Tách đơn theo Seller ({plan.sellerGroups.length} cửa hàng)
+            </Text>
+            <View style={{ gap: 10, marginTop: 4 }}>
+              {plan.sellerGroups.map((g) => (
+                <View key={g.shopId} style={styles.sellerBox}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.sellerName}>{g.shopName}</Text>
+                      <Text style={styles.sellerCount}>{g.products.length} sản phẩm trong nhóm</Text>
+                    </View>
+                    <Text style={styles.sellerAmt}>{formatVND(g.subtotalVnd)}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <AppButton
+                      title="Thêm nhóm này vào giỏ"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => handleAddProductsToCart(g.products, g.shopName)}
+                      style={{ flex: 1 }}
+                    />
+                    <AppButton
+                      title="Checkout shop"
+                      size="sm"
+                      onPress={() => {
+                        for (const p of g.products) addToCart(p, 1);
+                        router.push(`/checkout?shopId=${g.shopId}`);
+                      }}
+                    />
+                  </View>
+                </View>
+              ))}
+            </View>
           </View>
         )}
       </ScrollView>
@@ -178,41 +299,76 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
     backgroundColor: Palette.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    borderBottomColor: Palette.borderSubtle,
   },
-  topTitle: { ...Typography.h2, color: Palette.text },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: { ...Typography.h3, color: Palette.text },
   content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  heroBox: {
+    backgroundColor: Palette.obsidian,
+    borderRadius: Radius.xxl,
+    padding: Spacing.xl,
+    gap: 8,
+    overflow: 'hidden',
+  },
+  heroOrb: {
+    position: 'absolute',
+    top: -35,
+    right: -25,
+    width: 130,
+    height: 130,
+    borderRadius: 999,
+    backgroundColor: 'rgba(139,92,246,0.28)',
+  },
+  heroTitle: { ...Typography.h1, color: Palette.white, marginTop: 2 },
+  heroSub: { fontSize: 12, color: '#CBD5E1', lineHeight: 18 },
   card: {
     backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.border,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.lg,
-    gap: 6,
+    gap: 8,
   },
   cardTitle: { ...Typography.h3, color: Palette.text },
   textarea: {
     borderWidth: 1,
     borderColor: Palette.border,
-    borderRadius: Radius.md,
-    padding: 10,
+    backgroundColor: Palette.background,
+    borderRadius: Radius.lg,
+    padding: 12,
     fontSize: 13,
     color: Palette.text,
-    minHeight: 70,
+    minHeight: 74,
     textAlignVertical: 'top',
   },
-  samplePill: { backgroundColor: Palette.surfaceMuted, padding: 8, borderRadius: Radius.sm },
-  sampleText: { fontSize: 11, color: Palette.textSecondary, fontWeight: '600' },
+  samplePill: {
+    backgroundColor: Palette.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    maxWidth: 260,
+  },
+  sampleText: { fontSize: 11, color: Palette.primaryDark, fontWeight: '700' },
   subLabel: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
   input: {
     borderWidth: 1,
     borderColor: Palette.border,
+    backgroundColor: Palette.background,
     borderRadius: Radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     fontSize: 13,
     color: Palette.text,
   },
@@ -220,34 +376,47 @@ const styles = StyleSheet.create({
   reqChip: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: Radius.md,
+    borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
   },
-  reqChipActive: { backgroundColor: Palette.primary },
-  reqText: { fontSize: 11, fontWeight: '600', color: Palette.textSecondary },
+  reqChipActive: { backgroundColor: Palette.obsidian },
+  reqText: { fontSize: 11, fontWeight: '700', color: Palette.textSecondary },
   warnBox: {
     backgroundColor: Palette.warningBg,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     padding: Spacing.md,
     borderWidth: 1,
     borderColor: '#FCD34D',
-    gap: 3,
+    gap: 4,
   },
   warnTitle: { fontSize: 12, fontWeight: '800', color: '#92400E' },
   warnLine: { fontSize: 12, color: '#92400E' },
-  total: { fontSize: 18, fontWeight: '900', color: Palette.primaryDark },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  total: { fontSize: 22, fontWeight: '900', color: Palette.primaryDark },
+  budgetBarTrack: { height: 7, borderRadius: 99, backgroundColor: Palette.surfaceMuted, overflow: 'hidden' },
+  budgetBarFill: { height: '100%', borderRadius: 99 },
   budgetState: { fontSize: 12, fontWeight: '700' },
   tradeOff: { fontSize: 12, color: Palette.textSecondary, lineHeight: 17 },
-  prodName: { fontSize: 14, fontWeight: '700', color: Palette.text },
-  prodPrice: { fontSize: 14, fontWeight: '800', color: Palette.primary },
-  meta: { fontSize: 11, color: Palette.primary, fontWeight: '600' },
-  sellerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.surfaceMuted,
+  itemCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+    padding: Spacing.md,
   },
-  sellerName: { fontSize: 13, fontWeight: '600', color: Palette.text },
-  sellerAmt: { fontSize: 13, fontWeight: '800', color: Palette.primaryDark },
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  prodName: { fontSize: 14, fontWeight: '700', color: Palette.text },
+  prodPrice: { fontSize: 14, fontWeight: '900', color: Palette.primaryDark },
+  meta: { fontSize: 11, color: Palette.primary, fontWeight: '700' },
+  sellerBox: {
+    backgroundColor: Palette.background,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+    padding: Spacing.md,
+    gap: 10,
+  },
+  sellerName: { fontSize: 13, fontWeight: '800', color: Palette.text },
+  sellerCount: { fontSize: 11, color: Palette.muted },
+  sellerAmt: { fontSize: 15, fontWeight: '900', color: Palette.primaryDark },
 });
