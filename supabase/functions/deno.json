@@ -1,5 +1,10 @@
 {
+  "imports": {
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.119.2",
+    "postgres": "npm:postgres@3.4.10"
+  },
   "tasks": {
-    "test:foundation": "deno test --cached-only --no-lock --no-prompt --allow-read=../config.jsonc,../tests/fixtures ../tests/edge"
+    "test:foundation": "deno test --cached-only --frozen --no-prompt --allow-read=../config.jsonc,../tests/fixtures ../tests/edge",
+    "test:sprint1:db": "deno test --cached-only --frozen --no-prompt --allow-net=127.0.0.1 --allow-env=SMARTSHOP_T014_TEST_DB_URL,PGSSLNEGOTIATION,PGIDLE_TIMEOUT,PGCONNECT_TIMEOUT,PGMAX_LIFETIME,PGMAX_PIPELINE,PGBACKOFF,PGKEEP_ALIVE,PGDEBUG,PGPUBLICATIONS,PGTARGET_SESSION_ATTRS,PGTARGETSESSIONATTRS,PGAPPNAME ../tests/edge/db_context_test.ts"
   }
 }

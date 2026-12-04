@@ -33,6 +33,10 @@ npx supabase@3.4.0 db push --dry-run --skip-vault "--remote=$DevProjectRef"
 3. T016 kiểm JWT thật, TTL Dev/Test, TLS và Supavisor transaction mode qua role hạn quyền. Kiểm ca chặn schema `app` qua Data API, ngữ cảnh thiếu/sai, hai tài khoản và Guest qua commit/rollback. T019 ghi riêng ca gateway và handler. T021 kiểm quyền private Storage, đối tượng khác shop, hết hạn, ghi đè và cache. Xác nhận riêng phạm vi test có ghi trước khi chạy.
 4. Ca đăng xuất đầy đủ thuộc feature tài khoản. Foundation ghi JWT trước/sau hạn và xác nhận cấu hình Dev/Test. Kiểm phạm vi `scope: 'local'` với phiên bản SDK trước khi triển khai đăng xuất.
 
+Sprint 1 dùng Deno 2.9.6. Nạp gói đã pin một lần bằng `deno cache --config supabase/functions/deno.json --frozen supabase/tests/edge/auth_test.ts supabase/tests/edge/db_context_test.ts`, sau đó chạy `test:foundation` ngoại tuyến như trên.
+
+Để chạy thêm test giao dịch, dùng cụm PostgreSQL 17 tạm với DB `smartshop_t014_context_test` trên `127.0.0.1`. Tạo role nền `anon`, `authenticated`, `service_role` và bảng giả `auth.users(id uuid primary key)`. Áp dụng sáu migration nền theo thứ tự, mỗi migration trong một transaction, rồi cấp mật khẩu thử cho `app_runtime`. Truyền DSN loopback của role này qua `SMARTSHOP_T014_TEST_DB_URL` và chạy `deno task --config supabase/functions/deno.json test:sprint1:db`.
+
 ## 4. Web và Expo
 
 1. B cung cấp cấu hình công khai, vai trò thử, ma trận, fixture và kết quả trực tiếp theo T022. A xác nhận trình duyệt, Android và môi trường iOS. Chạy ca tích hợp khi handler Approved và adapter tương ứng sẵn sàng.

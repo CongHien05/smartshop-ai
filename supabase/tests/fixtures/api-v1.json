@@ -1,0 +1,779 @@
+{
+  "version": "1.0",
+  "id": "10000000-0000-4000-8000-000000000001",
+  "samples": {
+    "Profile": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "display_name": "Hồ sơ mẫu",
+      "roles": [
+        "customer"
+      ]
+    },
+    "SellerApplication": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "customer_id": "20000000-0000-4000-8000-000000000001",
+      "status": "pending",
+      "created_at": "2026-01-01T00:00:00Z",
+      "reviewed_at": null
+    },
+    "ReviewedApplication": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "customer_id": "20000000-0000-4000-8000-000000000001",
+      "status": "approved",
+      "created_at": "2026-01-01T00:00:00Z",
+      "reviewed_at": "2026-01-01T00:00:00Z"
+    },
+    "ShopDetail": {
+      "shop": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "name": "Cửa hàng mẫu"
+      },
+      "products": {
+        "items": [
+          {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "shop_id": "20000000-0000-4000-8000-000000000001",
+            "category_id": "20000000-0000-4000-8000-000000000001",
+            "name": "Sản phẩm mẫu",
+            "price_amount": "125000",
+            "thumbnail_url": null,
+            "in_stock": true
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    "CategoryPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "name": "Danh mục mẫu",
+          "slug": "fixture"
+        }
+      ],
+      "next_cursor": null
+    },
+    "ProductPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "shop_id": "20000000-0000-4000-8000-000000000001",
+          "category_id": "20000000-0000-4000-8000-000000000001",
+          "name": "Sản phẩm mẫu",
+          "price_amount": "125000",
+          "thumbnail_url": null,
+          "in_stock": true
+        }
+      ],
+      "next_cursor": "fixture-next-page"
+    },
+    "ProductDetail": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "shop_id": "20000000-0000-4000-8000-000000000001",
+      "category_id": "20000000-0000-4000-8000-000000000001",
+      "name": "Sản phẩm mẫu",
+      "price_amount": "125000",
+      "thumbnail_url": null,
+      "in_stock": true,
+      "description": null,
+      "attributes": {
+        "color": "blue"
+      },
+      "images": [
+        {
+          "id": "20000000-0000-4000-8000-000000000001",
+          "url": "https://fixture.invalid/image",
+          "position": 0
+        }
+      ]
+    },
+    "SellerProduct": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "shop_id": "20000000-0000-4000-8000-000000000001",
+      "category_id": "20000000-0000-4000-8000-000000000001",
+      "name": "Sản phẩm mẫu",
+      "price_amount": "125000",
+      "thumbnail_url": null,
+      "in_stock": true,
+      "description": null,
+      "attributes": {
+        "color": "blue"
+      },
+      "images": [
+        {
+          "id": "20000000-0000-4000-8000-000000000001",
+          "url": "https://fixture.invalid/image",
+          "position": 0
+        }
+      ],
+      "stock_quantity": 3,
+      "status": "draft",
+      "moderation_hidden": false
+    },
+    "ImageUpload": {
+      "transport": "signed_upload",
+      "upload_url": "https://fixture.invalid/upload",
+      "upload_token": "fixture-placeholder",
+      "expires_at": "2026-01-01T00:00:00Z",
+      "image_token": "fixture-image-placeholder"
+    },
+    "Cart": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "product_id": "10000000-0000-4000-8000-000000000001",
+          "shop_id": "20000000-0000-4000-8000-000000000001",
+          "quantity": 1,
+          "availability": "available",
+          "product": {
+            "id": "10000000-0000-4000-8000-000000000001",
+            "shop_id": "20000000-0000-4000-8000-000000000001",
+            "category_id": "20000000-0000-4000-8000-000000000001",
+            "name": "Sản phẩm mẫu",
+            "price_amount": "125000",
+            "thumbnail_url": null,
+            "in_stock": true
+          }
+        }
+      ]
+    },
+    "Address": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "recipient_name": "Người nhận thử",
+      "recipient_phone": "0900000000",
+      "address_text": "Địa chỉ thử"
+    },
+    "AddressPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "recipient_name": "Người nhận thử",
+          "recipient_phone": "0900000000",
+          "address_text": "Địa chỉ thử"
+        }
+      ],
+      "next_cursor": null
+    },
+    "Quote": {
+      "shop_id": "20000000-0000-4000-8000-000000000001",
+      "items": [
+        {
+          "cart_item_id": "10000000-0000-4000-8000-000000000001",
+          "product_name": "Sản phẩm mẫu",
+          "quantity": 1,
+          "unit_price": "125000"
+        }
+      ],
+      "total_amount": "125000",
+      "currency": "VND",
+      "quote_token": "fixture-quote-placeholder",
+      "expires_at": "2026-01-01T00:00:00Z"
+    },
+    "Checkout": {
+      "state": "succeeded",
+      "order_id": "10000000-0000-4000-8000-000000000001"
+    },
+    "Processing": {
+      "state": "processing"
+    },
+    "OrderPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "shop_id": "20000000-0000-4000-8000-000000000001",
+          "status": "pending",
+          "payment_method": "demo_cod",
+          "total_amount": "125000",
+          "currency": "VND",
+          "created_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "next_cursor": null
+    },
+    "BuyerOrder": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "shop_id": "20000000-0000-4000-8000-000000000001",
+      "status": "pending",
+      "payment_method": "demo_cod",
+      "total_amount": "125000",
+      "currency": "VND",
+      "created_at": "2026-01-01T00:00:00Z",
+      "items": [
+        {
+          "product_id": "10000000-0000-4000-8000-000000000001",
+          "product_name": "Sản phẩm mẫu",
+          "unit_price": "125000",
+          "quantity": 1
+        }
+      ],
+      "shipping": {
+        "recipient_name": "Người nhận thử",
+        "recipient_phone": "0900000000",
+        "address_text": "Địa chỉ thử"
+      }
+    },
+    "SellerOrder": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "shop_id": "20000000-0000-4000-8000-000000000001",
+      "status": "pending",
+      "payment_method": "demo_cod",
+      "total_amount": "125000",
+      "currency": "VND",
+      "created_at": "2026-01-01T00:00:00Z",
+      "items": [
+        {
+          "product_id": "10000000-0000-4000-8000-000000000001",
+          "product_name": "Sản phẩm mẫu",
+          "unit_price": "125000",
+          "quantity": 1
+        }
+      ]
+    },
+    "Cancelled": {
+      "order_id": "10000000-0000-4000-8000-000000000001",
+      "status": "cancelled"
+    },
+    "Confirmed": {
+      "order_id": "10000000-0000-4000-8000-000000000001",
+      "status": "confirmed"
+    },
+    "VideoUpload": {
+      "video_id": "10000000-0000-4000-8000-000000000001",
+      "upload": {
+        "transport": "signed_upload",
+        "upload_url": "https://fixture.invalid/upload",
+        "upload_token": "fixture-placeholder",
+        "expires_at": "2026-01-01T00:00:00Z"
+      }
+    },
+    "SellerVideo": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "caption": null,
+      "upload_status": "ready",
+      "is_public": false,
+      "moderation_hidden": false,
+      "product_ids": [
+        "20000000-0000-4000-8000-000000000001"
+      ],
+      "duration_ms": 1000
+    },
+    "SellerVideoPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "caption": null,
+          "upload_status": "ready",
+          "is_public": false,
+          "moderation_hidden": false,
+          "product_ids": [
+            "20000000-0000-4000-8000-000000000001"
+          ],
+          "duration_ms": 1000
+        }
+      ],
+      "next_cursor": null
+    },
+    "Feed": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "caption": null,
+          "duration_ms": 1000,
+          "published_at": "2026-01-01T00:00:00Z",
+          "shop_id": "20000000-0000-4000-8000-000000000001"
+        }
+      ],
+      "next_cursor": null
+    },
+    "Playback": {
+      "url": "https://fixture.invalid/playback",
+      "expires_at": "2026-01-01T00:00:00Z"
+    },
+    "EmptyPage": {
+      "items": [],
+      "next_cursor": null
+    },
+    "AiAnswer": {
+      "status": "no_match",
+      "message": "Chưa có sản phẩm phù hợp.",
+      "products": []
+    },
+    "ApplicationPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "customer_id": "20000000-0000-4000-8000-000000000001",
+          "status": "pending",
+          "created_at": "2026-01-01T00:00:00Z",
+          "reviewed_at": null
+        }
+      ],
+      "next_cursor": null
+    },
+    "AdminUserPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "display_name": "Hồ sơ mẫu",
+          "roles": [
+            "customer"
+          ],
+          "created_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "next_cursor": null
+    },
+    "Hidden": {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "resource_type": "product",
+      "visible": false
+    },
+    "SellerProductPage": {
+      "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "shop_id": "20000000-0000-4000-8000-000000000001",
+          "category_id": "20000000-0000-4000-8000-000000000001",
+          "name": "Sản phẩm mẫu",
+          "price_amount": "125000",
+          "thumbnail_url": null,
+          "in_stock": true,
+          "description": null,
+          "attributes": {
+            "color": "blue"
+          },
+          "images": [
+            {
+              "id": "20000000-0000-4000-8000-000000000001",
+              "url": "https://fixture.invalid/image",
+              "position": 0
+            }
+          ],
+          "stock_quantity": 3,
+          "status": "draft",
+          "moderation_hidden": false
+        }
+      ],
+      "next_cursor": null
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/me",
+      "access": "U",
+      "status": 200,
+      "sample": "Profile"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me",
+      "access": "U",
+      "status": 200,
+      "sample": "Profile",
+      "request": {
+        "body": {
+          "display_name": "Hồ sơ mẫu"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/seller-applications",
+      "access": "C",
+      "status": 201,
+      "sample": "SellerApplication"
+    },
+    {
+      "method": "GET",
+      "path": "/shops/{id}",
+      "access": "PUB",
+      "status": 200,
+      "sample": "ShopDetail",
+      "request": {
+        "query": "limit=2"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/categories",
+      "access": "PUB",
+      "status": 200,
+      "sample": "CategoryPage"
+    },
+    {
+      "method": "GET",
+      "path": "/products",
+      "access": "PUB",
+      "status": 200,
+      "sample": "ProductPage",
+      "request": {
+        "query": "q=fixture&category_id=10000000-0000-4000-8000-000000000001&min_price=0&max_price=9223372036854775807&limit=50&cursor=opaque-next"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/products/{id}",
+      "access": "PUB",
+      "status": 200,
+      "sample": "ProductDetail"
+    },
+    {
+      "method": "GET",
+      "path": "/seller/products",
+      "access": "S",
+      "status": 200,
+      "sample": "SellerProductPage",
+      "request": {
+        "query": "status=draft"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/seller/products",
+      "access": "S",
+      "status": 201,
+      "sample": "SellerProduct",
+      "request": {
+        "body": {
+          "name": "Sản phẩm mẫu",
+          "category_id": "20000000-0000-4000-8000-000000000001",
+          "price_amount": "125000"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/seller/products/{id}/image-upload-session",
+      "access": "S",
+      "status": 201,
+      "sample": "ImageUpload",
+      "request": {
+        "body": {
+          "content_type": "image/webp",
+          "size_bytes": 1024
+        }
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/seller/products/{id}",
+      "access": "S",
+      "status": 200,
+      "sample": "SellerProduct",
+      "request": {
+        "body": {
+          "description": null,
+          "stock_quantity": 3,
+          "expected_stock_quantity": 2,
+          "images": [
+            {
+              "position": 0,
+              "image_id": "20000000-0000-4000-8000-000000000001"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/cart",
+      "access": "C",
+      "status": 200,
+      "sample": "Cart"
+    },
+    {
+      "method": "PUT",
+      "path": "/cart",
+      "access": "C",
+      "status": 200,
+      "sample": "Cart",
+      "request": {
+        "body": {
+          "product_id": "10000000-0000-4000-8000-000000000001",
+          "quantity": 1
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/addresses",
+      "access": "C",
+      "status": 200,
+      "sample": "AddressPage"
+    },
+    {
+      "method": "POST",
+      "path": "/addresses",
+      "access": "C",
+      "status": 201,
+      "sample": "Address",
+      "request": {
+        "body": {
+          "recipient_name": "Người nhận thử",
+          "recipient_phone": "0900000000",
+          "address_text": "Địa chỉ thử"
+        }
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/addresses/{id}",
+      "access": "C",
+      "status": 200,
+      "sample": "Address",
+      "request": {
+        "body": {
+          "address_text": "Địa chỉ thử"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/checkout/quote",
+      "access": "C",
+      "status": 200,
+      "sample": "Quote",
+      "request": {
+        "body": {
+          "cart_item_ids": [
+            "10000000-0000-4000-8000-000000000001"
+          ],
+          "address_id": "20000000-0000-4000-8000-000000000001",
+          "payment_method": "demo_cod"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/checkout",
+      "access": "C",
+      "status": 200,
+      "sample": "Checkout",
+      "request": {
+        "body": {
+          "cart_item_ids": [
+            "10000000-0000-4000-8000-000000000001"
+          ],
+          "address_id": "20000000-0000-4000-8000-000000000001",
+          "payment_method": "demo_cod",
+          "quote_token": "fixture-quote-placeholder"
+        },
+        "idempotencyKey": "10000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/orders",
+      "access": "C",
+      "status": 200,
+      "sample": "OrderPage",
+      "request": {
+        "query": "status=pending"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/orders/{id}",
+      "access": "C",
+      "status": 200,
+      "sample": "BuyerOrder"
+    },
+    {
+      "method": "PATCH",
+      "path": "/orders/{id}/cancel",
+      "access": "C",
+      "status": 200,
+      "sample": "Cancelled"
+    },
+    {
+      "method": "GET",
+      "path": "/seller/orders",
+      "access": "S",
+      "status": 200,
+      "sample": "OrderPage"
+    },
+    {
+      "method": "GET",
+      "path": "/seller/orders/{id}",
+      "access": "S",
+      "status": 200,
+      "sample": "SellerOrder"
+    },
+    {
+      "method": "PATCH",
+      "path": "/seller/orders/{id}",
+      "access": "S",
+      "status": 200,
+      "sample": "Confirmed",
+      "request": {
+        "body": {
+          "status": "confirmed"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/seller/videos/upload-session",
+      "access": "S",
+      "status": 201,
+      "sample": "VideoUpload",
+      "request": {
+        "body": {
+          "content_type": "video/mp4",
+          "size_bytes": 2048
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/seller/videos",
+      "access": "S",
+      "status": 200,
+      "sample": "SellerVideo",
+      "request": {
+        "body": {
+          "video_id": "10000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/seller/videos",
+      "access": "S",
+      "status": 200,
+      "sample": "SellerVideoPage"
+    },
+    {
+      "method": "PATCH",
+      "path": "/seller/videos/{id}",
+      "access": "S",
+      "status": 200,
+      "sample": "SellerVideo",
+      "request": {
+        "body": {
+          "caption": null,
+          "product_ids": [
+            "20000000-0000-4000-8000-000000000001"
+          ],
+          "is_public": false
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/seller/videos/{id}",
+      "access": "S",
+      "status": 204,
+      "sample": null
+    },
+    {
+      "method": "GET",
+      "path": "/videos/feed",
+      "access": "PUB",
+      "status": 200,
+      "sample": "Feed"
+    },
+    {
+      "method": "GET",
+      "path": "/videos/{id}/playback",
+      "access": "PUB",
+      "status": 200,
+      "sample": "Playback"
+    },
+    {
+      "method": "GET",
+      "path": "/videos/{id}/products",
+      "access": "PUB",
+      "status": 200,
+      "sample": "EmptyPage"
+    },
+    {
+      "method": "POST",
+      "path": "/ai/chat",
+      "access": "C",
+      "status": 200,
+      "sample": "AiAnswer",
+      "request": {
+        "body": {
+          "question": "Có sản phẩm mẫu không?"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/seller-applications",
+      "access": "A",
+      "status": 200,
+      "sample": "ApplicationPage",
+      "request": {
+        "query": "status=pending"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/admin/seller-applications/{id}",
+      "access": "A",
+      "status": 200,
+      "sample": "ReviewedApplication",
+      "request": {
+        "body": {
+          "decision": "approved"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/users",
+      "access": "A",
+      "status": 200,
+      "sample": "AdminUserPage"
+    },
+    {
+      "method": "PATCH",
+      "path": "/admin/content/{id}/visibility",
+      "access": "A",
+      "status": 200,
+      "sample": "Hidden",
+      "request": {
+        "body": {
+          "resource_type": "product",
+          "visible": false
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/admin/orders",
+      "access": "A",
+      "status": 200,
+      "sample": "OrderPage",
+      "request": {
+        "query": "shop_id=20000000-0000-4000-8000-000000000001&status=pending"
+      }
+    }
+  ],
+  "gatewayCases": [
+    {
+      "kind": "gateway",
+      "method": "GET",
+      "path": "/me",
+      "status": 401,
+      "code": "UNAUTHENTICATED"
+    },
+    {
+      "kind": "network",
+      "method": "GET",
+      "path": "/products",
+      "status": 503,
+      "code": "SERVICE_UNAVAILABLE"
+    },
+    {
+      "kind": "network",
+      "method": "POST",
+      "path": "/checkout",
+      "status": 503,
+      "code": "CHECKOUT_OUTCOME_UNKNOWN"
+    }
+  ]
+}
