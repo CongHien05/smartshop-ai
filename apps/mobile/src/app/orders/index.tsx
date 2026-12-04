@@ -5,16 +5,17 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
-import { MOCK_SHOPS, MOCK_PRODUCTS } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
-import { StatusBadge, EmptyStateView, ProductVisual } from '@/components/ui/MobileUI';
+import { StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
 
 type OrderFilter = 'all' | OrderStatus;
 
 export default function OrdersListScreen() {
-  const { orders } = useAppStore();
+  const { orders, allCatalogProducts, cartItems } = useAppStore();
   const [filter, setFilter] = useState<OrderFilter>('all');
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   const filteredOrders = useMemo(() => {
     if (filter === 'all') return orders;
@@ -22,15 +23,13 @@ export default function OrdersListScreen() {
   }, [orders, filter]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Đơn hàng của tôi ({orders.length})</Text>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
-          <Ionicons name="cart-outline" size={20} color={Palette.text} />
-        </TouchableOpacity>
+        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -70,7 +69,7 @@ export default function OrdersListScreen() {
             const shop = MOCK_SHOPS.find((s) => s.id === order.shop_id);
             const firstItem = order.items[0];
             const firstProd = firstItem
-              ? MOCK_PRODUCTS.find((p) => p.id === firstItem.product_id)
+              ? allCatalogProducts.find((p) => p.id === firstItem.product_id)
               : undefined;
             const tone =
               order.status === 'delivered'

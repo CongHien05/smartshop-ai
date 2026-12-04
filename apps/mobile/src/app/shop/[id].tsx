@@ -4,23 +4,24 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS, MOCK_PRODUCTS, MOCK_CATEGORIES, MOCK_VIDEOS } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { getClaimsForProduct } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
-import { ProductCardView, EmptyStateView, StatusBadge } from '@/components/ui/MobileUI';
+import { ProductCardView, EmptyStateView, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 
 export default function ShopDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { width } = useWindowDimensions();
-  const { addToCart } = useAppStore();
+  const { addToCart, catalogProducts, catalogVideos, cartItems } = useAppStore();
 
   const shop = MOCK_SHOPS.find((s) => s.id === id);
-  const products = MOCK_PRODUCTS.filter((p) => p.shop_id === id);
-  const shopVideos = MOCK_VIDEOS.filter((v) => v.shop_id === id);
+  const products = catalogProducts.filter((p) => p.shop_id === id);
+  const shopVideos = catalogVideos.filter((v) => v.shop_id === id);
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const cardWidth = (width - Spacing.lg * 2 - Spacing.md) / 2;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
@@ -28,9 +29,7 @@ export default function ShopDetailScreen() {
         <Text style={styles.topTitle} numberOfLines={1}>
           {shop?.name ?? 'Cửa hàng'}
         </Text>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.backBtn}>
-          <Ionicons name="cart-outline" size={20} color={Palette.text} />
-        </TouchableOpacity>
+        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>

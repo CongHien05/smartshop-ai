@@ -1,18 +1,29 @@
 import React, { useState, useMemo } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, Switch, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  ScrollView,
+  TextInput,
+  TouchableOpacity,
+  Switch,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_PRODUCTS } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
-import { AppButton, ProductVisual, StatusBadge, EmptyStateView } from '@/components/ui/MobileUI';
+import { AppButton, ProductVisual, StatusBadge, EmptyStateView, HeaderCartButton } from '@/components/ui/MobileUI';
 
 const PRESETS = [300000, 500000, 1000000, 2000000];
 
 export default function BudgetGuardianScreen() {
-  const { budgetLimitVnd, setBudgetLimitVnd, cartItems, addToCart, showToast } = useAppStore();
+  const { budgetLimitVnd, setBudgetLimitVnd, cartItems, addToCart, showToast, catalogProducts } =
+    useAppStore();
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const [input, setInput] = useState(budgetLimitVnd ? String(budgetLimitVnd) : '500000');
   const [filterByRemaining, setFilterByRemaining] = useState(false);
 
@@ -38,25 +49,31 @@ export default function BudgetGuardianScreen() {
 
   const underBudget = useMemo(
     () =>
-      MOCK_PRODUCTS.filter(
+      catalogProducts.filter(
         (p) => p.in_stock && (effectiveCap === null || Number(p.price_amount) <= effectiveCap)
       ).sort((a, b) => Number(a.price_amount) - Number(b.price_amount)),
-    [effectiveCap]
+    [catalogProducts, effectiveCap]
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Budget Guardian — Ngân sách</Text>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
-          <Ionicons name="cart-outline" size={20} color={Palette.text} />
-        </TouchableOpacity>
+        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {/* Obsidian Budget Wallet Banner */}
         <View style={[styles.walletBanner, Shadows.floating]}>
           <View style={styles.walletOrb} />
@@ -226,6 +243,7 @@ export default function BudgetGuardianScreen() {
           })
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

@@ -13,3 +13,20 @@ declare module 'node:assert/strict' {
   };
   export default assert;
 }
+
+declare module 'node:fs' {
+  const fs: {
+    existsSync: (p: string) => boolean;
+    readFileSync: ((p: string) => { toString: (encoding?: string) => string }) &
+      ((p: string, encoding: 'utf8') => string);
+  };
+  export default fs;
+}
+
+declare module 'node:path' {
+  const path: {
+    resolve: (...paths: string[]) => string;
+    join: (...paths: string[]) => string;
+  };
+  export default path;
+}

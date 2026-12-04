@@ -1,26 +1,21 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
+import { validateRegistration } from '@/lib/validation/auth-validation';
 import { AppButton, StatusBadge } from '@/components/ui/MobileUI';
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export function validateRegistration(input: {
-  name: string;
-  email: string;
-  password: string;
-  confirm: string;
-}): string | null {
-  if (input.name.trim().length < 2) return 'Tên hiển thị cần ít nhất 2 ký tự.';
-  if (!EMAIL_RE.test(input.email.trim())) return 'Email không hợp lệ.';
-  if (input.password.length < 8) return 'Mật khẩu cần ít nhất 8 ký tự.';
-  if (input.password !== input.confirm) return 'Mật khẩu xác nhận không khớp.';
-  return null;
-}
 
 export default function RegisterScreen() {
   const { signInDemo, showToast } = useAppStore();
@@ -40,7 +35,7 @@ export default function RegisterScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
@@ -49,6 +44,10 @@ export default function RegisterScreen() {
         <View style={{ width: 36 }} />
       </View>
 
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <View style={[styles.brandBanner, Shadows.floating]}>
           <View style={styles.bannerOrb} />
@@ -97,6 +96,7 @@ export default function RegisterScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

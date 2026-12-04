@@ -284,7 +284,11 @@ export function computeRecommendations(params: {
 
 // ---- Contextual Demo AI Chat ----
 
-export function buildDemoAiAnswer(question: string, budgetLimitVnd: number | null): AiAnswer {
+export function buildDemoAiAnswer(
+  question: string,
+  budgetLimitVnd: number | null,
+  catalog: ProductDetail[] = MOCK_PRODUCTS
+): AiAnswer {
   const q = question.toLowerCase().trim();
   let maxPrice = budgetLimitVnd;
   const kMatch = q.match(/dưới\s+(\d+)\s*k/);
@@ -297,7 +301,7 @@ export function buildDemoAiAnswer(question: string, budgetLimitVnd: number | nul
     .split(/\s+/)
     .filter((t) => t.length >= 2 && !['dưới', 'cho', 'tôi', 'cần', 'tìm', 'mua', 'sản', 'phẩm', 'giá', 'triệu'].includes(t));
 
-  const hits = MOCK_PRODUCTS.filter((p) => p.in_stock)
+  const hits = catalog.filter((p) => p.in_stock)
     .map((p) => {
       const txt = searchText(p);
       const count = tokens.reduce((s, tk) => (txt.includes(tk) ? s + 1 : s), 0);
@@ -344,6 +348,7 @@ export function planMobileShoppingMission(params: {
   missionText: string;
   budgetVnd: number | null;
   mustHaveRequirements: string[];
+  catalog?: ProductDetail[];
 }): MissionPlanResult {
   const m = params.missionText.toLowerCase();
   let budget = params.budgetVnd;
@@ -354,7 +359,7 @@ export function planMobileShoppingMission(params: {
     else if (k) budget = Number(k[1]) * 1000;
   }
 
-  const inStock = MOCK_PRODUCTS.filter((p) => p.in_stock);
+  const inStock = (params.catalog ?? MOCK_PRODUCTS).filter((p) => p.in_stock);
   const slots = ['tai nghe', 'webcam', 'đèn', 'loa', 'áo', 'quần', 'giày', 'balo', 'đồng hồ', 'dây nhảy'];
   const requested = slots.filter((s) => m.includes(s));
 
@@ -407,10 +412,14 @@ export function planMobileShoppingMission(params: {
 
 // ---- Smart Compare (2-4 Products) ----
 
-export function analyzeMobileComparison(productIds: string[], budgetLimitVnd: number | null) {
+export function analyzeMobileComparison(
+  productIds: string[],
+  budgetLimitVnd: number | null,
+  catalog: ProductDetail[] = MOCK_PRODUCTS
+) {
   const products = Array.from(new Set(productIds))
     .slice(0, 4)
-    .map((id) => MOCK_PRODUCTS.find((p) => p.id === id))
+    .map((id) => catalog.find((p) => p.id === id))
     .filter((p): p is ProductDetail => Boolean(p));
 
   const items = products.map((p) => {

@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppStoreProvider, useAppStore } from '@/features/store/app-store';
@@ -10,16 +12,22 @@ import { Palette } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-function RootShell() {
+function RootShell({ fontsReady }: { fontsReady: boolean }) {
   const { toast } = useAppStore();
 
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => {});
-  }, []);
+    if (fontsReady) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsReady]);
+
+  if (!fontsReady) {
+    return null;
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: Palette.background }}>
-      <StatusBar style="auto" />
+      <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
         <Stack.Screen name="(tabs)" />
       </Stack>
@@ -29,10 +37,16 @@ function RootShell() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    ...Ionicons.font,
+  });
+
+  const fontsReady = fontsLoaded || Boolean(fontError);
+
   return (
     <SafeAreaProvider>
       <AppStoreProvider>
-        <RootShell />
+        <RootShell fontsReady={fontsReady} />
       </AppStoreProvider>
     </SafeAreaProvider>
   );

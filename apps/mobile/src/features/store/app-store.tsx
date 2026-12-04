@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type {
   CartItem,
   Address,
@@ -9,6 +9,8 @@ import type {
   SellerVideo,
   PaymentMethod,
   ProductCard,
+  ProductDetail,
+  VideoCard,
 } from '@/lib/types';
 import {
   INITIAL_CART_ITEMS,
@@ -26,6 +28,16 @@ import {
   type VideoSignal,
   type RecommendedProductItem,
 } from '@/lib/recommendation-engine';
+import {
+  clampCartQuantity,
+  executeSellerScopedCheckout,
+  upsertCartItemList,
+} from '@/lib/commerce/cart-logic';
+import {
+  mergeCatalogProducts,
+  mergeCatalogVideos,
+  syncCartWithCatalog,
+} from '@/lib/commerce/catalog-sync';
 import { saveSecureValue, getSecureValue, deleteSecureValue } from '@/lib/api/secure-storage';
 import { generateIdempotencyKey } from '@/lib/utils';
 
@@ -82,6 +94,10 @@ interface AppStoreValue {
   savedCompareIds: string[];
   toggleCompareProduct: (productId: string) => { added: boolean; limitReached: boolean };
   setCompareIds: (ids: string[]) => void;
+  // Catalog synced with Seller mutations
+  catalogProducts: ProductDetail[];
+  allCatalogProducts: ProductDetail[];
+  catalogVideos: VideoCard[];
   // Seller Demo
   sellerApplicationStatus: 'none' | 'pending';
   applyForSeller: () => { ok: boolean; code?: string };
@@ -123,6 +139,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>(INITIAL_SELLER_PRODUCTS);
   const [sellerVideos, setSellerVideos] = useState<SellerVideo[]>(INITIAL_SELLER_VIDEOS);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const idSeqRef = useRef(100);
+  const submittedKeysRef = useRef<Map<string, string>>(new Map());
 
   // Restore session marker from SecureStore on mount
   useEffect(() => {
@@ -169,23 +187,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setCartItems((prev) => {
-        const existing = prev.find((i) => i.product_id === product.id);
-        if (existing) {
-          return prev.map((i) =>
-            i.product_id === product.id ? { ...i, quantity: Math.min(10, i.quantity + qty) } : i
-          );
-        }
-        return [
-          ...prev,
-          {
-            id: `ci-${Date.now()}`,
-            product_id: product.id,
-            shop_id: product.shop_id,
-            quantity: qty,
-            availability: 'available',
-            product,
-          },
-        ];
+        const res = upsertCartItemList(prev, product, qty, () => {
+          idSeqRef.current += 1;
+          return `ci-${Date.now()}-${idSeqRef.current}`;
+        });
+        return res.items;
       });
       showToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
     },
@@ -193,12 +199,13 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateCartQty = useCallback((cartItemId: string, qty: number) => {
-    if (qty <= 0) {
+    const safeQty = clampCartQuantity(qty);
+    if (safeQty <= 0) {
       setCartItems((prev) => prev.filter((i) => i.id !== cartItemId));
       return;
     }
     setCartItems((prev) =>
-      prev.map((i) => (i.id === cartItemId ? { ...i, quantity: Math.min(10, qty) } : i))
+      prev.map((i) => (i.id === cartItemId ? { ...i, quantity: safeQty } : i))
     );
   }, []);
 
@@ -208,7 +215,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const addAddress = useCallback(
     (addr: Omit<Address, 'id'>) => {
-      const next: Address = { ...addr, id: `addr-${Date.now()}` };
+      idSeqRef.current += 1;
+      const next: Address = { ...addr, id: `addr-${Date.now()}-${idSeqRef.current}` };
       setAddresses((prev) => [next, ...prev]);
       showToast('Đã lưu địa chỉ giao hàng mới', 'success');
     },
@@ -223,6 +231,21 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const mergedCatalog = useMemo(
+    () => mergeCatalogProducts(MOCK_PRODUCTS, sellerProducts),
+    [sellerProducts]
+  );
+
+  const catalogVideos = useMemo(
+    () => mergeCatalogVideos(MOCK_VIDEOS, sellerVideos),
+    [sellerVideos]
+  );
+
+  const syncedCartItems = useMemo(
+    () => syncCartWithCatalog(cartItems, mergedCatalog),
+    [cartItems, mergedCatalog]
+  );
+
   const placeSellerCheckout = useCallback(
     (params: {
       shopId: string;
@@ -230,49 +253,31 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       paymentMethod: PaymentMethod;
       idempotencyKey?: string;
     }) => {
-      const _key = params.idempotencyKey || generateIdempotencyKey();
-      void _key;
-      const shopItems = cartItems.filter((i) => i.shop_id === params.shopId && i.product);
-      if (shopItems.length === 0) {
-        return { ok: false, error: 'Không có sản phẩm hợp lệ cho cửa hàng này.' };
-      }
+      const key = params.idempotencyKey || generateIdempotencyKey();
       const addr = addresses.find((a) => a.id === params.addressId) ?? addresses[0];
-      if (!addr) {
-        return { ok: false, error: 'Vui lòng chọn địa chỉ giao hàng.' };
-      }
-
-      const total = shopItems.reduce(
-        (s, i) => s + Number(i.product!.price_amount) * i.quantity,
-        0
-      );
-      const orderId = `order-${Date.now().toString().slice(-5)}`;
-      const newOrder: OrderDetail = {
-        id: orderId,
-        shop_id: params.shopId,
-        status: 'pending',
-        payment_method: params.paymentMethod,
-        total_amount: String(total),
-        currency: 'VND',
-        created_at: new Date().toISOString(),
-        items: shopItems.map((i) => ({
-          product_id: i.product_id,
-          product_name: i.product!.name,
-          unit_price: i.product!.price_amount,
-          quantity: i.quantity,
-        })),
-        shipping: {
-          recipient_name: addr.recipient_name,
-          recipient_phone: addr.recipient_phone,
-          address_text: addr.address_text,
+      const result = executeSellerScopedCheckout({
+        cartItems: syncedCartItems,
+        shopId: params.shopId,
+        address: addr,
+        paymentMethod: params.paymentMethod,
+        idempotencyKey: key,
+        submittedKeyMap: submittedKeysRef.current,
+        orderIdFactory: () => {
+          idSeqRef.current += 1;
+          return `order-${Date.now().toString().slice(-5)}-${idSeqRef.current}`;
         },
-      };
+      });
 
-      setOrders((prev) => [newOrder, ...prev]);
-      // Critical P0 rule: only remove purchased Seller items from cart
-      setCartItems((prev) => prev.filter((i) => i.shop_id !== params.shopId));
-      return { ok: true, orderId };
+      if (!result.ok) {
+        return { ok: false, error: result.error };
+      }
+      if (!result.deduplicated && result.newOrder) {
+        setOrders((prev) => [result.newOrder!, ...prev]);
+        setCartItems(result.nextCartItems);
+      }
+      return { ok: true, orderId: result.orderId };
     },
-    [cartItems, addresses]
+    [syncedCartItems, addresses]
   );
 
   const cancelOrder = useCallback(
@@ -313,10 +318,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       productId?: string;
     }) => {
       if (!consentGranted) return;
-      const vid = MOCK_VIDEOS.find((v) => v.id === params.videoId);
+      const vid = catalogVideos.find((v) => v.id === params.videoId);
       const productIds = vid?.product_ids ?? [];
       const categoryIds = Array.from(
-        new Set(MOCK_PRODUCTS.filter((p) => productIds.includes(p.id)).map((p) => p.category_id))
+        new Set(mergedCatalog.allProducts.filter((p) => productIds.includes(p.id)).map((p) => p.category_id))
       );
 
       setSignalsMap((prev) => {
@@ -355,7 +360,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [consentGranted]
+    [consentGranted, catalogVideos, mergedCatalog.allProducts]
   );
 
   const togglePreferredCategory = useCallback((catId: string) => {
@@ -383,6 +388,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const recommendations = useMemo(
     () =>
       computeRecommendations({
+        catalog: mergedCatalog.visibleProducts,
         signals,
         consentGranted,
         preferredCategoryIds,
@@ -391,7 +397,15 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         fairFeed,
         limit: 6,
       }),
-    [signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed]
+    [
+      mergedCatalog.visibleProducts,
+      signals,
+      consentGranted,
+      preferredCategoryIds,
+      budgetLimitVnd,
+      mustHaveRequirements,
+      fairFeed,
+    ]
   );
 
   const toggleCompareProduct = useCallback(
@@ -473,8 +487,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         showToast('Tên sản phẩm hoặc giá VND chưa hợp lệ', 'warning');
         return;
       }
+      idSeqRef.current += 1;
       const next: SellerProduct = {
-        id: `prod-draft-${Date.now().toString().slice(-4)}`,
+        id: `prod-draft-${Date.now().toString().slice(-4)}-${idSeqRef.current}`,
         shop_id: 'shop-01',
         category_id: params.categoryId,
         name: cleanName,
@@ -538,7 +553,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     profile,
     signInDemo,
     signOutDemo,
-    cartItems,
+    cartItems: syncedCartItems,
     addToCart,
     updateCartQty,
     removeCartItem,
@@ -566,6 +581,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     savedCompareIds,
     toggleCompareProduct,
     setCompareIds: setSavedCompareIds,
+    catalogProducts: mergedCatalog.visibleProducts,
+    allCatalogProducts: mergedCatalog.allProducts,
+    catalogVideos,
     sellerApplicationStatus,
     applyForSeller,
     sellerProducts,

@@ -4,30 +4,29 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_PRODUCTS } from '@/lib/mocks/catalog';
 import { analyzeMobileComparison } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
-import { AppButton, ProductVisual, StatusBadge } from '@/components/ui/MobileUI';
+import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 
 export default function MobileCompareScreen() {
-  const { savedCompareIds, toggleCompareProduct, budgetLimitVnd, addToCart } = useAppStore();
+  const { savedCompareIds, toggleCompareProduct, budgetLimitVnd, addToCart, catalogProducts, cartItems } =
+    useAppStore();
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   const analysis = useMemo(
-    () => analyzeMobileComparison(savedCompareIds, budgetLimitVnd),
-    [savedCompareIds, budgetLimitVnd]
+    () => analyzeMobileComparison(savedCompareIds, budgetLimitVnd, catalogProducts),
+    [savedCompareIds, budgetLimitVnd, catalogProducts]
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>So sánh sản phẩm ({savedCompareIds.length}/4)</Text>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
-          <Ionicons name="cart-outline" size={20} color={Palette.text} />
-        </TouchableOpacity>
+        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -35,7 +34,7 @@ export default function MobileCompareScreen() {
         <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Chọn sản phẩm đối chiếu (2–4 món)</Text>
           <View style={styles.chipsWrap}>
-            {MOCK_PRODUCTS.map((p) => {
+            {catalogProducts.map((p) => {
               const active = savedCompareIds.includes(p.id);
               return (
                 <TouchableOpacity

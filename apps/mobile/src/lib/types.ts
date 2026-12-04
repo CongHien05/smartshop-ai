@@ -98,6 +98,7 @@ export interface VideoCard {
   shop_id: string;
   playback_url: string; // Demo MP4 or signed URL in Real Mode
   product_ids: string[];
+  is_demo_placeholder?: boolean;
 }
 
 export interface SellerVideo {

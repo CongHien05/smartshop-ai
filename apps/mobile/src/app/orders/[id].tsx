@@ -5,10 +5,10 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
-import { MOCK_SHOPS, MOCK_PRODUCTS } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
-import { AppButton, StatusBadge, EmptyStateView, ProductVisual } from '@/components/ui/MobileUI';
+import { AppButton, StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
 
 const ORDER_STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'pending', label: 'Đặt đơn', icon: 'receipt-outline' },
@@ -19,8 +19,10 @@ const ORDER_STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon
 
 export default function OrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { orders, cancelOrder, addToCart, showToast } = useAppStore();
+  const { orders, cancelOrder, addToCart, showToast, allCatalogProducts, cartItems } =
+    useAppStore();
   const order = orders.find((o) => o.id === id);
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   const activeStepIndex = order
     ? ORDER_STEPS.findIndex((s) => s.key === order.status)
@@ -30,7 +32,7 @@ export default function OrderDetailScreen() {
     if (!order) return;
     let added = 0;
     for (const item of order.items) {
-      const prod = MOCK_PRODUCTS.find((p) => p.id === item.product_id);
+      const prod = allCatalogProducts.find((p) => p.id === item.product_id);
       if (prod && prod.in_stock) {
         addToCart(prod, item.quantity);
         added += 1;
@@ -45,15 +47,13 @@ export default function OrderDetailScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Chi tiết đơn #{id}</Text>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
-          <Ionicons name="cart-outline" size={20} color={Palette.text} />
-        </TouchableOpacity>
+        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -130,7 +130,7 @@ export default function OrderDetailScreen() {
                 <Text style={styles.cardTitle}>Sản phẩm ({order.items.length})</Text>
               </View>
               {order.items.map((item) => {
-                const prod = MOCK_PRODUCTS.find((p) => p.id === item.product_id);
+                const prod = allCatalogProducts.find((p) => p.id === item.product_id);
                 return (
                   <TouchableOpacity
                     key={item.product_id}

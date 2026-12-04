@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_TRUSTLENS_CLAIMS, MOCK_PRODUCTS, MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { MOCK_TRUSTLENS_CLAIMS, MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { useAppStore } from '@/features/store/app-store';
 import type { TrustLensClaim } from '@/lib/types';
 import { formatTimestampMmSs } from '@/lib/utils';
 import { EmptyStateView, ProductVisual, StatusBadge } from '@/components/ui/MobileUI';
@@ -35,6 +36,7 @@ const SOURCE_LABELS: Record<TrustLensClaim['sourceType'], string> = {
 };
 
 export default function TrustLensHubScreen() {
+  const { allCatalogProducts } = useAppStore();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [shopFilter, setShopFilter] = useState<string>('all');
@@ -46,7 +48,7 @@ export default function TrustLensHubScreen() {
     const pending = total - supported - contradicted;
 
     const shopScores = MOCK_SHOPS.map((shop) => {
-      const shopProdIds = new Set(MOCK_PRODUCTS.filter((p) => p.shop_id === shop.id).map((p) => p.id));
+      const shopProdIds = new Set(allCatalogProducts.filter((p) => p.shop_id === shop.id).map((p) => p.id));
       const shopClaims = MOCK_TRUSTLENS_CLAIMS.filter((c) => shopProdIds.has(c.productId));
       const sup = shopClaims.filter((c) => c.verificationStatus === 'supported').length;
       const con = shopClaims.filter((c) => c.verificationStatus === 'contradicted').length;
@@ -55,26 +57,26 @@ export default function TrustLensHubScreen() {
     });
 
     return { total, supported, contradicted, pending, shopScores };
-  }, []);
+  }, [allCatalogProducts]);
 
   const filteredClaims = useMemo(() => {
     return MOCK_TRUSTLENS_CLAIMS.filter((c) => {
       if (statusFilter !== 'all' && c.verificationStatus !== statusFilter) return false;
       if (sourceFilter !== 'all' && c.sourceType !== sourceFilter) return false;
       if (shopFilter !== 'all') {
-        const prod = MOCK_PRODUCTS.find((p) => p.id === c.productId);
+        const prod = allCatalogProducts.find((p) => p.id === c.productId);
         if (!prod || prod.shop_id !== shopFilter) return false;
       }
       return true;
     });
-  }, [statusFilter, sourceFilter, shopFilter]);
+  }, [statusFilter, sourceFilter, shopFilter, allCatalogProducts]);
 
   const supPct = summary.total > 0 ? Math.round((summary.supported / summary.total) * 100) : 0;
   const conPct = summary.total > 0 ? Math.round((summary.contradicted / summary.total) * 100) : 0;
   const penPct = Math.max(0, 100 - supPct - conPct);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
@@ -210,7 +212,7 @@ export default function TrustLensHubScreen() {
           />
         ) : (
           filteredClaims.map((claim) => {
-            const product = MOCK_PRODUCTS.find((p) => p.id === claim.productId);
+            const product = allCatalogProducts.find((p) => p.id === claim.productId);
             const shop = MOCK_SHOPS.find((s) => s.id === product?.shop_id);
             const cfg = STATUS_CFG[claim.verificationStatus];
 

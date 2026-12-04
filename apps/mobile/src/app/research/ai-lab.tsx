@@ -16,7 +16,7 @@ export default function AiLabMobileScreen() {
     metrics.scenarioRuns.find((s) => s.id === selectedScId) ?? metrics.scenarioRuns[0];
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />

@@ -1,59 +1,58 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Palette, Radius } from '@/theme/tokens';
+import { Palette } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 
-function TabIconPill({
-  name,
-  color,
-  focused,
-  darkMode = false,
-  size = 21,
-}: {
-  name: keyof typeof Ionicons.glyphMap;
-  color: string;
-  focused: boolean;
-  darkMode?: boolean;
-  size?: number;
-}) {
-  return (
-    <View
-      style={[
-        styles.iconPill,
-        focused && (darkMode ? styles.iconPillDarkActive : styles.iconPillActive),
-      ]}
-    >
-      <Ionicons name={name} size={size} color={color} />
-    </View>
-  );
+function buildTabBarStyle(dark: boolean, bottomInset: number) {
+  const safeBottom = Math.max(bottomInset, Platform.OS === 'android' ? 10 : 8);
+  return {
+    backgroundColor: dark ? Palette.videoBg : Palette.surface,
+    borderTopColor: dark ? Palette.videoBorder : Palette.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    height: 58 + safeBottom,
+    paddingTop: 4,
+    paddingBottom: safeBottom,
+    paddingHorizontal: 4,
+    elevation: dark ? 0 : 8,
+  } as const;
 }
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const { cartItems } = useAppStore();
   const totalCartQty = cartItems.reduce((s, i) => s + i.quantity, 0);
+  const badgeValue = totalCartQty > 0 ? (totalCartQty > 99 ? '99+' : totalCartQty) : undefined;
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: Palette.primary,
         tabBarInactiveTintColor: Palette.muted,
-        tabBarStyle: {
-          backgroundColor: Palette.surface,
-          borderTopColor: Palette.borderSubtle,
-          borderTopWidth: 1,
-          height: 62 + insets.bottom,
-          paddingBottom: Math.max(insets.bottom, 6),
-          paddingTop: 6,
+        tabBarActiveBackgroundColor: Palette.primaryLight,
+        tabBarInactiveBackgroundColor: 'transparent',
+        tabBarStyle: buildTabBarStyle(false, insets.bottom),
+        tabBarItemStyle: {
+          borderRadius: 12,
+          marginHorizontal: 1,
+          paddingVertical: 2,
+          minHeight: 46,
+        },
+        tabBarIconStyle: {
+          width: 30,
+          height: 26,
+          alignItems: 'center',
+          justifyContent: 'center',
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: '700',
-          marginTop: 2,
+          lineHeight: 14,
+          marginTop: 1,
         },
       }}
     >
@@ -61,11 +60,12 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Trang chủ',
+          tabBarAccessibilityLabel: 'Tab Trang chủ',
           tabBarIcon: ({ color, focused }) => (
-            <TabIconPill
+            <Ionicons
               name={focused ? 'home' : 'home-outline'}
+              size={22}
               color={typeof color === 'string' ? color : Palette.primary}
-              focused={focused}
             />
           ),
         }}
@@ -74,23 +74,16 @@ export default function TabsLayout() {
         name="video"
         options={{
           title: 'Khám phá',
-          tabBarStyle: {
-            backgroundColor: Palette.videoBg,
-            borderTopColor: Palette.videoBorder,
-            borderTopWidth: 1,
-            height: 62 + insets.bottom,
-            paddingBottom: Math.max(insets.bottom, 6),
-            paddingTop: 6,
-          },
+          tabBarAccessibilityLabel: 'Tab Video Khám phá',
+          tabBarStyle: buildTabBarStyle(true, insets.bottom),
           tabBarActiveTintColor: Palette.white,
           tabBarInactiveTintColor: '#94A3B8',
+          tabBarActiveBackgroundColor: 'rgba(99,102,241,0.28)',
           tabBarIcon: ({ color, focused }) => (
-            <TabIconPill
+            <Ionicons
               name={focused ? 'play-circle' : 'play-circle-outline'}
-              color={typeof color === 'string' ? color : Palette.white}
-              focused={focused}
-              darkMode
               size={23}
+              color={typeof color === 'string' ? color : Palette.white}
             />
           ),
         }}
@@ -98,12 +91,13 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="ai"
         options={{
-          title: 'AI Shopping',
+          title: 'Trợ lý AI',
+          tabBarAccessibilityLabel: 'Tab Trợ lý AI',
           tabBarIcon: ({ color, focused }) => (
-            <TabIconPill
+            <Ionicons
               name={focused ? 'sparkles' : 'sparkles-outline'}
+              size={22}
               color={typeof color === 'string' ? color : Palette.primary}
-              focused={focused}
             />
           ),
         }}
@@ -112,18 +106,22 @@ export default function TabsLayout() {
         name="cart"
         options={{
           title: 'Giỏ hàng',
-          tabBarBadge: totalCartQty > 0 ? (totalCartQty > 9 ? '9+' : totalCartQty) : undefined,
+          tabBarAccessibilityLabel: 'Tab Giỏ hàng',
+          tabBarBadge: badgeValue,
           tabBarBadgeStyle: {
             backgroundColor: Palette.rose,
             color: Palette.white,
             fontSize: 10,
             fontWeight: '800',
+            minWidth: 18,
+            height: 18,
+            lineHeight: 16,
           },
           tabBarIcon: ({ color, focused }) => (
-            <TabIconPill
+            <Ionicons
               name={focused ? 'cart' : 'cart-outline'}
+              size={22}
               color={typeof color === 'string' ? color : Palette.primary}
-              focused={focused}
             />
           ),
         }}
@@ -132,11 +130,12 @@ export default function TabsLayout() {
         name="account"
         options={{
           title: 'Tài khoản',
+          tabBarAccessibilityLabel: 'Tab Tài khoản',
           tabBarIcon: ({ color, focused }) => (
-            <TabIconPill
+            <Ionicons
               name={focused ? 'person' : 'person-outline'}
+              size={22}
               color={typeof color === 'string' ? color : Palette.primary}
-              focused={focused}
             />
           ),
         }}
@@ -144,19 +143,3 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
-
-const styles = StyleSheet.create({
-  iconPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 3,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconPillActive: {
-    backgroundColor: Palette.primaryLight,
-  },
-  iconPillDarkActive: {
-    backgroundColor: 'rgba(99,102,241,0.34)',
-  },
-});

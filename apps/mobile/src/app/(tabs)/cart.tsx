@@ -12,33 +12,32 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
+import { calculateCartSummary, groupCartItemsBySeller } from '@/lib/commerce/cart-logic';
 import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 
 export default function CartScreen() {
   const { cartItems, updateCartQty, removeCartItem, budgetLimitVnd } = useAppStore();
 
-  const sellerGroups = useMemo(() => {
-    const map = new Map<string, typeof cartItems>();
-    for (const item of cartItems) {
-      const list = map.get(item.shop_id) ?? [];
-      list.push(item);
-      map.set(item.shop_id, list);
-    }
-    return Array.from(map.entries()).map(([shopId, items]) => {
-      const shop = MOCK_SHOPS.find((s) => s.id === shopId);
-      const subtotal = items.reduce(
-        (s, i) => s + (i.product ? Number(i.product.price_amount) * i.quantity : 0),
-        0
-      );
-      const itemQtyCount = items.reduce((s, i) => s + i.quantity, 0);
-      return { shopId, shopName: shop?.name ?? shopId, items, subtotal, itemQtyCount };
-    });
-  }, [cartItems]);
+  const sellerGroups = useMemo(
+    () =>
+      groupCartItemsBySeller(cartItems).map((g) => ({
+        shopId: g.shopId,
+        shopName: MOCK_SHOPS.find((s) => s.id === g.shopId)?.name ?? g.shopId,
+        items: g.items,
+        subtotal: g.subtotalVnd,
+        itemQtyCount: g.totalQuantity,
+      })),
+    [cartItems]
+  );
 
-  const totalAll = sellerGroups.reduce((s, g) => s + g.subtotal, 0);
-  const totalQty = cartItems.reduce((s, i) => s + i.quantity, 0);
-  const overBudget = budgetLimitVnd !== null && totalAll > budgetLimitVnd;
+  const summary = useMemo(
+    () => calculateCartSummary(cartItems, budgetLimitVnd),
+    [cartItems, budgetLimitVnd]
+  );
+  const totalAll = summary.totalAmountVnd;
+  const totalQty = summary.totalQuantity;
+  const overBudget = summary.overBudget;
   const budgetRatioPct =
     budgetLimitVnd && budgetLimitVnd > 0
       ? Math.min(100, Math.round((totalAll / budgetLimitVnd) * 100))
@@ -156,6 +155,15 @@ export default function CartScreen() {
                       <Text style={styles.itemPrice}>
                         {item.product ? formatVND(item.product.price_amount) : '—'}
                       </Text>
+                      {item.availability !== 'available' && (
+                        <View style={{ marginTop: 4 }}>
+                          <StatusBadge
+                            label={item.availability === 'out_of_stock' ? 'Hết hàng' : 'Ngừng bán'}
+                            tone="error"
+                            icon="alert-circle"
+                          />
+                        </View>
+                      )}
 
                       <View style={styles.qtyActions}>
                         <View style={styles.qtyBox}>
@@ -197,6 +205,7 @@ export default function CartScreen() {
                   variant="dark"
                   size="sm"
                   icon="card-outline"
+                  disabled={group.items.some((i) => i.availability !== 'available' || !i.product?.in_stock)}
                   onPress={() => router.push(`/checkout?shopId=${group.shopId}`)}
                 />
               </View>

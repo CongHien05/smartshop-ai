@@ -5,6 +5,8 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,7 +16,7 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { planMobileShoppingMission, REQUIREMENT_OPTIONS, getClaimsForProduct } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
-import { AppButton, ProductVisual, StatusBadge } from '@/components/ui/MobileUI';
+import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 import type { ProductDetail } from '@/lib/types';
 
 const SAMPLE_MISSIONS = [
@@ -24,8 +26,16 @@ const SAMPLE_MISSIONS = [
 ];
 
 export default function IntentPilotMobileScreen() {
-  const { setCompareIds, mustHaveRequirements, toggleMustHaveReq, addToCart, showToast } =
-    useAppStore();
+  const {
+    setCompareIds,
+    mustHaveRequirements,
+    toggleMustHaveReq,
+    addToCart,
+    showToast,
+    catalogProducts,
+    cartItems,
+  } = useAppStore();
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const [missionText, setMissionText] = useState(SAMPLE_MISSIONS[0]);
   const [budgetText, setBudgetText] = useState('');
 
@@ -35,8 +45,9 @@ export default function IntentPilotMobileScreen() {
       missionText,
       budgetVnd: b > 0 ? b : null,
       mustHaveRequirements,
+      catalog: catalogProducts,
     });
-  }, [missionText, budgetText, mustHaveRequirements]);
+  }, [missionText, budgetText, mustHaveRequirements, catalogProducts]);
 
   const budgetUsagePct =
     plan.budgetVnd && plan.budgetVnd > 0
@@ -51,17 +62,19 @@ export default function IntentPilotMobileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>IntentPilot — Kế hoạch mua sắm</Text>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
-          <Ionicons name="cart-outline" size={20} color={Palette.text} />
-        </TouchableOpacity>
+        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -289,6 +302,7 @@ export default function IntentPilotMobileScreen() {
           </View>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

@@ -5,6 +5,8 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -149,7 +151,11 @@ export default function CheckoutScreen() {
         <View style={{ width: 36 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {items.length === 0 ? (
           <EmptyStateView
             title="Không có sản phẩm để thanh toán"
@@ -383,6 +389,7 @@ export default function CheckoutScreen() {
           />
         </View>
       )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

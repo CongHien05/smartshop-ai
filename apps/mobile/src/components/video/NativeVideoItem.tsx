@@ -9,20 +9,31 @@ import {
   ActivityIndicator,
   Pressable,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useEvent, useEventListener } from 'expo';
-import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
+import { useVideoPlayer, VideoView, type VideoPlayer, type VideoSource } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { VideoCard, ProductDetail, TrustLensClaim } from '@/lib/types';
-import { MOCK_PRODUCTS, MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { getClaimsForVideo } from '@/lib/recommendation-engine';
 import { answerThisMoment, type MomentAnswer } from '@/lib/ask-this-moment';
+import {
+  createVideoDiagnosticEvent,
+  formatPlaybackErrorForUser,
+  shouldFallbackToBundledDemo,
+  type VideoDiagnosticEvent,
+} from '@/lib/video/diagnostics';
 import { useAppStore } from '@/features/store/app-store';
 import { Palette, Radius, Spacing } from '@/theme/tokens';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import { ProductVisual } from '@/components/ui/MobileUI';
+
+// Small local CC0 H.264/AAC MP4 bundled asset used strictly as offline/network fallback in Demo Mode
+const BUNDLED_DEMO_FALLBACK: VideoSource = require('../../../assets/videos/demo-cc0-fallback.mp4');
 
 const STATUS_LABELS: Record<
   TrustLensClaim['verificationStatus'],
@@ -54,14 +65,14 @@ const STATUS_LABELS: Record<
   },
 };
 
-const QUICK_ASK_CHIPS = ['Pin dùng bao lâu?', 'Có chống nước không?', 'Chất liệu ra sao?'];
-
 const SOURCE_LABELS: Record<TrustLensClaim['sourceType'], string> = {
   seller_claim: 'Tuyên bố Seller',
   visual_demo: 'Trình diễn video',
   catalog_spec: 'Thông số Catalog',
   ai_interpretation: 'Diễn giải AI',
 };
+
+const QUICK_ASK_CHIPS = ['Pin dùng bao lâu?', 'Có chống nước không?', 'Chất liệu ra sao?'];
 
 function applyMuted(p: VideoPlayer, val: boolean) {
   p.muted = val;
@@ -76,6 +87,7 @@ interface NativeVideoItemProps {
   height: number;
   isActive: boolean;
   initialSeekSec?: number;
+  seekRequestKey?: string;
 }
 
 export default function NativeVideoItem({
@@ -83,17 +95,17 @@ export default function NativeVideoItem({
   height,
   isActive,
   initialSeekSec = 0,
+  seekRequestKey = 'default',
 }: NativeVideoItemProps) {
   const insets = useSafeAreaInsets();
-  const { addToCart, toggleCompareProduct, savedCompareIds, recordSignal } = useAppStore();
+  const { addToCart, toggleCompareProduct, savedCompareIds, recordSignal, catalogProducts } =
+    useAppStore();
 
   const [muted, setMuted] = useState(true);
   const [userPaused, setUserPaused] = useState(false);
   const [likedLocal, setLikedLocal] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(
-    video.duration_ms ? video.duration_ms / 1000 : 15
-  );
+  const [duration, setDuration] = useState(video.duration_ms ? video.duration_ms / 1000 : 10);
   const [productSheetOpen, setProductSheetOpen] = useState(false);
   const [trustLensOpen, setTrustLensOpen] = useState(false);
   const [selectedQty, setSelectedQty] = useState(1);
@@ -102,11 +114,34 @@ export default function NativeVideoItem({
   const [askAnswer, setAskAnswer] = useState<MomentAnswer | null>(null);
   const [askAtSec, setAskAtSec] = useState(0);
 
+  const [usingFallback, setUsingFallback] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [diagnostic, setDiagnostic] = useState<VideoDiagnosticEvent | null>(null);
+
   const lastRecordedSec = useRef(0);
-  const hasAppliedInitialSeek = useRef(false);
+  const lastSeekAppliedKey = useRef('');
+  const activeSourceRef = useRef<VideoSource>(video.playback_url);
+  const isActiveRef = useRef(isActive);
+  const userPausedRef = useRef(userPaused);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
+
+  useEffect(() => {
+    userPausedRef.current = userPaused;
+  }, [userPaused]);
 
   const shop = MOCK_SHOPS.find((s) => s.id === video.shop_id);
-  const linkedProducts: ProductDetail[] = MOCK_PRODUCTS.filter((p) =>
+  const linkedProducts: ProductDetail[] = catalogProducts.filter((p) =>
     video.product_ids.includes(p.id)
   );
   const claims = getClaimsForVideo(video.id);
@@ -114,13 +149,78 @@ export default function NativeVideoItem({
   const player = useVideoPlayer(video.playback_url, (p) => {
     p.loop = true;
     p.muted = true;
-    p.timeUpdateEventInterval = 1;
+    p.timeUpdateEventInterval = 0.5;
   });
 
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { status, error } = useEvent(player, 'statusChange', {
     status: player.status,
     error: undefined,
+  });
+
+  // Handle source errors, record sanitized diagnostics, and apply Demo offline fallback cleanly
+  useEventListener(player, 'statusChange', (payload) => {
+    if (payload.status === 'readyToPlay') {
+      setDiagnostic(null);
+      if (player.duration > 0) {
+        setDuration(player.duration);
+      }
+      return;
+    }
+
+    if (payload.status === 'error') {
+      const diag = createVideoDiagnosticEvent({
+        videoId: video.id,
+        source: activeSourceRef.current as string | number,
+        isDemoPlaceholder: Boolean(video.is_demo_placeholder),
+        playerState: payload.status,
+        errorMessage: payload.error?.message ?? 'Lỗi tải luồng video',
+        retryCount,
+        platform: Platform.OS,
+      });
+
+      if (__DEV__) {
+        console.warn('[SmartShop VideoDiagnostic]', JSON.stringify(diag));
+      }
+
+      const canFallback = shouldFallbackToBundledDemo({
+        isDemoPlaceholder: Boolean(video.is_demo_placeholder),
+        alreadyUsingFallback: usingFallback,
+        hasBundledFallback: Boolean(BUNDLED_DEMO_FALLBACK),
+      });
+
+      if (canFallback) {
+        setUsingFallback(true);
+        setRetryCount((c) => c + 1);
+        activeSourceRef.current = BUNDLED_DEMO_FALLBACK;
+        setDiagnostic(null);
+        void player
+          .replaceAsync(BUNDLED_DEMO_FALLBACK)
+          .then(() => {
+            if (mountedRef.current && isActiveRef.current && !userPausedRef.current) {
+              player.play();
+            }
+          })
+          .catch((fallbackErr: unknown) => {
+            if (!mountedRef.current) return;
+            const errMsg =
+              fallbackErr instanceof Error ? fallbackErr.message : 'Fallback asset load failed';
+            setDiagnostic(
+              createVideoDiagnosticEvent({
+                videoId: video.id,
+                source: BUNDLED_DEMO_FALLBACK as string | number,
+                isDemoPlaceholder: Boolean(video.is_demo_placeholder),
+                playerState: 'error',
+                errorMessage: errMsg,
+                retryCount: retryCount + 1,
+                platform: Platform.OS,
+              })
+            );
+          });
+      } else {
+        setDiagnostic(diag);
+      }
+    }
   });
 
   useEventListener(player, 'timeUpdate', (payload) => {
@@ -143,18 +243,20 @@ export default function NativeVideoItem({
     recordSignal({ videoId: video.id, type: 'watch_complete' });
   });
 
-  // Strict single-active-video lifecycle
+  // Single-active-video lifecycle + handle deep-link seek changes reliably
   useEffect(() => {
-    if (isActive && !userPaused) {
-      if (initialSeekSec > 0 && !hasAppliedInitialSeek.current) {
-        hasAppliedInitialSeek.current = true;
-        applySeek(player, initialSeekSec);
+    const anyModalOpen = askOpen || productSheetOpen || trustLensOpen;
+    if (isActive && !userPaused && !anyModalOpen) {
+      if (initialSeekSec > 0 && lastSeekAppliedKey.current !== seekRequestKey) {
+        lastSeekAppliedKey.current = seekRequestKey;
+        const safeSec = duration > 0 ? Math.min(initialSeekSec, Math.max(0, duration - 0.5)) : initialSeekSec;
+        applySeek(player, safeSec);
       }
       player.play();
     } else {
       player.pause();
     }
-  }, [isActive, userPaused, initialSeekSec, player]);
+  }, [isActive, userPaused, askOpen, productSheetOpen, trustLensOpen, initialSeekSec, seekRequestKey, duration, player]);
 
   // Mute sync
   useEffect(() => {
@@ -186,12 +288,46 @@ export default function NativeVideoItem({
     }
   };
 
+  const handleManualRetry = async () => {
+    setRetryCount((c) => c + 1);
+    setDiagnostic(null);
+    const nextTarget: VideoSource =
+      video.is_demo_placeholder && !usingFallback ? BUNDLED_DEMO_FALLBACK : activeSourceRef.current;
+    if (nextTarget === BUNDLED_DEMO_FALLBACK) {
+      setUsingFallback(true);
+    }
+    activeSourceRef.current = nextTarget;
+    try {
+      await player.replaceAsync(nextTarget);
+      if (!mountedRef.current) return;
+      setUserPaused(false);
+      if (isActiveRef.current) {
+        player.play();
+      }
+    } catch (e) {
+      if (!mountedRef.current) return;
+      const msg = e instanceof Error ? e.message : 'Retry failed';
+      setDiagnostic(
+        createVideoDiagnosticEvent({
+          videoId: video.id,
+          source: nextTarget as string | number,
+          isDemoPlaceholder: Boolean(video.is_demo_placeholder),
+          playerState: 'error',
+          errorMessage: msg,
+          retryCount: retryCount + 1,
+          platform: Platform.OS,
+        })
+      );
+    }
+  };
+
   const handleSeekTo = (sec: number) => {
-    applySeek(player, sec);
-    setCurrentTime(sec);
+    const safeSec = duration > 0 ? Math.min(sec, Math.max(0, duration - 0.3)) : sec;
+    applySeek(player, safeSec);
+    setCurrentTime(safeSec);
+    setTrustLensOpen(false);
     setUserPaused(false);
     player.play();
-    setTrustLensOpen(false);
   };
 
   const handleLike = () => {
@@ -207,16 +343,19 @@ export default function NativeVideoItem({
 
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const primaryProduct = linkedProducts[0];
+  const sheetBottomPad = Math.max(insets.bottom, 16);
 
   return (
     <View style={[styles.page, { height }]}>
-      {/* Full-bleed native video player */}
-      <Pressable onPress={togglePlayPause} style={StyleSheet.absoluteFill}>
+      {/* Full-bleed native video player (textureView prevents Android SurfaceView clipping in FlatList) */}
+      <Pressable onPress={togglePlayPause} style={styles.playerPressable}>
         <VideoView
-          style={StyleSheet.absoluteFill}
+          style={styles.videoView}
           player={player}
           contentFit="cover"
+          surfaceType={Platform.OS === 'android' ? 'textureView' : undefined}
           nativeControls={false}
+          playsInline
         />
       </Pressable>
 
@@ -224,21 +363,26 @@ export default function NativeVideoItem({
       {status === 'loading' && (
         <View pointerEvents="none" style={styles.centerOverlay}>
           <ActivityIndicator size="large" color={Palette.white} />
+          <Text style={styles.loadingHint}>Đang tải luồng video…</Text>
         </View>
       )}
-      {status === 'error' && (
+      {status === 'error' && (diagnostic !== null || !usingFallback) && (
         <View style={styles.centerOverlay}>
-          <Ionicons name="alert-circle-outline" size={36} color={Palette.white} />
+          <Ionicons name="alert-circle-outline" size={38} color="#FB7185" />
           <Text style={styles.errorText}>
-            {error?.message ? 'Không thể tải luồng phát video' : 'Lỗi phát video'}
+            {diagnostic
+              ? formatPlaybackErrorForUser(diagnostic.errorCategory)
+              : error?.message
+                ? 'Không thể tải luồng phát video'
+                : 'Lỗi phát video'}
           </Text>
-          <TouchableOpacity
-            onPress={() => {
-              player.replace(video.playback_url);
-              player.play();
-            }}
-            style={styles.retryBtn}
-          >
+          {diagnostic && (
+            <Text style={styles.diagMeta}>
+              Nguồn: {diagnostic.sanitizedHost} ({diagnostic.format}) · Lần thử #{diagnostic.retryCount}
+            </Text>
+          )}
+          <TouchableOpacity onPress={handleManualRetry} style={styles.retryBtn}>
+            <Ionicons name="refresh" size={15} color={Palette.white} />
             <Text style={styles.retryText}>Thử lại</Text>
           </TouchableOpacity>
         </View>
@@ -248,7 +392,7 @@ export default function NativeVideoItem({
       {!isPlaying && status !== 'loading' && status !== 'error' && (
         <Pressable onPress={togglePlayPause} style={styles.centerOverlay}>
           <View style={styles.playCircle}>
-            <Ionicons name="play" size={34} color={Palette.white} style={{ marginLeft: 3 }} />
+            <Ionicons name="play" size={32} color={Palette.white} style={{ marginLeft: 3 }} />
           </View>
         </Pressable>
       )}
@@ -259,16 +403,17 @@ export default function NativeVideoItem({
       <View pointerEvents="none" style={styles.bottomScrimMid} />
 
       {/* Top Overlay Controls: TrustLens Trigger & Mute */}
-      <View style={[styles.topOverlay, { top: Math.max(insets.top, 12) + 6 }]}>
+      <View style={[styles.topOverlay, { top: Math.max(insets.top, 10) + 6 }]}>
         {claims.length > 0 ? (
           <TouchableOpacity
             onPress={() => setTrustLensOpen(true)}
             style={styles.trustLensChip}
+            accessibilityLabel="Mở kiểm tra thông tin TrustLens"
           >
             <View style={styles.trustLensLiveDot} />
             <Ionicons name="shield-checkmark" size={14} color="#A7F3D0" />
             <Text style={styles.trustLensChipText}>
-              TrustLens · {claims.length} mốc kiểm chứng
+              TrustLens · {claims.length} mốc
             </Text>
           </TouchableOpacity>
         ) : (
@@ -277,24 +422,32 @@ export default function NativeVideoItem({
           </View>
         )}
 
-        <TouchableOpacity
-          onPress={() => setMuted((m) => !m)}
-          style={styles.muteBtn}
-          accessibilityLabel={muted ? 'Bật âm thanh' : 'Tắt tiếng'}
-        >
-          <Ionicons
-            name={muted ? 'volume-mute' : 'volume-high'}
-            size={18}
-            color={Palette.white}
-          />
-        </TouchableOpacity>
+        <View style={styles.topRightRow}>
+          {usingFallback && (
+            <View style={styles.offlineBadge}>
+              <Text style={styles.offlineBadgeText}>Clip dự phòng</Text>
+            </View>
+          )}
+          <TouchableOpacity
+            onPress={() => setMuted((m) => !m)}
+            style={styles.muteBtn}
+            accessibilityLabel={muted ? 'Bật âm thanh' : 'Tắt tiếng'}
+          >
+            <Ionicons
+              name={muted ? 'volume-mute' : 'volume-high'}
+              size={18}
+              color={Palette.white}
+            />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Right Vertical Action Rail */}
-      <View style={[styles.actionRail, { bottom: 140 }]}>
+      {/* Consolidated Right Vertical Action Rail (4 primary actions to preserve video space) */}
+      <View style={[styles.actionRail, { bottom: 132 }]}>
         <TouchableOpacity
           onPress={() => router.push(`/shop/${video.shop_id}`)}
           style={styles.railBtn}
+          accessibilityLabel={`Xem cửa hàng ${shop?.name ?? ''}`}
         >
           <View style={styles.shopAvatar}>
             <Text style={styles.shopAvatarText}>{shop?.name.charAt(0) ?? 'S'}</Text>
@@ -305,8 +458,17 @@ export default function NativeVideoItem({
           <Text style={styles.railLabel}>Shop</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={handleLike} style={styles.railBtn}>
-          <View style={[styles.railCircle, likedLocal && { backgroundColor: 'rgba(225,29,72,0.42)', borderColor: '#FB7185' }]}>
+        <TouchableOpacity
+          onPress={handleLike}
+          style={styles.railBtn}
+          accessibilityLabel="Thích video"
+        >
+          <View
+            style={[
+              styles.railCircle,
+              likedLocal && { backgroundColor: 'rgba(225,29,72,0.42)', borderColor: '#FB7185' },
+            ]}
+          >
             <Ionicons
               name={likedLocal ? 'heart' : 'heart-outline'}
               size={24}
@@ -317,7 +479,11 @@ export default function NativeVideoItem({
         </TouchableOpacity>
 
         {linkedProducts.length > 0 && (
-          <TouchableOpacity onPress={() => setProductSheetOpen(true)} style={styles.railBtn}>
+          <TouchableOpacity
+            onPress={() => setProductSheetOpen(true)}
+            style={styles.railBtn}
+            accessibilityLabel="Xem sản phẩm gắn trong video"
+          >
             <View style={styles.railCircle}>
               <Ionicons name="bag-handle-outline" size={22} color={Palette.white} />
               <View style={styles.countDot}>
@@ -328,37 +494,9 @@ export default function NativeVideoItem({
           </TouchableOpacity>
         )}
 
-        {primaryProduct && (
-          <TouchableOpacity
-            onPress={() => toggleCompareProduct(primaryProduct.id)}
-            style={styles.railBtn}
-          >
-            <View
-              style={[
-                styles.railCircle,
-                savedCompareIds.includes(primaryProduct.id) && {
-                  backgroundColor: 'rgba(79,70,229,0.58)',
-                  borderColor: '#A5B4FC',
-                },
-              ]}
-            >
-              <Ionicons
-                name={savedCompareIds.includes(primaryProduct.id) ? 'checkmark-done' : 'git-compare-outline'}
-                size={21}
-                color={Palette.white}
-              />
-            </View>
-            <Text style={styles.railLabel}>
-              {savedCompareIds.includes(primaryProduct.id) ? 'Đã lưu' : 'So sánh'}
-            </Text>
-          </TouchableOpacity>
-        )}
-
         {claims.length > 0 && (
           <TouchableOpacity
             onPress={() => {
-              player.pause();
-              setUserPaused(true);
               setAskAtSec(currentTime);
               setAskAnswer(null);
               setAskOpen(true);
@@ -372,13 +510,6 @@ export default function NativeVideoItem({
             <Text style={styles.railLabel}>Hỏi video</Text>
           </TouchableOpacity>
         )}
-
-        <TouchableOpacity onPress={() => router.push('/(tabs)/ai')} style={styles.railBtn}>
-          <View style={styles.railCircle}>
-            <Ionicons name="sparkles-outline" size={21} color={Palette.white} />
-          </View>
-          <Text style={styles.railLabel}>AI Gợi ý</Text>
-        </TouchableOpacity>
       </View>
 
       {/* Bottom Info & Linked Product Card */}
@@ -429,11 +560,11 @@ export default function NativeVideoItem({
             <View style={[styles.progressFill, { width: `${progressRatio * 100}%` }]} />
             {duration > 0 &&
               claims.map((c) => {
-                const leftPct = Math.min(96, Math.max(4, (c.timestampSeconds / duration) * 100));
+                const leftPct = Math.min(95, Math.max(5, (c.timestampSeconds / duration) * 100));
                 return (
                   <TouchableOpacity
                     key={c.id}
-                    hitSlop={8}
+                    hitSlop={10}
                     onPress={() => handleSeekTo(c.timestampSeconds)}
                     style={[styles.timelineMarkerDot, { left: `${leftPct}%` }]}
                     accessibilityLabel={`Mốc ${formatTimestampMmSs(c.timestampSeconds)}`}
@@ -452,95 +583,117 @@ export default function NativeVideoItem({
         visible={productSheetOpen}
         animationType="slide"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setProductSheetOpen(false)}
       >
         <View style={styles.modalBackdrop}>
           <Pressable style={{ flex: 1 }} onPress={() => setProductSheetOpen(false)} />
-          <View style={styles.sheetBox}>
+          <View style={[styles.sheetBox, { paddingBottom: sheetBottomPad }]}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>
                 Sản phẩm trong video ({linkedProducts.length})
               </Text>
-              <TouchableOpacity onPress={() => setProductSheetOpen(false)}>
-                <Ionicons name="close" size={22} color={Palette.text} />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setProductSheetOpen(false);
+                    router.push('/(tabs)/ai');
+                  }}
+                  style={styles.sheetAiShortcut}
+                >
+                  <Ionicons name="sparkles-outline" size={13} color={Palette.primary} />
+                  <Text style={styles.sheetAiShortcutText}>AI Gợi ý</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setProductSheetOpen(false)} hitSlop={8}>
+                  <Ionicons name="close" size={22} color={Palette.text} />
+                </TouchableOpacity>
+              </View>
             </View>
-            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
-              {linkedProducts.map((p) => (
-                <View key={p.id} style={styles.sheetProductCard}>
-                  <TouchableOpacity
-                    onPress={() => handleOpenProduct(p)}
-                    style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}
-                  >
-                    <ProductVisual
-                      productId={p.id}
-                      categoryId={p.category_id}
-                      size={56}
-                      iconSize={28}
-                      borderRadius={Radius.md}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.sheetProdName}>{p.name}</Text>
-                      <Text style={styles.sheetProdPrice}>{formatVND(p.price_amount)}</Text>
-                      <Text style={styles.sheetProdStock}>
-                        {p.in_stock ? 'Còn hàng (Demo)' : 'Hết hàng'}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.sheetActions}>
-                    <View style={styles.qtyControl}>
-                      <TouchableOpacity
-                        onPress={() => setSelectedQty((q) => Math.max(1, q - 1))}
-                        style={styles.qtyBtn}
-                      >
-                        <Ionicons name="remove" size={15} color={Palette.text} />
-                      </TouchableOpacity>
-                      <Text style={styles.qtyVal}>{selectedQty}</Text>
-                      <TouchableOpacity
-                        onPress={() => setSelectedQty((q) => Math.min(10, q + 1))}
-                        style={styles.qtyBtn}
-                      >
-                        <Ionicons name="add" size={15} color={Palette.text} />
-                      </TouchableOpacity>
-                    </View>
-
-                    <TouchableOpacity
-                      disabled={!p.in_stock}
-                      onPress={() => {
-                        addToCart(p, selectedQty);
-                        setProductSheetOpen(false);
-                      }}
-                      style={[styles.addCartBtn, !p.in_stock && { opacity: 0.45 }]}
-                    >
-                      <Text style={styles.addCartBtnText}>Thêm vào giỏ</Text>
-                    </TouchableOpacity>
-
+            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 12 }}>
+              {linkedProducts.map((p) => {
+                const isCompared = savedCompareIds.includes(p.id);
+                return (
+                  <View key={p.id} style={styles.sheetProductCard}>
                     <TouchableOpacity
                       onPress={() => handleOpenProduct(p)}
-                      style={styles.detailOutlineBtn}
+                      style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}
                     >
-                      <Text style={styles.detailOutlineText}>Chi tiết</Text>
+                      <ProductVisual
+                        productId={p.id}
+                        categoryId={p.category_id}
+                        size={56}
+                        iconSize={28}
+                        borderRadius={Radius.md}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.sheetProdName}>{p.name}</Text>
+                        <Text style={styles.sheetProdPrice}>{formatVND(p.price_amount)}</Text>
+                        <Text style={[styles.sheetProdStock, !p.in_stock && { color: Palette.rose }]}>
+                          {p.in_stock ? 'Còn hàng (Demo)' : 'Tạm hết hàng'}
+                        </Text>
+                      </View>
                     </TouchableOpacity>
+
+                    <View style={styles.sheetActions}>
+                      <View style={styles.qtyControl}>
+                        <TouchableOpacity
+                          onPress={() => setSelectedQty((q) => Math.max(1, q - 1))}
+                          style={styles.qtyBtn}
+                        >
+                          <Ionicons name="remove" size={15} color={Palette.text} />
+                        </TouchableOpacity>
+                        <Text style={styles.qtyVal}>{selectedQty}</Text>
+                        <TouchableOpacity
+                          onPress={() => setSelectedQty((q) => Math.min(10, q + 1))}
+                          style={styles.qtyBtn}
+                        >
+                          <Ionicons name="add" size={15} color={Palette.text} />
+                        </TouchableOpacity>
+                      </View>
+
+                      <TouchableOpacity
+                        disabled={!p.in_stock}
+                        onPress={() => {
+                          addToCart(p, selectedQty);
+                          setProductSheetOpen(false);
+                        }}
+                        style={[styles.addCartBtn, !p.in_stock && { opacity: 0.45 }]}
+                      >
+                        <Text style={styles.addCartBtnText}>Thêm vào giỏ</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => toggleCompareProduct(p.id)}
+                        style={[styles.detailOutlineBtn, isCompared && { borderColor: Palette.primary, backgroundColor: Palette.primaryLight }]}
+                      >
+                        <Text style={[styles.detailOutlineText, isCompared && { color: Palette.primaryDark }]}>
+                          {isCompared ? '✓ So sánh' : 'So sánh'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </ScrollView>
           </View>
         </View>
       </Modal>
 
-      {/* Ask This Moment — trả lời chỉ dựa trên bằng chứng đã biên soạn */}
+      {/* Ask This Moment — KeyboardAvoidingView keeps input visible above keyboard */}
       <Modal
         visible={askOpen}
         animationType="slide"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setAskOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <Pressable style={{ flex: 1 }} onPress={() => setAskOpen(false)} />
-          <View style={[styles.sheetBox, { backgroundColor: Palette.obsidian }]}>
+          <View style={[styles.sheetBox, { backgroundColor: Palette.obsidian, paddingBottom: sheetBottomPad }]}>
             <View style={[styles.sheetHandle, { backgroundColor: 'rgba(255,255,255,0.28)' }]} />
             <View style={[styles.sheetHeader, { borderBottomColor: 'rgba(255,255,255,0.1)' }]}>
               <View style={{ flex: 1 }}>
@@ -548,10 +701,10 @@ export default function NativeVideoItem({
                   Hỏi khoảnh khắc {formatTimestampMmSs(askAtSec)}
                 </Text>
                 <Text style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>
-                  Trả lời chỉ dựa trên chú thích bằng chứng đã biên soạn (Demo), không phải AI nhận dạng hình ảnh.
+                  Trả lời dựa trên chú thích dữ liệu Demo đã biên soạn, không tự suy diễn hình ảnh.
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setAskOpen(false)}>
+              <TouchableOpacity onPress={() => setAskOpen(false)} hitSlop={8}>
                 <Ionicons name="close" size={22} color={Palette.white} />
               </TouchableOpacity>
             </View>
@@ -560,6 +713,7 @@ export default function NativeVideoItem({
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 6, marginBottom: 10 }}
+              keyboardShouldPersistTaps="handled"
             >
               {QUICK_ASK_CHIPS.map((chip) => (
                 <TouchableOpacity
@@ -615,7 +769,10 @@ export default function NativeVideoItem({
               </TouchableOpacity>
             </View>
 
-            <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 20 }}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: 10, paddingBottom: 12 }}
+            >
               {askAnswer && (
                 <>
                   <Text
@@ -654,7 +811,7 @@ export default function NativeVideoItem({
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* TrustLens Evidence Bottom Sheet Modal */}
@@ -662,11 +819,12 @@ export default function NativeVideoItem({
         visible={trustLensOpen}
         animationType="slide"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setTrustLensOpen(false)}
       >
         <View style={styles.modalBackdrop}>
           <Pressable style={{ flex: 1 }} onPress={() => setTrustLensOpen(false)} />
-          <View style={[styles.sheetBox, { backgroundColor: Palette.obsidian }]}>
+          <View style={[styles.sheetBox, { backgroundColor: Palette.obsidian, paddingBottom: sheetBottomPad }]}>
             <View style={[styles.sheetHandle, { backgroundColor: 'rgba(255,255,255,0.28)' }]} />
             <View style={[styles.sheetHeader, { borderBottomColor: 'rgba(255,255,255,0.1)' }]}>
               <View style={{ flex: 1 }}>
@@ -674,14 +832,14 @@ export default function NativeVideoItem({
                   TrustLens — Kiểm tra thông tin sản phẩm
                 </Text>
                 <Text style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>
-                  Chạm vào mốc thời gian để tua đúng đoạn minh họa. Thiếu bằng chứng không kết luận vi phạm.
+                  Video mẫu kiểm thử phát lại (CC0 Demo) kèm mốc tua tương tác. Thiếu bằng chứng không kết luận vi phạm.
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setTrustLensOpen(false)}>
+              <TouchableOpacity onPress={() => setTrustLensOpen(false)} hitSlop={8}>
                 <Ionicons name="close" size={22} color={Palette.white} />
               </TouchableOpacity>
             </View>
-            <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 20 }}>
+            <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 12 }}>
               {claims.map((c) => {
                 const st = STATUS_LABELS[c.verificationStatus];
                 return (
@@ -718,29 +876,52 @@ export default function NativeVideoItem({
 
 const styles = StyleSheet.create({
   page: { width: '100%', backgroundColor: Palette.videoBg, overflow: 'hidden' },
+  playerPressable: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%' },
+  videoView: { width: '100%', height: '100%' },
   centerOverlay: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    backgroundColor: 'rgba(0,0,0,0.34)',
+    paddingHorizontal: 28,
+    zIndex: 8,
   },
+  loadingHint: { color: '#CBD5E1', fontSize: 12, fontWeight: '600', marginTop: 10 },
   playCircle: {
-    width: 66,
-    height: 66,
+    width: 64,
+    height: 64,
     borderRadius: 999,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(11,16,32,0.65)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  errorText: { color: Palette.white, fontSize: 14, fontWeight: '600', marginTop: 8 },
+  errorText: {
+    color: Palette.white,
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 10,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  diagMeta: {
+    color: '#94A3B8',
+    fontSize: 11,
+    marginTop: 4,
+    textAlign: 'center',
+  },
   retryBtn: {
-    marginTop: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
     borderRadius: Radius.pill,
     backgroundColor: Palette.primary,
   },
-  retryText: { color: Palette.white, fontSize: 12, fontWeight: '700' },
+  retryText: { color: Palette.white, fontSize: 13, fontWeight: '700' },
   topOverlay: {
     position: 'absolute',
     left: Spacing.lg,
@@ -750,13 +931,23 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     zIndex: 10,
   },
+  topRightRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  offlineBadge: {
+    backgroundColor: 'rgba(16,185,129,0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(52,211,153,0.45)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  offlineBadgeText: { color: '#A7F3D0', fontSize: 10, fontWeight: '700' },
   topScrim: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     height: 110,
-    backgroundColor: 'rgba(0,0,0,0.28)',
+    backgroundColor: 'rgba(0,0,0,0.2)',
     zIndex: 5,
   },
   bottomScrimMid: {
@@ -764,8 +955,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: 230,
-    backgroundColor: 'rgba(0,0,0,0.28)',
+    height: 250,
+    backgroundColor: 'rgba(0,0,0,0.18)',
     zIndex: 5,
   },
   bottomScrimDeep: {
@@ -773,15 +964,15 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: 120,
-    backgroundColor: 'rgba(0,0,0,0.46)',
+    height: 145,
+    backgroundColor: 'rgba(0,0,0,0.42)',
     zIndex: 6,
   },
   trustLensChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(11,16,32,0.72)',
+    backgroundColor: 'rgba(11,16,32,0.75)',
     borderWidth: 1,
     borderColor: 'rgba(52,211,153,0.45)',
     paddingHorizontal: 12,
@@ -803,10 +994,10 @@ const styles = StyleSheet.create({
   },
   demoTagText: { color: Palette.white, fontSize: 11, fontWeight: '600' },
   muteBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 999,
-    backgroundColor: 'rgba(11,16,32,0.65)',
+    backgroundColor: 'rgba(11,16,32,0.68)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
@@ -816,10 +1007,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: Spacing.md,
     alignItems: 'center',
-    gap: 14,
+    gap: 16,
     zIndex: 10,
   },
-  railBtn: { alignItems: 'center', gap: 3 },
+  railBtn: { alignItems: 'center', gap: 4, minWidth: 46 },
   shopAvatar: {
     width: 46,
     height: 46,
@@ -847,9 +1038,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 999,
-    backgroundColor: 'rgba(11,16,32,0.56)',
+    backgroundColor: 'rgba(11,16,32,0.58)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -857,15 +1048,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -3,
     right: -3,
-    width: 17,
-    height: 17,
+    width: 18,
+    height: 18,
     borderRadius: 99,
-    backgroundColor: Palette.primary,
+    backgroundColor: Palette.rose,
     alignItems: 'center',
     justifyContent: 'center',
   },
   countDotText: { color: Palette.white, fontSize: 10, fontWeight: '800' },
-  railLabel: { color: Palette.white, fontSize: 10, fontWeight: '600' },
+  railLabel: { color: Palette.white, fontSize: 10, fontWeight: '700' },
   bottomArea: {
     position: 'absolute',
     left: Spacing.lg,
@@ -880,27 +1071,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(9,9,11,0.78)',
+    backgroundColor: 'rgba(9,9,11,0.82)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255,255,255,0.2)',
     borderRadius: Radius.lg,
     padding: 8,
   },
-  prodThumb: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.sm,
-    backgroundColor: 'rgba(79,70,229,0.4)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  prodThumbText: { color: Palette.white, fontSize: 16, fontWeight: '800' },
   prodTitle: { color: Palette.white, fontSize: 12, fontWeight: '700' },
   prodPrice: { color: '#A5B4FC', fontSize: 12, fontWeight: '800', marginTop: 1 },
   buyPill: {
     backgroundColor: Palette.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: Radius.sm,
   },
   buyPillText: { color: Palette.white, fontSize: 11, fontWeight: '800' },
@@ -916,18 +1098,18 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%', backgroundColor: Palette.primary, borderRadius: 99 },
   timelineMarkerDot: {
     position: 'absolute',
-    width: 9,
-    height: 9,
+    width: 10,
+    height: 10,
     borderRadius: 99,
     backgroundColor: '#FBBF24',
     borderWidth: 1.5,
     borderColor: '#09090B',
-    marginLeft: -4.5,
+    marginLeft: -5,
   },
-  timeText: { color: 'rgba(255,255,255,0.75)', fontSize: 10, fontWeight: '600' },
+  timeText: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '600' },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.58)',
     justifyContent: 'flex-end',
   },
   sheetBox: {
@@ -936,7 +1118,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: Radius.xxl,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
-    paddingBottom: Spacing.lg,
     maxHeight: '78%',
   },
   sheetHandle: {
@@ -947,19 +1128,6 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: 10,
   },
-  quickAskChip: {
-    backgroundColor: 'rgba(99,102,241,0.22)',
-    borderWidth: 1,
-    borderColor: 'rgba(165,180,252,0.3)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-  },
-  quickAskText: {
-    color: '#E0E7FF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -968,8 +1136,19 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Palette.border,
+    gap: 8,
   },
-  sheetTitle: { fontSize: 16, fontWeight: '800', color: Palette.text },
+  sheetTitle: { fontSize: 16, fontWeight: '800', color: Palette.text, flex: 1 },
+  sheetAiShortcut: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.primaryLight,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+  },
+  sheetAiShortcutText: { fontSize: 11, fontWeight: '700', color: Palette.primaryDark },
   sheetProductCard: {
     backgroundColor: Palette.background,
     borderRadius: Radius.lg,
@@ -978,18 +1157,9 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: 10,
   },
-  sheetThumb: {
-    width: 54,
-    height: 54,
-    borderRadius: Radius.md,
-    backgroundColor: Palette.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetThumbText: { fontSize: 22, fontWeight: '900', color: Palette.primary },
   sheetProdName: { fontSize: 14, fontWeight: '700', color: Palette.text },
-  sheetProdPrice: { fontSize: 14, fontWeight: '800', color: Palette.primary, marginTop: 2 },
-  sheetProdStock: { fontSize: 11, color: Palette.success, fontWeight: '600', marginTop: 2 },
+  sheetProdPrice: { fontSize: 14, fontWeight: '800', color: Palette.primaryDark, marginTop: 2 },
+  sheetProdStock: { fontSize: 11, color: Palette.emerald, fontWeight: '600', marginTop: 2 },
   sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   qtyControl: {
     flexDirection: 'row',
@@ -999,12 +1169,12 @@ const styles = StyleSheet.create({
     borderColor: Palette.border,
     borderRadius: Radius.sm,
   },
-  qtyBtn: { paddingHorizontal: 8, paddingVertical: 6 },
+  qtyBtn: { paddingHorizontal: 9, paddingVertical: 7 },
   qtyVal: { width: 24, textAlign: 'center', fontWeight: '700', color: Palette.text, fontSize: 13 },
   addCartBtn: {
     flex: 1,
-    backgroundColor: Palette.primary,
-    paddingVertical: 9,
+    backgroundColor: Palette.obsidian,
+    paddingVertical: 10,
     borderRadius: Radius.sm,
     alignItems: 'center',
   },
@@ -1013,11 +1183,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.border,
     backgroundColor: Palette.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
     borderRadius: Radius.sm,
   },
-  detailOutlineText: { color: Palette.text, fontSize: 12, fontWeight: '600' },
+  detailOutlineText: { color: Palette.text, fontSize: 12, fontWeight: '700' },
   tlCard: {
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
@@ -1026,7 +1196,7 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: 6,
   },
-  tlTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  tlTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },
   tlTimePill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1049,6 +1219,15 @@ const styles = StyleSheet.create({
   tlClaim: { color: Palette.white, fontSize: 13, fontWeight: '700', lineHeight: 18 },
   tlSummary: { color: '#CBD5E1', fontSize: 12, lineHeight: 17 },
   tlSource: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
+  quickAskChip: {
+    backgroundColor: 'rgba(99,102,241,0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(165,180,252,0.3)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+  },
+  quickAskText: { color: '#E0E7FF', fontSize: 11, fontWeight: '700' },
   askRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: Spacing.md },
   askInput: {
     flex: 1,
@@ -1062,8 +1241,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   askSend: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 999,
     backgroundColor: Palette.primary,
     alignItems: 'center',

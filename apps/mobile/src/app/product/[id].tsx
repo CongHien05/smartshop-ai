@@ -10,11 +10,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_PRODUCTS, MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { getClaimsForProduct } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
-import { AppButton, StatusBadge, EmptyStateView, ProductVisual, getProductVisualSpec } from '@/components/ui/MobileUI';
+import {
+  AppButton,
+  StatusBadge,
+  EmptyStateView,
+  ProductVisual,
+  HeaderCartButton,
+  getProductVisualSpec,
+} from '@/components/ui/MobileUI';
 import type { TrustLensClaim } from '@/lib/types';
 
 const SPEC_LABELS_VI: Record<string, string> = {
@@ -55,10 +62,18 @@ const CLAIM_META: Record<
 
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { addToCart, toggleCompareProduct, savedCompareIds, budgetLimitVnd } = useAppStore();
+  const {
+    addToCart,
+    toggleCompareProduct,
+    savedCompareIds,
+    budgetLimitVnd,
+    allCatalogProducts,
+    cartItems,
+  } = useAppStore();
   const [qty, setQty] = useState(1);
 
-  const product = MOCK_PRODUCTS.find((p) => p.id === id);
+  const product = allCatalogProducts.find((p) => p.id === id);
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   if (!product) {
     return (
@@ -102,9 +117,7 @@ export default function ProductDetailScreen() {
         <Text style={styles.topTitle} numberOfLines={1}>
           Chi tiết sản phẩm
         </Text>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/cart')} style={styles.iconBtn}>
-          <Ionicons name="cart-outline" size={20} color={Palette.text} />
-        </TouchableOpacity>
+        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>

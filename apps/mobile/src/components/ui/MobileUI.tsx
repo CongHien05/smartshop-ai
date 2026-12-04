@@ -8,6 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { formatVND } from '@/lib/utils';
 import type { ProductCard } from '@/lib/types';
@@ -439,7 +440,7 @@ export function DemoBanner() {
       <View style={styles.demoDot} />
       <Text style={styles.demoBannerText}>Chế độ Demo · Dữ liệu mô phỏng cục bộ</Text>
       <View style={styles.demoTagMini}>
-        <Text style={styles.demoTagMiniText}>V5</Text>
+        <Text style={styles.demoTagMiniText}>V6</Text>
       </View>
     </View>
   );
@@ -450,6 +451,7 @@ export function GlobalToast({
 }: {
   toast: { message: string; type: 'info' | 'success' | 'warning' | 'error' } | null;
 }) {
+  const insets = useSafeAreaInsets();
   if (!toast) return null;
   const cfg =
     toast.type === 'success'
@@ -461,12 +463,39 @@ export function GlobalToast({
       : { bg: Palette.obsidian, icon: 'information-circle' as const };
 
   return (
-    <View pointerEvents="none" style={styles.toastWrapper}>
+    <View
+      pointerEvents="none"
+      style={[styles.toastWrapper, { bottom: Math.max(insets.bottom, 12) + 74 }]}
+    >
       <View style={[styles.toastPill, { backgroundColor: cfg.bg }, Shadows.floating]}>
         <Ionicons name={cfg.icon} size={17} color={Palette.white} />
         <Text style={styles.toastText}>{toast.message}</Text>
       </View>
     </View>
+  );
+}
+
+/** Shared top-bar cart shortcut with live item count badge across detail & research screens. */
+export function HeaderCartButton({
+  count,
+  onPress,
+}: {
+  count: number;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      style={styles.headerCartBtn}
+      accessibilityLabel={`Mở giỏ hàng (${count} sản phẩm)`}
+    >
+      <Ionicons name="cart-outline" size={20} color={Palette.text} />
+      {count > 0 && (
+        <View style={styles.headerCartBadge}>
+          <Text style={styles.headerCartBadgeText}>{count > 99 ? '99+' : count}</Text>
+        </View>
+      )}
+    </TouchableOpacity>
   );
 }
 
@@ -745,5 +774,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
+  },
+  headerCartBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCartBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    borderRadius: 99,
+    backgroundColor: Palette.primary,
+    borderWidth: 1.5,
+    borderColor: Palette.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCartBadgeText: {
+    color: Palette.white,
+    fontSize: 9,
+    fontWeight: '800',
   },
 });
