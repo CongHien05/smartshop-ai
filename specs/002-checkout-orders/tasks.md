@@ -11,10 +11,10 @@
 - [x] CO-T004 **B** Viết fixture chỉ chứa dữ liệu (`addresses_access_fixture.sql`), bộ test SQL `addresses_rls_test.sql` và Deno Edge `addresses_access_test.ts` (0 role fixture tạm); chạy đầy đủ trên PostgreSQL 17.12 + Deno 2.9.8 gồm sealed baseline, production RLS và hồi quy Cart + Public Catalog + `test:foundation`. **AC** `CO-AC-01`.
 - [x] CO-T005 **B** Cập nhật allowlist và bằng chứng local vào `docs/testing/backend-foundation-access-matrix.md` và `docs/plans/BACKEND-STATE.md`; rà lint/fmt/secret scan trước PR.
 
-## Sprint 6C — Phase D: Checkout Quote & Checkout Transaction *(Chờ chốt TTL `quote_token`)*
-- [ ] CO-T006 **B** Module ký `quote_token` + hàm `request_hash` (`hash_version = 1`).
-- [ ] CO-T007 **B** Migration RLS + hàm giao dịch `quote_checkout`, `register_checkout`, `finalize_checkout`, `read_checkout_result`.
-- [ ] CO-T008 **B** Handler `_shared/checkout.ts` + bộ test cạnh tranh 2 kết nối `DB-CONC-01/06/07/08` và `TC-ORDER-01/02/03/05/06/07/08`. **AC** `CO-AC-02`.
+## Sprint 6C — Phase D: Checkout Quote & Checkout Transaction *(TTL `quote_token` = 5 phút, `Retry-After` = 2 giây, `replay_until` = 24 giờ)*
+- [x] CO-T006 **B** Module ký `quote_token` (`_shared/quote_token.ts`, HMAC-SHA256 TTL 5 phút) + hàm `computeCheckoutRequestHash` (`hash_version = 1`, độc lập thứ tự `cart_item_ids`).
+- [x] CO-T007 **B** Migration production RLS & giao dịch (`20261211160000_buyer_checkout_rls.sql`): `quote_checkout`, `register_checkout`, `finalize_checkout`, `read_checkout_result`, khóa cố định 5 bước, thu hẹp quyền `UPDATE (stock_quantity, updated_at)` trên `app.products`.
+- [x] CO-T008 **B** Handler `_shared/checkout.ts` + fixture chỉ dữ liệu (`checkout_access_fixture.sql`) + SQL boundary (`checkout_rls_test.sql`) + bộ test cạnh tranh 2 kết nối (`checkout_access_test.ts`: `DB-CONC-01/06/07/08`, `TC-ORDER-01/02/03/05/07/08`, `AC-UC06-06`) và hồi quy Address/Cart trên PG 17.12 + Deno 2.9.8. **AC** `CO-AC-02`. **Hosted NOT VERIFIED.**
 
 ## Sprint 6D — Phase E: Order Management *(Chờ chốt projection `R07` Seller shipping)*
 - [ ] CO-T009 **B** Migration RLS + hàm `list_buyer_orders`, `read_buyer_order`, `cancel_buyer_order`, `list_seller_orders`, `read_seller_order`, `advance_seller_order`.
