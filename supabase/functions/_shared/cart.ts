@@ -26,14 +26,8 @@ type Cart = {
   }[];
 };
 
-export function createCartRouter(
-  { pool, authenticate, allowedOrigins, maxBodyBytes, basePath }: {
-    pool: Parameters<typeof withActorTransaction>[0];
-    authenticate: ReturnType<typeof createAuthVerifier>;
-    allowedOrigins: readonly string[];
-    maxBodyBytes: number;
-    basePath?: string;
-  },
+export function createCartHandlers(
+  { pool }: { pool: Parameters<typeof withActorTransaction>[0] },
 ) {
   async function run<T>(
     actor: Actor,
@@ -57,6 +51,44 @@ export function createCartRouter(
     }
   }
 
+  return {
+    "GET /cart": async ({ actor }: HandlerInput) => {
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ data: Cart }[]>`
+          select app.read_own_cart() as data
+        `,
+      );
+      return result;
+    },
+    "PUT /cart": async ({ actor, body }: HandlerInput) => {
+      // The shared router accepts only product_id (UUID) and quantity (int32 >= 0).
+      const { product_id, quantity } = body as {
+        product_id: string;
+        quantity: number;
+      };
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ data: Cart }[]>`
+          select app.set_cart_quantity(${product_id}::uuid, ${quantity}::integer) as data
+        `,
+      );
+      return result;
+    },
+  };
+}
+
+export function createCartRouter(
+  { pool, authenticate, allowedOrigins, maxBodyBytes, basePath }: {
+    pool: Parameters<typeof withActorTransaction>[0];
+    authenticate: ReturnType<typeof createAuthVerifier>;
+    allowedOrigins: readonly string[];
+    maxBodyBytes: number;
+    basePath?: string;
+  },
+) {
   return createRouter({
     surface: "private",
     authenticate,
@@ -65,32 +97,26 @@ export function createCartRouter(
     basePath,
     authorize: async (actor, access) => {
       if (access !== "C") return false;
-      const [result] = await run(actor, (sql) =>
-        sql<{ allowed: boolean }[]>`
-        select app.cart_has_buyer_access() as allowed
-      `);
-      return result?.allowed === true;
+      try {
+        const [result] = await withActorTransaction(
+          pool,
+          actor,
+          (sql) =>
+            sql<{ allowed: boolean }[]>`
+          select app.cart_has_buyer_access() as allowed
+        `,
+        );
+        return result?.allowed === true;
+      } catch (error) {
+        if (
+          error instanceof DatabaseTransactionError &&
+          (error.sqlState === "42501" || error.sqlState === "42883")
+        ) {
+          throw new ApiError("SERVICE_UNAVAILABLE");
+        }
+        throw error;
+      }
     },
-    handlers: {
-      "GET /cart": async ({ actor }) => {
-        const [result] = await run(actor, (sql) =>
-          sql<{ data: Cart }[]>`
-          select app.read_own_cart() as data
-        `);
-        return result;
-      },
-      "PUT /cart": async ({ actor, body }: HandlerInput) => {
-        // The shared router accepts only product_id (UUID) and quantity (int32 >= 0).
-        const { product_id, quantity } = body as {
-          product_id: string;
-          quantity: number;
-        };
-        const [result] = await run(actor, (sql) =>
-          sql<{ data: Cart }[]>`
-          select app.set_cart_quantity(${product_id}::uuid, ${quantity}::integer) as data
-        `);
-        return result;
-      },
-    },
+    handlers: createCartHandlers({ pool }),
   });
 }

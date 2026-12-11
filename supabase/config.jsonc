@@ -5,5 +5,15 @@
   "api": {
     // Keep the application schema app outside the Data API.
     "schemas": ["public", "graphql_public"]
+  },
+  "functions": {
+    // Public surface runs explicitly under Guest context (7 PUB routes).
+    "api-v1-public": {
+      "verify_jwt": false
+    },
+    // Private surface enforces ES256/RS256 JWKS verification in _shared/auth.ts (31 routes).
+    "api-v1-private": {
+      "verify_jwt": false
+    }
   }
 }

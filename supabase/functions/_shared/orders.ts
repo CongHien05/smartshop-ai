@@ -76,14 +76,10 @@ function mapSqlError(error: DatabaseTransactionError): ApiError | undefined {
   }
 }
 
-export function createOrdersRouter(
-  { pool, authenticate, cursor, allowedOrigins, maxBodyBytes, basePath }: {
+export function createOrdersHandlers(
+  { pool, cursor }: {
     pool: Parameters<typeof withActorTransaction>[0];
-    authenticate: ReturnType<typeof createAuthVerifier>;
     cursor: Cursor;
-    allowedOrigins: readonly string[];
-    maxBodyBytes: number;
-    basePath?: string;
   },
 ) {
   async function run<T>(
@@ -100,41 +96,18 @@ export function createOrdersRouter(
     }
   }
 
-  return createRouter({
-    surface: "private",
-    authenticate,
-    allowedOrigins,
-    maxBodyBytes,
-    basePath,
-    authorize: async (actor, access) => {
-      if (access === "C") {
-        const [result] = await run(actor, (sql) =>
-          sql<{ allowed: boolean }[]>`
-            select app.cart_has_buyer_access() as allowed
-          `);
-        return result?.allowed === true;
-      }
-      if (access === "S") {
-        const [result] = await run(actor, (sql) =>
-          sql<{ allowed: boolean }[]>`
-            select app.seller_has_shop_access() as allowed
-          `);
-        return result?.allowed === true;
-      }
-      return false;
-    },
-    handlers: {
-      "GET /orders": async ({ actor, query }: HandlerInput) => {
-        const limit = query.limit ?? 20;
-        const status = typeof query.status === "string" ? query.status : null;
-        const scope = `orders:buyer:v1:${
-          status ?? "all"
-        }:created_at-desc,id-desc`;
-        const after = await cursor.read(scope, query.cursor);
-        const [result] = await run(
-          actor,
-          (sql) =>
-            sql<{ rows: OrderSummaryRow[] }[]>`
+  return {
+    "GET /orders": async ({ actor, query }: HandlerInput) => {
+      const limit = query.limit ?? 20;
+      const status = typeof query.status === "string" ? query.status : null;
+      const scope = `orders:buyer:v1:${
+        status ?? "all"
+      }:created_at-desc,id-desc`;
+      const after = await cursor.read(scope, query.cursor);
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ rows: OrderSummaryRow[] }[]>`
             select app.list_buyer_orders(
               ${status}::text,
               ${limit}::integer,
@@ -142,56 +115,56 @@ export function createOrdersRouter(
               ${after?.[1] ?? null}::uuid
             ) as rows
           `,
-        );
-        const rows = result?.rows ?? [];
-        const page = rows.slice(0, limit);
-        const last = page.at(-1);
-        const next_cursor = last && rows.length > limit
-          ? await cursor.issue(scope, [last.sort_value, last.id])
-          : null;
-        return {
-          data: {
-            items: page.map(projectOrderSummary),
-            next_cursor,
-          },
-        };
-      },
+      );
+      const rows = result?.rows ?? [];
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      const next_cursor = last && rows.length > limit
+        ? await cursor.issue(scope, [last.sort_value, last.id])
+        : null;
+      return {
+        data: {
+          items: page.map(projectOrderSummary),
+          next_cursor,
+        },
+      };
+    },
 
-      "GET /orders/{id}": async ({ actor, id }: HandlerInput) => {
-        if (!id) throw new ApiError("VALIDATION_ERROR");
-        const [result] = await run(
-          actor,
-          (sql) =>
-            sql<{ data: OrderDetail }[]>`
+    "GET /orders/{id}": async ({ actor, id }: HandlerInput) => {
+      if (!id) throw new ApiError("VALIDATION_ERROR");
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ data: OrderDetail }[]>`
             select app.read_buyer_order(${id}::uuid) as data
           `,
-        );
-        return result;
-      },
+      );
+      return result;
+    },
 
-      "PATCH /orders/{id}/cancel": async ({ actor, id }: HandlerInput) => {
-        if (!id) throw new ApiError("VALIDATION_ERROR");
-        const [result] = await run(
-          actor,
-          (sql) =>
-            sql<{ data: { order_id: string; status: OrderStatus } }[]>`
+    "PATCH /orders/{id}/cancel": async ({ actor, id }: HandlerInput) => {
+      if (!id) throw new ApiError("VALIDATION_ERROR");
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ data: { order_id: string; status: OrderStatus } }[]>`
             select app.cancel_buyer_order(${id}::uuid) as data
           `,
-        );
-        return result;
-      },
+      );
+      return result;
+    },
 
-      "GET /seller/orders": async ({ actor, query }: HandlerInput) => {
-        const limit = query.limit ?? 20;
-        const status = typeof query.status === "string" ? query.status : null;
-        const scope = `orders:seller:v1:${
-          status ?? "all"
-        }:created_at-desc,id-desc`;
-        const after = await cursor.read(scope, query.cursor);
-        const [result] = await run(
-          actor,
-          (sql) =>
-            sql<{ rows: OrderSummaryRow[] }[]>`
+    "GET /seller/orders": async ({ actor, query }: HandlerInput) => {
+      const limit = query.limit ?? 20;
+      const status = typeof query.status === "string" ? query.status : null;
+      const scope = `orders:seller:v1:${
+        status ?? "all"
+      }:created_at-desc,id-desc`;
+      const after = await cursor.read(scope, query.cursor);
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ rows: OrderSummaryRow[] }[]>`
             select app.list_seller_orders(
               ${status}::text,
               ${limit}::integer,
@@ -199,50 +172,102 @@ export function createOrdersRouter(
               ${after?.[1] ?? null}::uuid
             ) as rows
           `,
-        );
-        const rows = result?.rows ?? [];
-        const page = rows.slice(0, limit);
-        const last = page.at(-1);
-        const next_cursor = last && rows.length > limit
-          ? await cursor.issue(scope, [last.sort_value, last.id])
-          : null;
-        return {
-          data: {
-            items: page.map(projectOrderSummary),
-            next_cursor,
-          },
-        };
-      },
+      );
+      const rows = result?.rows ?? [];
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      const next_cursor = last && rows.length > limit
+        ? await cursor.issue(scope, [last.sort_value, last.id])
+        : null;
+      return {
+        data: {
+          items: page.map(projectOrderSummary),
+          next_cursor,
+        },
+      };
+    },
 
-      "GET /seller/orders/{id}": async ({ actor, id }: HandlerInput) => {
-        if (!id) throw new ApiError("VALIDATION_ERROR");
-        const [result] = await run(
-          actor,
-          (sql) =>
-            sql<{ data: OrderDetail }[]>`
+    "GET /seller/orders/{id}": async ({ actor, id }: HandlerInput) => {
+      if (!id) throw new ApiError("VALIDATION_ERROR");
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ data: OrderDetail }[]>`
             select app.read_seller_order(${id}::uuid) as data
           `,
-        );
-        return result;
-      },
+      );
+      return result;
+    },
 
-      "PATCH /seller/orders/{id}": async (
-        { actor, id, body }: HandlerInput,
-      ) => {
-        if (!id || !body) throw new ApiError("VALIDATION_ERROR");
-        const { status } = body as { status: SellerTargetOrderStatus };
-        const [result] = await run(
-          actor,
-          (sql) =>
-            sql<{ data: { order_id: string; status: OrderStatus } }[]>`
+    "PATCH /seller/orders/{id}": async (
+      { actor, id, body }: HandlerInput,
+    ) => {
+      if (!id || !body) throw new ApiError("VALIDATION_ERROR");
+      const { status } = body as { status: SellerTargetOrderStatus };
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ data: { order_id: string; status: OrderStatus } }[]>`
             select app.advance_seller_order(
               ${id}::uuid,
               ${status}::text
             ) as data
           `,
-        );
-        return result;
-      },
+      );
+      return result;
     },
+  };
+}
+
+export function createOrdersRouter(
+  { pool, authenticate, cursor, allowedOrigins, maxBodyBytes, basePath }: {
+    pool: Parameters<typeof withActorTransaction>[0];
+    authenticate: ReturnType<typeof createAuthVerifier>;
+    cursor: Cursor;
+    allowedOrigins: readonly string[];
+    maxBodyBytes: number;
+    basePath?: string;
+  },
+) {
+  return createRouter({
+    surface: "private",
+    authenticate,
+    allowedOrigins,
+    maxBodyBytes,
+    basePath,
+    authorize: async (actor, access) => {
+      try {
+        if (access === "C") {
+          const [result] = await withActorTransaction(
+            pool,
+            actor,
+            (sql) =>
+              sql<{ allowed: boolean }[]>`
+              select app.cart_has_buyer_access() as allowed
+            `,
+          );
+          return result?.allowed === true;
+        }
+        if (access === "S") {
+          const [result] = await withActorTransaction(
+            pool,
+            actor,
+            (sql) =>
+              sql<{ allowed: boolean }[]>`
+              select app.seller_has_shop_access() as allowed
+            `,
+          );
+          return result?.allowed === true;
+        }
+        return false;
+      } catch (error) {
+        if (error instanceof DatabaseTransactionError) {
+          const mapped = mapSqlError(error);
+          if (mapped) throw mapped;
+        }
+        throw error;
+      }
+    },
+    handlers: createOrdersHandlers({ pool, cursor }),
   });
 }
