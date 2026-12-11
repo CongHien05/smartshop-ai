@@ -1,7 +1,7 @@
 import postgres from "postgres";
 import { createAddressHandlers } from "./addresses.ts";
 import { createAdminHandlers } from "./admin.ts";
-import { createAuthVerifier } from "./auth.ts";
+import { createAuthVerifier, guestActor } from "./auth.ts";
 import { createCartHandlers } from "./cart.ts";
 import { createPublicCatalogHandlers } from "./catalog_access.ts";
 import { createCatalogCursor } from "./catalog_cursor.ts";
@@ -12,9 +12,18 @@ import { createIdentityHandlers } from "./identity.ts";
 import { createOrdersHandlers } from "./orders.ts";
 import { createQuoteSigner } from "./quote_token.ts";
 import { createRouter } from "./router.ts";
+import { createSellerProductHandlers } from "./seller_products.ts";
+import {
+  createImageTokenSigner,
+  createSupabaseStorageAdapter,
+  DEFAULT_MEDIA_BUCKET,
+  SIGNED_DOWNLOAD_TTL_SECONDS,
+  type StorageAdapter,
+} from "./storage.ts";
 
 type Cursor = Awaited<ReturnType<typeof createCatalogCursor>>;
 type QuoteSigner = Awaited<ReturnType<typeof createQuoteSigner>>;
+type ImageTokenSigner = Awaited<ReturnType<typeof createImageTokenSigner>>;
 type EnvReader = (name: string) => string | undefined;
 
 const defaultMaxBodyBytes = 65536;
@@ -51,6 +60,7 @@ export function createPublicGateway(
     pool,
     cursor,
     signImage,
+    storage,
     allowedOrigins,
     maxBodyBytes = defaultMaxBodyBytes,
     basePath,
@@ -58,17 +68,45 @@ export function createPublicGateway(
     pool: Parameters<typeof withActorTransaction>[0];
     cursor: Cursor;
     signImage?: (productId: string, imageId: string) => Promise<string>;
+    storage?: StorageAdapter;
     allowedOrigins: readonly string[];
     maxBodyBytes?: number;
     basePath?: string;
   },
 ) {
+  const effectiveSignImage = signImage ??
+    (storage
+      ? async (productId: string, imageId: string) => {
+        const [row] = await withActorTransaction(
+          pool,
+          guestActor,
+          (sql) =>
+            sql<{ path: string | null }[]>`
+          select app.resolve_public_product_image_path(
+            ${productId}::uuid,
+            ${imageId}::uuid
+          ) as path
+        `,
+        );
+        if (!row?.path) throw new ApiError("MEDIA_UNAVAILABLE");
+        const signed = await storage.createSignedDownload(
+          row.path,
+          SIGNED_DOWNLOAD_TTL_SECONDS,
+        );
+        return signed.url;
+      }
+      : undefined);
+
   return createRouter({
     surface: "public",
     allowedOrigins,
     maxBodyBytes,
     basePath,
-    handlers: createPublicCatalogHandlers({ pool, cursor, signImage }),
+    handlers: createPublicCatalogHandlers({
+      pool,
+      cursor,
+      signImage: effectiveSignImage,
+    }),
   });
 }
 
@@ -78,6 +116,8 @@ export function createPrivateGateway(
     authenticate,
     cursor,
     quoteSigner,
+    storage,
+    imageTokenSigner,
     allowedOrigins,
     maxBodyBytes = defaultMaxBodyBytes,
     basePath,
@@ -88,6 +128,8 @@ export function createPrivateGateway(
     authenticate: ReturnType<typeof createAuthVerifier>;
     cursor: Cursor;
     quoteSigner: QuoteSigner;
+    storage?: StorageAdapter;
+    imageTokenSigner?: ImageTokenSigner;
     allowedOrigins: readonly string[];
     maxBodyBytes?: number;
     basePath?: string;
@@ -149,6 +191,13 @@ export function createPrivateGateway(
     },
     handlers: {
       ...createIdentityHandlers({ pool }),
+      ...createSellerProductHandlers({
+        pool,
+        cursor,
+        storage,
+        imageTokenSigner,
+        now,
+      }),
       ...createCartHandlers({ pool }),
       ...createAddressHandlers({ pool, cursor }),
       ...createCheckoutHandlers({ pool, quoteSigner, retryAfterSeconds, now }),
@@ -185,6 +234,19 @@ export function createFailClosedHandler(): (request: Request) => Response {
     errorResponse(responseHeaders(), new ApiError("SERVICE_UNAVAILABLE"));
 }
 
+function tryLoadStorageFromEnv(
+  readEnv: EnvReader,
+): StorageAdapter | undefined {
+  const projectUrl = readEnv("SUPABASE_URL")?.trim();
+  const serviceKey = readEnv("SUPABASE_SERVICE_ROLE_KEY")?.trim();
+  if (!projectUrl || !serviceKey) return undefined;
+  return createSupabaseStorageAdapter({
+    projectUrl,
+    serviceKey,
+    bucket: readEnv("SMARTSHOP_MEDIA_BUCKET")?.trim() || DEFAULT_MEDIA_BUCKET,
+  });
+}
+
 export async function loadPublicGatewayFromEnv(
   readEnv: EnvReader = (name) => Deno.env.get(name),
   basePath = "/api-v1-public",
@@ -197,10 +259,12 @@ export async function loadPublicGatewayFromEnv(
   const allowedOrigins = parseAllowedOrigins(
     readEnv("SMARTSHOP_ALLOWED_ORIGINS"),
   );
+  const storage = tryLoadStorageFromEnv(readEnv);
   const pool = openRuntimePool(dbUrl);
   return createPublicGateway({
     pool,
     cursor,
+    storage,
     allowedOrigins,
     basePath,
   });
@@ -224,6 +288,12 @@ export async function loadPrivateGatewayFromEnv(
   const quoteSigner = await createQuoteSigner(
     secretBytes(readEnv("SMARTSHOP_QUOTE_SECRET"), "SMARTSHOP_QUOTE_SECRET"),
   );
+  const imageTokenSecret = readEnv("SMARTSHOP_IMAGE_TOKEN_SECRET") ??
+    readEnv("SMARTSHOP_QUOTE_SECRET");
+  const imageTokenSigner = await createImageTokenSigner(
+    secretBytes(imageTokenSecret, "SMARTSHOP_IMAGE_TOKEN_SECRET"),
+  );
+  const storage = tryLoadStorageFromEnv(readEnv);
   const allowedOrigins = parseAllowedOrigins(
     readEnv("SMARTSHOP_ALLOWED_ORIGINS"),
   );
@@ -233,6 +303,8 @@ export async function loadPrivateGatewayFromEnv(
     authenticate,
     cursor,
     quoteSigner,
+    storage,
+    imageTokenSigner,
     allowedOrigins,
     basePath,
   });
