@@ -16,6 +16,6 @@
 - [x] CO-T007 **B** Migration production RLS & giao dịch (`20261211160000_buyer_checkout_rls.sql`): `quote_checkout`, `register_checkout`, `finalize_checkout`, `read_checkout_result`, khóa cố định 5 bước, thu hẹp quyền `UPDATE (stock_quantity, updated_at)` trên `app.products`.
 - [x] CO-T008 **B** Handler `_shared/checkout.ts` + fixture chỉ dữ liệu (`checkout_access_fixture.sql`) + SQL boundary (`checkout_rls_test.sql`) + bộ test cạnh tranh 2 kết nối (`checkout_access_test.ts`: `DB-CONC-01/06/07/08`, `TC-ORDER-01/02/03/05/07/08`, `AC-UC06-06`) và hồi quy Address/Cart trên PG 17.12 + Deno 2.9.8. **AC** `CO-AC-02`. **Hosted NOT VERIFIED.**
 
-## Sprint 6D — Phase E: Order Management *(Chờ chốt projection `R07` Seller shipping)*
-- [ ] CO-T009 **B** Migration RLS + hàm `list_buyer_orders`, `read_buyer_order`, `cancel_buyer_order`, `list_seller_orders`, `read_seller_order`, `advance_seller_order`.
-- [ ] CO-T010 **B** Handler `_shared/orders.ts` + bộ test cạnh tranh `DB-CONC-03/04/05` và `TC-ORDER-04`, `TC-AUTH-07`. **AC** `CO-AC-03`.
+## Sprint 6D — Phase E: Order Management *(Đã chốt `R07 Option A`: Seller `shipping` chỉ cho `confirmed`/`shipping`)*
+- [x] CO-T009 **B** Migration production RLS & 7 hàm allowlist (`20261211170000_orders_management_rls.sql`): `seller_has_shop_access`, `list_buyer_orders`, `read_buyer_order`, `cancel_buyer_order`, `list_seller_orders`, `read_seller_order` (`R07 Option A`), `advance_seller_order`, kèm RLS hoàn kho thu hẹp cho sản phẩm ẩn/moderation trong đơn `pending` của Buyer.
+- [x] CO-T010 **B** Handler `_shared/orders.ts` + fixture chỉ dữ liệu (`orders_access_fixture.sql`) + SQL boundary (`orders_rls_test.sql`) + bộ test cạnh tranh 2 kết nối (`orders_access_test.ts`: `DB-CONC-03/04/05`, `TC-ORDER-04`, `TC-AUTH-07`, `R07 Option A`) và hồi quy Checkout/Addresses/Cart trên PG 17.12 + Deno 2.9.8. **AC** `CO-AC-03`. **Hosted NOT VERIFIED.**
