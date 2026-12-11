@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { createAddressHandlers } from "./addresses.ts";
+import { createAdminHandlers } from "./admin.ts";
 import { createAuthVerifier } from "./auth.ts";
 import { createCartHandlers } from "./cart.ts";
 import { createPublicCatalogHandlers } from "./catalog_access.ts";
@@ -124,6 +125,17 @@ export function createPrivateGateway(
           );
           return result?.allowed === true;
         }
+        if (access === "A") {
+          const [result] = await withActorTransaction(
+            pool,
+            actor,
+            (sql) =>
+              sql<{ allowed: boolean }[]>`
+              select app.admin_has_access() as allowed
+            `,
+          );
+          return result?.allowed === true;
+        }
         return false;
       } catch (error) {
         if (
@@ -141,6 +153,7 @@ export function createPrivateGateway(
       ...createAddressHandlers({ pool, cursor }),
       ...createCheckoutHandlers({ pool, quoteSigner, retryAfterSeconds, now }),
       ...createOrdersHandlers({ pool, cursor }),
+      ...createAdminHandlers({ pool, cursor }),
     },
   });
 }
