@@ -1,5 +1,7 @@
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
+import process from "node:process";
 import postgres from "postgres";
+import { createRuntimePool } from "../../functions/_shared/db.ts";
 import { createCatalogCursor } from "../../functions/_shared/catalog_cursor.ts";
 import {
   createFailClosedHandler,
@@ -176,6 +178,143 @@ Deno.test("Gateway env config: fails closed on missing secrets/URL and parses pr
   const body = await res.json();
   equal(body.error.code, "SERVICE_UNAVAILABLE");
 });
+
+const runtimeUrl = "postgres://app_runtime:fixture@localhost:5432/postgres";
+const publicKey = "sb_publishable_fixture";
+const dictionary = JSON.stringify({ default: publicKey, web: publicKey });
+
+function fixtureEnv(
+  url: string | undefined,
+  plural?: string,
+  single?: string,
+  platform?: string,
+) {
+  const env: Record<string, string | undefined> = {
+    SMARTSHOP_DB_URL: url,
+    SUPABASE_DB_URL: platform,
+    SMARTSHOP_PROJECT_REF: "abcdefghijklmnopqrst",
+    SMARTSHOP_CURSOR_SECRET: "c".repeat(32),
+    SMARTSHOP_QUOTE_SECRET: "q".repeat(32),
+    SUPABASE_PUBLISHABLE_KEYS: plural,
+    SUPABASE_PUBLISHABLE_KEY: single,
+  };
+  return (name: string) => env[name];
+}
+
+// Postgres.js đọc PG* ngay khi tạo pool. Cô lập môi trường trong từng ca ngoại tuyến.
+function runtimeTest(name: string, run: () => Promise<void>) {
+  Deno.test(name, async () => {
+    const original = process.env;
+    try {
+      process.env = {};
+      await run();
+    } finally {
+      process.env = original;
+    }
+  });
+}
+
+runtimeTest(
+  "B1 · Chấp nhận từ điển, biến đơn và hai nguồn trùng nhau",
+  async () => {
+    for (
+      const env of [
+        fixtureEnv(runtimeUrl, dictionary),
+        fixtureEnv(runtimeUrl, undefined, publicKey),
+        fixtureEnv(runtimeUrl, dictionary, publicKey),
+      ]
+    ) {
+      const handler = await loadPrivateGatewayFromEnv(env);
+      const response = await handler(
+        new Request("https://fixture.invalid/api-v1-private/seller/videos"),
+      );
+      equal(response.status, 401);
+    }
+  },
+);
+
+Deno.test("B1 · Cấu hình sai bị từ chối và trả 503 an toàn", async () => {
+  const secret = "sb_secret_fixture";
+  const cases: [string?, string?][] = [
+    [],
+    [undefined, ""],
+    [undefined, secret],
+    [undefined, "service_role"],
+    [dictionary, "sb_publishable_other"],
+    [dictionary, ""],
+    ...[
+      "",
+      secret,
+      "null",
+      "[]",
+      "42",
+      "{}",
+      JSON.stringify(publicKey),
+      JSON.stringify({ default: publicKey, other: secret }),
+      JSON.stringify({ default: publicKey, other: {} }),
+      ...[null, 1, [], {}, "", " ", "invalid", secret, "service_role"].map(
+        (value) => JSON.stringify({ default: value }),
+      ),
+    ].flatMap((raw): [string, string?][] => [[raw], [raw, publicKey]]),
+  ];
+  for (const [plural, single] of cases) {
+    const handler = await loadPrivateGatewayFromEnv(
+      fixtureEnv(runtimeUrl, plural, single),
+    ).catch((error) => {
+      ok(error instanceof Error);
+      ok(!error.message.includes("fixture"));
+      return createFailClosedHandler();
+    });
+    const response = await handler(
+      new Request("https://fixture.invalid/api-v1-private/seller/videos"),
+    );
+    equal(response.status, 503);
+    const body = await response.text();
+    ok(!body.includes("fixture"));
+    equal(JSON.parse(body).error.code, "SERVICE_UNAVAILABLE");
+  }
+});
+
+for (const load of [loadPublicGatewayFromEnv, loadPrivateGatewayFromEnv]) {
+  runtimeTest(`D1 · ${load.name} bắt buộc URL runtime và TLS`, async () => {
+    for (const platform of [undefined, runtimeUrl]) {
+      await rejects(
+        () => load(fixtureEnv(undefined, dictionary, undefined, platform)),
+        /Missing SMARTSHOP_DB_URL/,
+      );
+    }
+    for (
+      const url of [
+        runtimeUrl.replace("app_runtime", "postgres"),
+        runtimeUrl.replace("app_runtime", "app_owner"),
+        runtimeUrl.replace("app_runtime", "service_role"),
+        runtimeUrl + "?sslmode=disable",
+        runtimeUrl + "?max=5",
+      ]
+    ) {
+      await rejects(
+        () => load(fixtureEnv(url, dictionary)),
+        /Invalid runtime database configuration/,
+      );
+    }
+    equal(typeof await load(fixtureEnv(runtimeUrl, dictionary)), "function");
+  });
+}
+
+runtimeTest(
+  "D1 · Pool dùng TLS xác minh chứng chỉ và giới hạn giao dịch",
+  async () => {
+    const pool = createRuntimePool(runtimeUrl);
+    try {
+      equal(pool.options.max, 1);
+      equal(Reflect.get(pool.options, "max_pipeline"), 1);
+      equal(pool.options.prepare, false);
+      deepEqual(pool.options.ssl, { rejectUnauthorized: true });
+    } finally {
+      await pool.end();
+    }
+  },
+);
 
 Deno.test("Identity & Gateway JWT fixture: missing or forged bearer tokens fail before DB access", async () => {
   let touched = false;

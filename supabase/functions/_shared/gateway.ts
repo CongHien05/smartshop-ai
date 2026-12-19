@@ -1,4 +1,3 @@
-import postgres from "postgres";
 import { createAddressHandlers } from "./addresses.ts";
 import { createAdminHandlers } from "./admin.ts";
 import {
@@ -12,7 +11,11 @@ import { createCartHandlers } from "./cart.ts";
 import { createPublicCatalogHandlers } from "./catalog_access.ts";
 import { createCatalogCursor } from "./catalog_cursor.ts";
 import { createCheckoutHandlers } from "./checkout.ts";
-import { DatabaseTransactionError, withActorTransaction } from "./db.ts";
+import {
+  createRuntimePool,
+  DatabaseTransactionError,
+  withActorTransaction,
+} from "./db.ts";
 import { ApiError, errorResponse, responseHeaders } from "./http.ts";
 import { createIdentityHandlers } from "./identity.ts";
 import { createOrdersHandlers } from "./orders.ts";
@@ -263,13 +266,29 @@ export function createPrivateGateway(
   });
 }
 
-function openRuntimePool(dbUrl: string) {
-  return postgres(dbUrl, {
-    max: 5,
-    fetch_types: false,
-    prepare: false,
-    onnotice: () => {},
-  });
+function readPublishableKey(readEnv: EnvReader): string {
+  const raw = readEnv("SUPABASE_PUBLISHABLE_KEYS");
+  const single = readEnv("SUPABASE_PUBLISHABLE_KEY");
+  if (raw === undefined) return single ?? "";
+
+  const invalid = new Error("Cấu hình khóa công khai không hợp lệ.");
+  let keys: unknown;
+  try {
+    keys = JSON.parse(raw);
+  } catch {
+    // Lỗi phân tích JSON có thể chứa một phần khóa.
+    throw invalid;
+  }
+  if (
+    !keys || typeof keys !== "object" || Array.isArray(keys) ||
+    !("default" in keys) || !Object.hasOwn(keys, "default") ||
+    typeof keys.default !== "string" ||
+    Object.values(keys).some((key) =>
+      typeof key !== "string" || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)
+    ) ||
+    (single !== undefined && single !== keys.default)
+  ) throw invalid;
+  return keys.default;
 }
 
 function secretBytes(
@@ -349,7 +368,7 @@ export async function loadPublicGatewayFromEnv(
   readEnv: EnvReader = (name) => Deno.env.get(name),
   basePath = "/api-v1-public",
 ) {
-  const dbUrl = readEnv("SMARTSHOP_DB_URL") ?? readEnv("SUPABASE_DB_URL");
+  const dbUrl = readEnv("SMARTSHOP_DB_URL");
   if (!dbUrl) throw new Error("Missing SMARTSHOP_DB_URL.");
   const cursor = await createCatalogCursor(
     secretBytes(readEnv("SMARTSHOP_CURSOR_SECRET"), "SMARTSHOP_CURSOR_SECRET"),
@@ -359,7 +378,7 @@ export async function loadPublicGatewayFromEnv(
   );
   const storage = tryLoadStorageFromEnv(readEnv);
   const videoStorage = tryLoadVideoStorageFromEnv(readEnv);
-  const pool = openRuntimePool(dbUrl);
+  const pool = createRuntimePool(dbUrl);
   return createPublicGateway({
     pool,
     cursor,
@@ -374,13 +393,13 @@ export async function loadPrivateGatewayFromEnv(
   readEnv: EnvReader = (name) => Deno.env.get(name),
   basePath = "/api-v1-private",
 ) {
-  const dbUrl = readEnv("SMARTSHOP_DB_URL") ?? readEnv("SUPABASE_DB_URL");
+  const dbUrl = readEnv("SMARTSHOP_DB_URL");
   if (!dbUrl) throw new Error("Missing SMARTSHOP_DB_URL.");
   const projectRef = extractProjectRef(
     readEnv("SMARTSHOP_PROJECT_REF"),
     readEnv("SUPABASE_URL"),
   );
-  const publishableKey = readEnv("SUPABASE_PUBLISHABLE_KEY") ?? "";
+  const publishableKey = readPublishableKey(readEnv);
   const authenticate = createAuthVerifier(projectRef, publishableKey);
   const cursor = await createCatalogCursor(
     secretBytes(readEnv("SMARTSHOP_CURSOR_SECRET"), "SMARTSHOP_CURSOR_SECRET"),
@@ -400,7 +419,7 @@ export async function loadPrivateGatewayFromEnv(
   const allowedOrigins = parseAllowedOrigins(
     readEnv("SMARTSHOP_ALLOWED_ORIGINS"),
   );
-  const pool = openRuntimePool(dbUrl);
+  const pool = createRuntimePool(dbUrl);
   return createPrivateGateway({
     pool,
     authenticate,

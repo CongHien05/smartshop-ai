@@ -366,12 +366,12 @@ Kỳ vọng một bucket private đúng 50.000.000 byte, đúng ba MIME, 0 polic
 
 Điều kiện G1–5, quyền triển khai riêng, token quản trị tối thiểu do operator cấp an toàn, lưu version và bundle trước đó nếu có. Xác nhận Data API chỉ public/graphql_public, không expose app. `supabase/config.jsonc` có project_id local, không dùng chọn đích. Kiểm resolution import `postgres` và `@supabase/supabase-js` từ `supabase/functions/deno.json` và lock đã duyệt. Dừng nếu CLI không bundle được hoặc cần thêm file cấu hình.
 
-**Xung đột hợp đồng.** [API §2.1](../api/API-DESIGN-v1.0.md) và [001](../../specs/001-backend-foundation/contracts/api-v1.md) bật relay JWT private. [003](../../specs/003-identity-gateway/contracts/identity-gateway-v1.md) và [config.jsonc](../../supabase/config.jsonc) tắt relay cả hai và private tự xác minh JWKS ES256/RS256. Lead phải xác nhận bằng văn bản phương án trước khi triển khai. Cặp lệnh dưới đây chỉ dành cho phương án 003 đã được xác nhận. Nếu yêu cầu relay bật, dừng để xử lý config và khả năng tương thích JWT riêng. Bỏ flag chưa đảm bảo bật vì config hiện là false. Không hạ xác thực handler.
+**C1 · 13C.2 đã duyệt cục bộ.** Theo [API §2.1](../api/API-DESIGN-v1.0.md), [001](../../specs/001-backend-foundation/contracts/api-v1.md) và [003](../../specs/003-identity-gateway/contracts/identity-gateway-v1.md), kiểm tra config của RC và lệnh bên dưới trước khi xin duyệt triển khai riêng. Chỉ public được dùng `--no-verify-jwt`. Sau triển khai phải xác minh cờ hiệu lực public false, private true và kiểm tra G8. Dừng nếu lệch, không tắt xác thực để xử lý lỗi.
 
 ```powershell
 & $cli --workdir $root functions deploy api-v1-public "--remote=$ref" --use-api --no-verify-jwt --import-map supabase/functions/deno.json
 # Đối chiếu ref, SHA, trạng thái và quyền trước function tiếp theo
-& $cli --workdir $root functions deploy api-v1-private "--remote=$ref" --use-api --no-verify-jwt --import-map supabase/functions/deno.json
+& $cli --workdir $root functions deploy api-v1-private "--remote=$ref" --use-api --import-map supabase/functions/deno.json
 & $cli --workdir $root functions list "--remote=$ref"
 ```
 
@@ -484,6 +484,73 @@ Measure-P95Ms $firstFrameMs
 ```
 
 Theo [SC2 và SC4](../../specs/006-video-ai/spec.md), P95 danh sách và chi tiết <1.000 ms, frame đầu <3.000 ms, 100% ca biên quota/lỗi/thử lại đúng, so Web và Android, iOS ghi riêng. Không thay số liệu bằng P95 T019 hoặc chỉ tính ca thành công mà bỏ lỗi. Thiếu mẫu, sai quyền hoặc vượt ngưỡng thì giữ T023 mở, dừng phát hành và cô lập build lỗi. Không tự rollback dữ liệu. Lead quyết định GO riêng khi có đủ bằng chứng.
+
+## Phụ lục 13C.1 · Đề xuất để duyệt, chưa thực thi
+
+### A1/A2 · G2 và T011
+
+Dùng bộ PostgreSQL 17.12 đã xác minh tại `D:\PostgreSQL\bin`. Kiểm tra chỉ đọc 13C.1 trả False cho đường dẫn đề xuất trong LOCALAPPDATA. Chưa xác minh mã hóa, ACL hoặc bản thứ hai. Không suy quyền từ ACL passfile. Lead chỉ định một người vận hành và một người kiểm chứng biên bản đã lọc. Chọn hai kho ngoài Git, TEMP và thư mục đồng bộ, trên hai thiết bị độc lập. Bản thứ hai ngoại tuyến, mã hóa riêng, khóa khôi phục cất tách biệt. Chỉ operator có quyền truy cập dữ liệu, tắt kế thừa, không có ACE cho nhóm rộng. Dừng nếu quyền sở hữu, liên kết thư mục hoặc trạng thái đồng bộ chưa rõ.
+
+Lệnh chỉ đọc cho operator trên từng máy sau khi có kho. Chạy từng dòng trong cùng Windows PowerShell, dùng ổ cục bộ đã duyệt. Đối chiếu SID, chủ sở hữu, mọi ACE và thuộc tính đường dẫn cha. Yêu cầu FullyEncrypted, 100%, ProtectionStatus On. Nếu thiếu quyền đọc, nhờ quản trị viên xác nhận, không tự thay đổi cấu hình.
+
+~~~powershell
+$vault = Read-Host 'Đường dẫn tuyệt đối của kho đã duyệt'; if ($vault -notmatch '^[A-Za-z]:[\\/]' -or !(Test-Path -LiteralPath $vault -PathType Container)) { throw 'Kho chưa sẵn sàng' }; [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Get-BitLockerVolume -MountPoint ([IO.Path]::GetPathRoot($vault)) -ErrorAction Stop | Select-Object MountPoint,VolumeStatus,EncryptionPercentage,ProtectionStatus,EncryptionMethod
+$a = Get-Acl -LiteralPath $vault -ErrorAction Stop; $a | Select-Object Owner,AreAccessRulesProtected; $a.Access | Select-Object IdentityReference,FileSystemRights,AccessControlType,IsInherited,InheritanceFlags,PropagationFlags
+$d = Get-Item -LiteralPath $vault -Force -ErrorAction Stop; while ($d) { $d | Select-Object FullName,Attributes,LinkType; $d = $d.Parent }
+~~~
+
+**Đề nghị R1.** RPO tối đa 24 giờ khi Test có ghi, thêm snapshot ngay trước từng đợt thay đổi với mục tiêu mất 0 giao dịch đã xác nhận trong cửa sổ đóng ghi. RTO 4 giờ từ lúc tuyên bố sự cố đến nghiệm thu ứng dụng trên đích có sẵn. Giữ 7 bản ngày và bản trước phát hành 14 ngày hoặc đến khi nghiệm thu nếu muộn hơn. Sau duyệt hủy cả hai bản hết hạn bằng quy trình xóa an toàn theo thiết bị hoặc hủy khóa riêng của bản đó, ghi biên bản. Không xóa khóa dùng chung.
+
+Đóng ghi ứng dụng, Auth, tác vụ nền và thay đổi schema. Đối chiếu đúng Test, TLS, login đọc đủ, journal #1–5, 16 bảng và fixture theo G2. Dùng cùng snapshot nhất quán cho app và bằng chứng journal theo G2. Nếu có ghi chen vào thì dừng. Manifest bảo mật gồm UTC, ref, SHA, phiên bản công cụ, danh sách đối tượng, số dòng, dấu vân tay fixture, chính sách UUID, kích thước và SHA-256 từng tệp. Giữ hash manifest độc lập. Xác minh cả hai bản trước khi mở ghi và trước khi phục hồi. Lệnh đối chiếu từng tệp với manifest đã xác thực sau khi được phép có bản sao:
+
+~~~powershell
+$file = Read-Host 'Tệp cần kiểm'; $expected = Read-Host 'SHA-256 đã duyệt'; if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw 'Sai SHA-256' }
+~~~
+
+**R2–R4.** Duyệt ref Hosted cách ly khác cả nguồn và dự án tích hợp, quota, phí, TLS và phiên bản. Theo [T011](../../supabase/tests/database/restore.md), dựng #1–5 đúng hash, tái lập role và Auth giả giữ UUID, dừng nếu cần ánh xạ chưa duyệt. Nạp dữ liệu app đúng thứ tự FK. Đối chiếu journal với migration đã dựng, không chép đè lịch sử. So số dòng, hash, 5 UUID, ownership, seller, audit, FK/CHECK/UNIQUE, RLS 16/16, ACL và ca từ chối. Chỉ chạy probe ghi có rollback sau duyệt riêng. Đạt khi không có sai lệch, không tác động nguồn và đo được RPO/RTO trong ngưỡng. Diễn tập local không đóng T011 Hosted.
+
+Bản logic không phục hồi đầy đủ Auth, mật khẩu, phiên, role và bí mật cluster, byte Storage, secrets Edge hoặc cấu hình nền tảng. Cần quy trình riêng cho tái đăng nhập, cấp lại bí mật, sao chép object và cấu hình. Không giả định có backup quản lý hay PITR trên Test. [Giới hạn backup Supabase](https://supabase.com/docs/guides/platform/backups).
+
+Ước tính cho fixture nhỏ khi đã có quyền và đích sẵn sàng, 30–60 phút sao lưu và xác minh, 1–3 giờ diễn tập. Nếu mỗi bộ chiếm S, dành ít nhất 9S mỗi kho cho 7 bản ngày, 1 bản phát hành và 1 bản tạm, cộng thêm S mỗi bản giữ lâu. Dự kiến 0 chi phí tăng thêm nếu đã có thiết bị và slot miễn phí, nếu thiếu phải báo giá và duyệt trước. Chưa đo dung lượng hay thời gian thật.
+
+### D2 · G1 trước phát hành
+
+Bằng chứng cũ 15/15 trong Git, 1/15 trên đĩa Windows. Chỉ chạy sau khi Lead duyệt SHA cuối, đường dẫn mới ngoài repo và quyền tạo bản sao riêng. Dùng Windows PowerShell từ gốc nguồn, từng dòng cùng phiên, dừng ngay khi lỗi. Lấy 15 dòng chuẩn từ khối approvedText G1 đã duyệt ở trên tại nguồn tin cậy, không lấy từ bản sao cần kiểm. Không đổi cấu hình Git dùng chung.
+
+~~~powershell
+$ErrorActionPreference = 'Stop'; $src = (Get-Location).Path; $sha = Read-Host 'SHA phát hành đã duyệt'; $rc = Read-Host 'Thư mục RC tuyệt đối chưa tồn tại'; if ($sha -cnotmatch '^[0-9a-f]{40}$' -or $rc -notmatch '^[a-zA-Z]:[\\/]' -or (Test-Path -LiteralPath $rc) -or [IO.Path]::GetFullPath($rc).StartsWith(($src + '\'),[StringComparison]::OrdinalIgnoreCase)) { throw 'SHA hoặc đường dẫn RC' }
+$manifest = @(Get-Content -LiteralPath 'docs/plans/SPRINT-12D-2-HOSTED-DEPLOYMENT-PREPARATION.md' | Where-Object { $_ -cmatch '^[0-9]{14}_[a-z0-9_]+\.sql [0-9A-F]{64}$' }); if ($manifest.Count -ne 15) { throw 'Manifest G1' }
+git clone --no-local --no-checkout -- $src $rc; if ($LASTEXITCODE) { throw 'Clone RC' }
+git -C $rc -c core.autocrlf=false -c core.eol=lf checkout --detach $sha; if ($LASTEXITCODE) { throw 'Checkout RC' }
+$head = git -C $rc rev-parse HEAD; if ($LASTEXITCODE -or $head -cne $sha) { throw 'HEAD' }; $dirty = git -C $rc status --porcelain --untracked-files=all; if ($LASTEXITCODE -or $dirty) { throw 'RC chưa sạch' }
+$files = @(Get-ChildItem -LiteralPath (Join-Path $rc 'supabase\migrations') -File -Force -Filter '*.sql' | Sort-Object Name); $actual = @($files | ForEach-Object { $_.Name + ' ' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }); if ($files.Count -ne 15 -or ($actual -join '|') -cne ($manifest -join '|')) { throw 'Sai tên, thứ tự hoặc byte migration' }
+$cli = Read-Host 'Đường dẫn tuyệt đối supabase.exe'; $pin = Read-Host 'SHA-256 binary đã duyệt độc lập'; if ($pin -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash -ne $pin) { throw 'Sai binary CLI' }; $v = & $cli --version; if ($LASTEXITCODE -or "$v".Trim() -cne '3.4.0') { throw 'Sai phiên bản CLI' }
+~~~
+
+Cần pin SHA-256 của chính binary đúng kiến trúc từ [bản phát hành CLI 3.4.0](https://github.com/supabase/cli/releases/tag/v3.4.0). Nếu chỉ công bố hash gói nén, người kiểm chứng độc lập phải kiểm gói trước, giải nén riêng, tính và duyệt hash binary trước lệnh cuối. Thiếu pin thì dừng. Không chuẩn hóa byte khi kiểm, không sửa SQL hoặc manifest để vượt cổng.
+
+### D3 · G7 chỉ là đề xuất
+
+Sau G6, yêu cầu Lead duyệt nguồn dữ liệu giả do nhóm cung cấp, tên, slug duy nhất, mô tả, thuộc tính JSON object, giá VND nguyên dương, tồn nguyên dương, mốc UTC, shop hiện hữu và chủ shop có hồ sơ Seller approved còn hiệu lực. Không tự gán shop hoặc danh tính. Chốt các UUID đề xuất sau khi kiểm không trùng:
+
+| Đối tượng | UUID đề xuất | Kết quả |
+| --- | --- | --- |
+| app.categories | 13c10000-0000-4000-8000-000000000001 | 1 dòng, tên khác rỗng, slug chữ thường không dấu và số ngăn bằng gạch nối, is_active |
+| app.products | 13c10000-0000-4000-8000-000000000002 | 1 dòng thuộc shop và danh mục trên, tên khác rỗng, active, moderation_hidden_at NULL |
+| app.product_images | 13c10000-0000-4000-8000-000000000003 | 1 dòng thuộc sản phẩm trên, position 0 |
+
+Chỉ dùng ảnh nhóm sở hữu hoặc có giấy phép cho phép lưu và hiển thị. Lưu bằng chứng nguồn, tác giả, giấy phép, MIME thực, kích thước, SHA-256 và đường dẫn duy nhất trong smartshop-media riêng tư theo mẫu `shops/<shop_uuid>/products/13c10000-0000-4000-8000-000000000002/<object_uuid>.jpg` hoặc .png. Chốt UUID object và phần mở rộng sau duyệt ảnh. Cần duyệt ghi riêng và xác minh object trước khi công khai.
+
+Sau khi duyệt dữ liệu mới soạn SQL riêng, chốt byte LF, SHA-256 SQL và manifest gồm các giá trị cố định, quyền ảnh, hash ảnh, số dòng trước/sau, executor và kế hoạch gỡ. Duyệt hash manifest độc lập. Sau duyệt thực thi riêng, theo G7 dùng direct Test, journal 15, psql -X -w -v ON_ERROR_STOP=1 --single-transaction. Không cấp quyền runtime. Kiểm fingerprint fixture trước và sau. Chỉ thêm khi cả ba dòng chưa có, tạo sản phẩm draft, gắn ảnh rồi chuyển active trong cùng giao dịch. Nếu đã khớp hoàn toàn thì không ghi, lệch một phần, xung đột ID/slug/path, sai số đếm hoặc phát sinh audit thì rollback. Không replay bootstrap, T010, T019 hay fixture kiểm thử.
+
+G8 kiểm Guest thấy đúng danh mục, sản phẩm còn hàng và ảnh hợp lệ, đối chiếu không đổi identity, seller, shop, audit. Khi gỡ phải duyệt riêng, kiểm lại hash và tham chiếu mới, dừng nếu dữ liệu đã đổi. Chỉ gỡ dòng do lần chạy tạo theo ID ảnh, sản phẩm, danh mục theo thứ tự đó, sau đó gỡ đúng object đã tạo nếu không còn tham chiếu và kiểm tra mồ côi. Không xóa theo prefix.
+
+### C1 · Đã duyệt cục bộ, chờ nghiệm thu Hosted
+
+Quyết định 13C.2 của Project Lead và nhóm thay thế đề xuất 13C.1. Đã đồng bộ 003, config, hướng dẫn video-ai và G6 theo API §2.1 và 001 BF-SR-02. Chưa triển khai.
+
+[Relay Supabase](https://supabase.com/docs/guides/functions/auth-headers) hỗ trợ HS256 và khóa bất đối xứng nhưng API key có thể qua relay. Giữ getClaims, kiểm claims, quyền nghiệp vụ từ DB, role runtime và RLS. Trên Test cần xác minh khóa ký thực, Guest 200, chỉ API key hoặc JWT thiếu, sai cú pháp, giả, hết hạn, sai dự án đều 401 trước DB nghiệp vụ, Buyer vào Seller 403, Seller hợp lệ 200, chặn chéo shop. Kiểm [OPTIONS](https://supabase.com/docs/guides/functions/cors) không JWT, origin được phép và bị chặn, header CORS cả khi lỗi. Phân biệt 401 relay trước handler với JSON Edge UNAUTHENTICATED, kiểm chuẩn hóa phía client theo API, request_id, X-Request-Id và cache khi áp dụng. Chưa có bằng chứng Hosted.
 
 ## Ước lượng và bàn giao
 

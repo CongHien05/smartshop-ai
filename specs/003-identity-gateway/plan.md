@@ -6,7 +6,7 @@
 
 ## Summary
 
-Triển khai migration production RLS `#12` (`20261211180000_identity_shop_rls.sql`) mở quyền tối thiểu cho `app_writer` trên `app.profiles`, `app.user_roles` (chỉ `INSERT role = 'customer'` cho chính actor + `SELECT` vai trò của chính actor), `app.seller_applications` (chỉ `INSERT 'pending'` & `SELECT` của chính Customer) cùng 3 hàm allowlist mới (`app.ensure_profile()`, `app.update_profile(text)`, `app.submit_seller_application()` — nâng tổng allowlist local từ 17 lên 20 hàm) và view công khai `app.public_catalog_shops` thuộc `app_catalog_reader`. Trên lớp Edge, bổ sung `_shared/identity.ts`, mở rộng `_shared/catalog_access.ts` thêm `GET /shops/{id}`, hợp nhất toàn bộ 20 tuyến đã hoàn thiện qua `_shared/gateway.ts` vào hai điểm vào thật `supabase/functions/api-v1-public/index.ts` và `supabase/functions/api-v1-private/index.ts` (`T019`) kèm cờ `verify_jwt: false` trong `supabase/config.jsonc`. Kiểm chứng 100% cục bộ trên PostgreSQL 17.12 + Deno 2.9.8 (bao gồm cạnh tranh 2 kết nối và hồi quy toàn bộ Public Catalog, Cart, Addresses, Checkout, Orders).
+Triển khai migration production RLS `#12` (`20261211180000_identity_shop_rls.sql`) mở quyền tối thiểu cho `app_writer` trên `app.profiles`, `app.user_roles` (chỉ `INSERT role = 'customer'` cho chính actor + `SELECT` vai trò của chính actor), `app.seller_applications` (chỉ `INSERT 'pending'` & `SELECT` của chính Customer) cùng 3 hàm allowlist mới (`app.ensure_profile()`, `app.update_profile(text)`, `app.submit_seller_application()` — nâng tổng allowlist local từ 17 lên 20 hàm) và view công khai `app.public_catalog_shops` thuộc `app_catalog_reader`. Trên lớp Edge, bổ sung `_shared/identity.ts`, mở rộng `_shared/catalog_access.ts` thêm `GET /shops/{id}`, hợp nhất toàn bộ 20 tuyến đã hoàn thiện qua `_shared/gateway.ts` vào hai điểm vào thật `supabase/functions/api-v1-public/index.ts` và `supabase/functions/api-v1-private/index.ts` (`T019`) với `verify_jwt` tắt cho public và bật cho private (13C.2) trong `supabase/config.jsonc`. Kiểm chứng 100% cục bộ trên PostgreSQL 17.12 + Deno 2.9.8 (bao gồm cạnh tranh 2 kết nối và hồi quy toàn bộ Public Catalog, Cart, Addresses, Checkout, Orders).
 
 ## Technical Context
 
@@ -27,7 +27,7 @@ Triển khai migration production RLS `#12` (`20261211180000_identity_shop_rls.s
 | Nguyên tắc Hiến chương | Trước Phase 0 | Sau Phase 1 Design | Bằng chứng thiết kế |
 |---|---|---|---|
 | **I. Đặc tả trước khi viết mã** | PASS | PASS | Đã tạo `spec.md` + checklist chất lượng đạt 100%, `research.md`, `data-model.md`, `contracts/`, `quickstart.md` trước khi viết mã nguồn; dừng chờ Project Lead phê duyệt trước `$speckit-implement`. |
-| **II. Bảo mật & phân quyền ngay từ thiết kế** | PASS | PASS | `app_runtime` giữ 15 barrier & 0 quyền bảng cơ sở; RLS khóa cứng `role = 'customer'` khi init, cấm tự cấp `seller`/`admin`, cấm đọc `reviewed_by`, view `public_catalog_shops` ẩn `owner_id`; `verify_jwt: false` dùng `_shared/auth.ts` xác minh JWT nghiêm ngặt. |
+| **II. Bảo mật & phân quyền ngay từ thiết kế** | PASS | PASS | `app_runtime` giữ 15 barrier & 0 quyền bảng cơ sở; RLS khóa cứng `role = 'customer'` khi init, cấm tự cấp `seller`/`admin`, cấm đọc `reviewed_by`, view `public_catalog_shops` ẩn `owner_id`; private bật `verify_jwt` và vẫn dùng `_shared/auth.ts` xác minh JWT nghiêm ngặt. |
 | **III. Toàn vẹn dữ liệu & giao dịch** | PASS | PASS | Khởi tạo `GET /me` và đăng ký `POST /seller-applications` an toàn cạnh tranh 2 kết nối qua `ON CONFLICT` và partial unique index `23505`; không ảnh hưởng luồng Checkout/Orders đã kiểm chứng. |
 | **IV. AI tư vấn** | N/A | N/A | Ngoài phạm vi Sprint 7; `POST /ai/chat` giữ fail-closed `503` sau JWT trên `api-v1-private`. |
 | **V. Đồng nhất đa nền tảng** | PASS | PASS | Tuân thủ tuyệt đối hợp đồng API v1.0 đã duyệt qua `router.ts` (`81/81` contract tests) cho cả Web và Expo. |
@@ -57,7 +57,7 @@ specs/003-identity-gateway/
 
 ```text
 supabase/
-├── config.jsonc                           # Thêm functions.api-v1-public & api-v1-private (verify_jwt: false)
+├── config.jsonc                           # verify_jwt theo API §2.1, public false và private true
 ├── migrations/
 │   └── 20261211180000_identity_shop_rls.sql
 ├── functions/

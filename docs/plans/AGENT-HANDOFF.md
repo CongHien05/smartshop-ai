@@ -1,6 +1,52 @@
-# Bàn giao 006-video-ai · Sprint 12D.2 · 19/12/2026
+# Bàn giao SmartShop AI · Cuối phiên chiều 19/12/2026 · Hosted NO-GO
 
-## Trạng thái hiện hành · REVIEW · Hosted NO-GO
+## Sprint 13C.4 · Điểm tiếp tục hiện hành
+
+**Hosted NO-GO.** Lead và nhóm đã duyệt ngoại lệ G2 có điều kiện cho đúng một đợt #6–15 trên smartshop-ai-migration-test. Chỉ áp dụng nếu xác minh toàn bộ dữ liệu là fixture có thể dựng lại. Chấp nhận mất trạng thái ngoài fixture và khả năng ánh xạ lại UUID Auth. Thay yêu cầu snapshot, bản thứ hai, retention, diễn tập snapshot và đo RPO/RTO bằng T010 và quy trình tái tạo đã kiểm chứng. Không áp dụng cho dữ liệu thật, môi trường khác hoặc đợt sau. T011 Hosted vẫn NOT VERIFIED.
+
+Tiếp theo xin duyệt [lệnh A2 chỉ đọc, D2 và đề xuất D3](BACKEND-STATE.md#sprint-13c4). Cần xác nhận đích cách ly, chưa được kết nối Test. Dùng SHA checkpoint sau khi đối chiếu upstream, không dùng migration CRLF. Mỗi bước ghi và triển khai cần duyệt riêng. Giữ P0 mô hình gợi ý, gồm TF-IDF với cosine, các mô hình đối chứng, SVD, mô hình lai, đánh giá độc lập và tích hợp Research Lab trên Web/Mobile. Không dùng bộ một sản phẩm để huấn luyện.
+
+## Sprint 13C.3 · Điều chỉnh phạm vi theo hạn P0
+
+**Hosted NO-GO.** Lead hoãn Google Drive, không cài công cụ mã hóa hoặc bật BitLocker. Tạm dừng các lệnh tạo kho bên dưới. Không tạo dump rõ. Có thể tái tạo demo #1–5 từ Git và fixture giả, nhưng không khôi phục nguyên trạng Test theo thời điểm. Bằng chứng T010 cục bộ được giữ nguyên. T011 Hosted vẫn NOT VERIFIED.
+
+**Tiếp theo** trình Lead và nhóm [một quyết định về G2 cho Test](BACKEND-STATE.md#sprint-13c3-min). Trước khi được duyệt chỉ chuẩn bị cục bộ. Nếu duyệt, xin phép kiểm tra chỉ đọc Test, dừng nếu có dữ liệu ngoài fixture hoặc yêu cầu giữ nguyên UUID chưa giải quyết. Không chạy bootstrap trên Test hiện hữu. D2, D3 và mọi thao tác Hosted hoặc Git vẫn cần duyệt riêng.
+
+Ưu tiên đặc tả P0 gợi ý sản phẩm và chuẩn bị dữ liệu ngay khi được giao trong lúc chờ Hosted. Giữ lộ trình 13C–17 bên dưới. Chưa commit 11 tệp, chưa có SHA checkpoint mới để đối chiếu remote.
+
+## Sprint 13C.3 · Lịch sử kiểm tra kho trước khi điều chỉnh
+
+**G2 dừng tại bước xác minh mã hóa.** Lead xác nhận chỉ tài khoản Windows ADMIN vận hành kho. Chưa tạo Backups, chưa sửa ACL, chưa kết nối Test hoặc sao lưu. Kiểm tra BitLocker bị từ chối quyền. Xem [bằng chứng và lệnh B chờ duyệt](BACKEND-STATE.md#sprint-13c3). Lead tự tải bản mã đã kiểm hash lên Google Drive / My Drive / SmartShopAI-Backups, không cấp quyền truy cập tài khoản ngoài hoặc tải tự động. Chưa có bản thứ hai.
+
+Tiếp theo xác minh mã hóa ổ C và cơ chế mã hóa tệp độc lập trước khi ghi dữ liệu. Chờ duyệt lệnh tạo kho. Duyệt riêng lệnh đọc Test và diễn tập local. T011 Hosted vẫn mở. Giữ 11 tệp sửa chưa stage, B1/C1/D1, quyết định P0 và lộ trình 13C–17 bên dưới. Hosted NO-GO.
+
+## Sprint 13C.2 · Lịch sử
+
+Project Lead và nhóm đã duyệt C1 cục bộ. Public giữ Guest và `verify_jwt=false`, private bật `verify_jwt=true`, tiếp tục xác thực trong handler và phân quyền từ DB. [Bằng chứng 13C.2](BACKEND-STATE.md#sprint-13c2). Chưa xác minh relay Hosted. Giữ cả 11 tệp chưa stage. Tiếp theo chốt A2, D2, D3 riêng và chuẩn bị đặc tả P0 sau khi được giao. Không triển khai từ lệnh private cũ.
+
+**Quyết định P0 đã duyệt, chờ Spec Kit.** B phụ trách dữ liệu, huấn luyện tái lập, đánh giá độc lập, tích hợp backend và frontend cho mô hình gợi ý sản phẩm thực. So sánh độ phổ biến, nội dung TF-IDF và độ tương đồng, lọc cộng tác SVD và mô hình lai. Lưu mô hình và bằng chứng thí nghiệm, tích hợp AI Research Lab, tận dụng FairFeed, IntentPilot và giao diện gợi ý hiện hữu khi phù hợp. A tiếp tục UI/UX. Xếp hạng video cá nhân và gói theo ngân sách có điều kiện. Loại trừ huấn luyện và tinh chỉnh LLM.
+
+Lộ trình đến 21/12/2026 còn mở. 13C chuẩn bị backend và Hosted → 13D triển khai Hosted → 14 tích hợp frontend và backend → 15 huấn luyện và đánh giá → 16 tích hợp gợi ý và kiểm thử E2E cuối → 17 rà soát phát hành và xét hợp nhất PR #22.
+
+## Sprint 13C.1 · Lịch sử
+
+Lead đã duyệt phạm vi cục bộ. B1/D1 đã sửa hai loader và kiểm thử ngoại tuyến, 138 đạt, 0 lỗi, 74 bỏ qua. [Bằng chứng và trạng thái Git](BACKEND-STATE.md#sprint-13c1). Giữ nguyên hai checkpoint cũ và bốn tệp thay đổi bổ sung, chưa stage. Không chạy lại Q3, T019 hay bootstrap.
+
+**Tiếp theo** trình nhóm quyết định C1 và Lead chốt R1/R2 theo [phụ lục 13C.1](SPRINT-12D-2-HOSTED-DEPLOYMENT-PREPARATION.md). D2 và D3 mới có đề xuất. Test vẫn #1–5, chưa chạy #6–15. Hosted NO-GO. Chưa có quyền thao tác Git, backup, restore, triển khai, gọi provider hay ghi dữ liệu.
+
+## Sprint 13B–13C · Lịch sử
+
+Nhánh `feat/fullstack-integration`, HEAD `90afaedb0b5374679f07f0a304f4f21a9f2d8a26`, PR nháp #22. Cây làm việc sạch trước khi ghi checkpoint vào hai tệp bàn giao. Hạn chốt P0 ngày 21/12/2026. Các nhánh, SHA và lệnh khôi phục phiên từ 12D.2 trở về trước bên dưới chỉ dùng để tra cứu lịch sử.
+
+**13B · Lead đã nghiệm thu.** Web và Mobile khởi động thủ công thành công. Web TypeScript và production build exit 0, tạo 56/56 trang, ESLint 0 lỗi và 20 cảnh báo. Mobile TypeScript, ESLint và Expo web export đều exit 0. Lead xác nhận Git toàn vẹn. Tích hợp FE–BE trên Hosted và T023 vẫn mở.
+
+**13C · Đã điều tra, chưa sửa.** Bộ PostgreSQL 17.12 tại `D:\PostgreSQL\bin` có cả `pg_dump` và `pg_restore`. Chưa xác minh mã hóa và ACL kho sao lưu. Loader private chỉ đọc publishable key số ít. Cờ JWT private của 003/config mâu thuẫn với API/001. F1 liên quan đến pool DB thực dùng, F2 liên quan đến CRLF của 14 migration. Hồi quy xác thực ngoại tuyến đạt 20, lỗi 0, bỏ qua 1. Xem [bằng chứng, quyết định A1–D3 và ma trận G1–G11](BACKEND-STATE.md#sprint-13c).
+
+**Tiếp theo · Sprint 13C.1 — Approved Local Blocker Remediation.** Tất cả quyết định A1–D3 đang chờ Lead. Tên sprint không cấp quyền thực hiện. Sau khi có quyết định bằng văn bản, chỉ xử lý hạng mục local được duyệt theo Spec Kit hiện có, cập nhật tài liệu liên quan trước khi sửa mã và kiểm thử hồi quy. Đề xuất giữ public `verify_jwt=false`, bật private `true` và giữ kiểm tra JWT trong handler, chờ nhóm xem xét.
+
+Giữ nguyên 38/38 handler local, Q5, Q3 và Q4/T019 32/32 đã nghiệm thu. Không chạy lại benchmark, không seed lại T010. Bảo toàn fixture identity, seller và audit. Mỗi thao tác Hosted, backup, restore, migration, sử dụng provider hoặc ghi Git cần phê duyệt riêng.
+
+## Lịch sử · Sprint 12D.2 · REVIEW · Hosted NO-GO
 
 Đã soạn [runbook Sprint 12D.2](SPRINT-12D-2-HOSTED-DEPLOYMENT-PREPARATION.md) theo 11 cổng riêng. Giữ nguyên checkpoint 12C.1 bên dưới làm lịch sử. Đọc runbook và BACKEND-STATE trước khi tiếp tục. Không chạy lại 12D.2 hoặc coi lệnh đề xuất là phê duyệt. Duy nhất Test `fflaqgakytndxbmrhlkt`, bảo toàn fixture identity/seller. Không tái kiểm Hosted, không chạy acceptance hay gọi provider trong sprint này.
 

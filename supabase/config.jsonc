@@ -11,9 +11,9 @@
     "api-v1-public": {
       "verify_jwt": false
     },
-    // Private surface enforces ES256/RS256 JWKS verification in _shared/auth.ts (31 routes).
+    // Cả 31 tuyến private vẫn xác minh JWT độc lập trong _shared/auth.ts sau relay.
     "api-v1-private": {
-      "verify_jwt": false
+      "verify_jwt": true
     }
   }
 }

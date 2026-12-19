@@ -23,7 +23,7 @@
 - Mọi tuyến Private gửi tới `api-v1-public` trả `404 NOT_FOUND`.
 
 ### `supabase/functions/api-v1-private/index.ts`
-- **Cấu hình `supabase/config.jsonc`:** `"api-v1-private": { "verify_jwt": false }` (xác minh JWT hoàn toàn bởi `_shared/auth.ts`).
+- **Cấu hình `supabase/config.jsonc`** dùng `"api-v1-private": { "verify_jwt": true }` theo API §2.1 và 001 BF-SR-02. Sau relay, `_shared/auth.ts` vẫn bắt buộc xác minh JWT người dùng bằng `getClaims()` và kiểm tra claims. Khóa `apikey` không xác lập danh tính. Thiếu JWT hợp lệ phải trả 401 trước khi truy cập DB nghiệp vụ. Quyền lấy từ DB, giữ `app_runtime` và RLS theo giao dịch.
 - **Base path:** `"/api-v1-private"`.
 - **Biến môi trường:** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SMARTSHOP_DB_URL` (hoặc `SUPABASE_DB_URL`), `SMARTSHOP_CURSOR_SECRET`, `SMARTSHOP_QUOTE_SECRET`, `SMARTSHOP_ALLOWED_ORIGINS` (CSV, tùy chọn).
 - **31 tuyến Private trên bề mặt:**

@@ -68,7 +68,7 @@ Sau khi chạy tới `#15`, chạy kiểm tra chỉ-đọc `supabase/tests/datab
 
 1. **Cấu hình `supabase/config.jsonc`:**
    - `api.schemas = ["public", "graphql_public"]` — xác nhận trên Hosted Dashboard (`Settings -> API -> Exposed schemas`) **không** có schema `app` để chặn hoàn toàn truy cập PostgREST trực tiếp vào 16 bảng nghiệp vụ.
-   - Hai function `api-v1-public` (7 tuyến `PUB`) và `api-v1-private` (31 tuyến cần JWT) đều đặt `"verify_jwt": false` ở cổng relay Supabase để tự xác thực JWKS `ES256`/`RS256` chuẩn xác trong `_shared/auth.ts` và trả đúng phong bì lỗi chuẩn `{ error: { code, message, request_id } }`.
+   - Theo C1, giữ `verify_jwt=false` cho `api-v1-public` (7 tuyến Guest), bật `verify_jwt=true` cho `api-v1-private` (31 tuyến cần JWT). Không tắt relay private khi triển khai. Handler vẫn xác minh JWT độc lập và kiểm quyền từ DB. Khi relay trả 401 trước handler, kiểm chuẩn hóa lỗi theo API §6 và CORS theo G8. Chưa xác minh Hosted.
 2. **Kiểm tra tĩnh trước khi đóng gói bundle:**
    - `deno check --config supabase/functions/deno.json supabase/functions/api-v1-public/index.ts supabase/functions/api-v1-private/index.ts` → `exit 0`.
    - `deno lint --config supabase/functions/deno.json supabase/functions supabase/tests/edge` → `exit 0`.
@@ -123,7 +123,7 @@ Invoke-WebRequest -Method Get -Uri "$BasePub/categories" -UseBasicParsing | Sele
 Invoke-WebRequest -Method Get -Uri "$BasePub/products?limit=5" -UseBasicParsing | Select-Object StatusCode
 Invoke-WebRequest -Method Get -Uri "$BasePub/videos/feed?limit=5" -UseBasicParsing | Select-Object StatusCode
 
-# 2. Chặn truy cập trái phép vào tuyến Private khi không có JWT (kỳ vọng HTTP 401 UNAUTHENTICATED)
+# 2. Thiếu JWT phải trả 401. Handler trả UNAUTHENTICATED, lỗi relay có thể thiếu phong bì API.
 try {
   Invoke-WebRequest -Method Get -Uri "$BasePriv/me" -UseBasicParsing
 } catch {
@@ -162,6 +162,6 @@ Tuân thủ runbook nền tảng `supabase/tests/database/restore.md` (`R1`–`R
    - Xóa hoặc thu hồi secret `SMARTSHOP_GEMINI_API_KEY` → `POST /ai/chat` lập tức đóng an toàn `503 AI_UNAVAILABLE`, **không** ảnh hưởng 37 tuyến còn lại (Catalog, Cart, Checkout, Orders, Admin, Video đều hoạt động bình thường).
    - Nếu Redis Q3 gặp sự cố khẩn cấp: hệ thống tự đóng an toàn `503 SERVICE_UNAVAILABLE` trên các tuyến ghi có hạn mức mà không làm lộ dữ liệu hay cho phép spam không kiểm soát.
 3. **Rollback Edge Functions:**
-   - Redeploy bản bundle từ commit baseline đã ghim (`supabase functions deploy api-v1-public` / `api-v1-private`); Edge Functions hoàn toàn phi trạng thái (stateless).
+   - Chỉ triển khai lại sau phê duyệt riêng theo G6 từ bản đã ghim tương thích với C1. Kiểm tra cờ hiệu lực public false và private true. Nếu bản cũ tắt xác minh JWT private, cô lập điểm vào và xin quyết định.
 4. **Phục hồi Database khi cần quay lui toàn bộ (`Pause & Rebuild` hoặc `Logical Restore`):**
    - Không chạy script `DROP` tự phát trên môi trường đang có lỗi để giữ nguyên bằng chứng. Thực hiện nạp lại trên project đích cách ly từ 15 migrations chuẩn trong Git + bản sao dữ liệu logic đã chụp ở bước 1 theo đúng trình tự `restore.md`.

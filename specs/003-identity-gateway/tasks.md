@@ -4,6 +4,20 @@ description: "Danh sách nhiệm vụ triển khai cho tính năng 003-identity-
 
 # Tasks: Hồ sơ danh tính, Đăng ký Seller, Trang cửa hàng & Điểm vào API v1
 
+## Sprint 13C.2 · Đồng bộ xác thực theo phê duyệt của Project Lead và nhóm
+
+- [X] C1 · API §2.1, §6, 001 BF-SR-02, 003 T001/T019. Đồng bộ hợp đồng, kế hoạch, nghiên cứu, config và hướng dẫn G6. Kiểm tra cờ, Guest, JWT, quyền, CORS, B1/D1 và bộ Edge ngoại tuyến. [Bằng chứng cục bộ](../../docs/plans/BACKEND-STATE.md#sprint-13c2).
+- [ ] C1 Hosted · Chờ kiểm tra relay, khóa ký, lỗi 401, CORS và quyền thực trên Hosted theo G8 của runbook 12D.2 (001 T016).
+
+## Sprint 13C.1 · Sửa cấu hình cục bộ theo phê duyệt của Lead
+
+Đối chiếu API §2.1, 001 BF-SR-02, T014/T015, 003 T001/T019 và 006 T022. Giới hạn ở khởi tạo trong `supabase/functions/_shared/gateway.ts`. Kiểm thử qua hai loader thật trong `supabase/tests/edge/identity_gateway_access_test.ts`, chạy lại auth, db_context và bộ Edge ngoại tuyến. Giữ nguyên hợp đồng, cờ JWT và quyền DB. C1 cần nhóm duyệt riêng.
+
+- [X] B1 · Chọn khóa công khai mặc định từ từ điển, chỉ dùng biến đơn khi thiếu biến số nhiều. Kiểm tra cấu hình hợp lệ, thiếu, sai kiểu, mâu thuẫn và đặc quyền, bảo đảm lỗi 503 không lộ khóa.
+- [X] D1 · Buộc cả hai loader dùng SMARTSHOP_DB_URL và createRuntimePool. Kiểm tra thiếu URL, chỉ có URL nền tảng, sai role, ghi đè TLS, tùy chọn pool và bảo vệ giao dịch.
+
+Bằng chứng 13C.1 trong [BACKEND-STATE](../../docs/plans/BACKEND-STATE.md#sprint-13c1). Năm ca B1/D1 đạt ngoại tuyến. Chưa xác minh kết nối TLS, role hay giao dịch trên Hosted.
+
 **Input**: Tài liệu thiết kế tại `/specs/003-identity-gateway/`  
 **Prerequisites**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/identity-gateway-v1.md](contracts/identity-gateway-v1.md), [quickstart.md](quickstart.md)
 
@@ -21,7 +35,7 @@ description: "Danh sách nhiệm vụ triển khai cho tính năng 003-identity-
 
 **Purpose**: Chuẩn bị cấu hình Edge Functions và rà ranh giới baseline trước khi thêm migration `#12`.
 
-- [x] T001 Khai báo hai điểm vào `api-v1-public` và `api-v1-private` với cờ `"verify_jwt": false` theo hợp đồng `contracts/identity-gateway-v1.md` trong `supabase/config.jsonc`
+- [x] T001 Khai báo hai điểm vào trong `supabase/config.jsonc` theo `contracts/identity-gateway-v1.md`. Từ 13C.2, `verify_jwt` giữ `false` cho `api-v1-public` và chuyển sang `true` cho `api-v1-private`.
 
 ---
 
