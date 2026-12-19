@@ -1,0 +1,649 @@
+// ============================================================
+// SMARTSHOP AI MOBILE — RECOMMENDATION, TRUSTLENS, COMPARE,
+// INTENTPILOT & EVALUATION ENGINE (DETERMINISTIC DEMO)
+// ============================================================
+
+import type {
+  ProductDetail,
+  TrustLensClaim,
+  FairFeedControls,
+  AiAnswer,
+} from './types';
+import {
+  MOCK_PRODUCTS,
+  MOCK_CATEGORIES,
+  MOCK_SHOPS,
+  MOCK_VIDEOS,
+  MOCK_TRUSTLENS_CLAIMS,
+} from './mocks/catalog';
+
+export interface VideoSignal {
+  videoId: string;
+  categoryIds: string[];
+  productIds: string[];
+  watchSeconds: number;
+  durationSeconds: number;
+  completed: boolean;
+  skipped: boolean;
+  liked: boolean;
+  productClickedIds: string[];
+}
+
+export const DEFAULT_FAIRFEED: FairFeedControls = {
+  personalRelevance: 1.0,
+  priceSuitability: 1.0,
+  discoveryDiversity: 1.0,
+  evidenceQuality: 1.0,
+  repetitionAvoidance: 1.0,
+};
+
+export const REQUIREMENT_OPTIONS: { id: string; label: string; keywords: string[] }[] = [
+  { id: 'waterproof', label: 'Chống nước / Kháng nước', keywords: ['chống nước', 'kháng nước', 'ipx7', '5atm', 'chống thấm'] },
+  { id: 'long_battery', label: 'Pin lâu / Thời lượng cao', keywords: ['pin', 'giờ', 'ngày', 'usb'] },
+  { id: 'lightweight', label: 'Nhẹ, dễ mang theo', keywords: ['nhẹ', 'mini', '280g', '150g', 'compact'] },
+  { id: 'sports_ready', label: 'Thể thao / Chạy bộ', keywords: ['thể thao', 'chạy bộ', 'gym', 'hiit', 'cardio', 'jogger'] },
+  { id: 'work_study', label: 'Học online / Làm việc', keywords: ['làm việc', 'laptop', 'bảo vệ mắt', 'học', 'usb'] },
+];
+
+export interface FeatureContribution {
+  key: string;
+  label: string;
+  points: number;
+  detail: string;
+}
+
+export interface RecommendedProductItem {
+  product: ProductDetail;
+  rawScore: number;
+  score: number; // 0..1
+  reason: string;
+  matchedCategory: string;
+  contributions: FeatureContribution[];
+  budgetStatus: 'within' | 'slightly_over' | 'over' | 'unset';
+  missingInfo: string[];
+}
+
+export function getClaimsForVideo(videoId: string): TrustLensClaim[] {
+  return MOCK_TRUSTLENS_CLAIMS.filter((c) => c.videoId === videoId).sort(
+    (a, b) => a.timestampSeconds - b.timestampSeconds
+  );
+}
+
+export function getClaimsForProduct(productId: string): TrustLensClaim[] {
+  return MOCK_TRUSTLENS_CLAIMS.filter((c) => c.productId === productId).sort(
+    (a, b) => a.timestampSeconds - b.timestampSeconds
+  );
+}
+
+export function getEvidenceQualityScore(productId: string): number {
+  const claims = getClaimsForProduct(productId);
+  if (claims.length === 0) return 0;
+  const supported = claims.filter((c) => c.verificationStatus === 'supported').length;
+  const contradicted = claims.filter((c) => c.verificationStatus === 'contradicted').length;
+  return Math.max(0, supported * 1.2 - contradicted * 1.5);
+}
+
+function searchText(p: ProductDetail): string {
+  const attrs = Object.values(p.attributes ?? {})
+    .map((v) => (Array.isArray(v) ? v.join(' ') : String(v)))
+    .join(' ');
+  return `${p.name} ${p.description ?? ''} ${attrs}`.toLowerCase();
+}
+
+export function computeRecommendations(params: {
+  catalog?: ProductDetail[];
+  signals: VideoSignal[];
+  consentGranted: boolean;
+  preferredCategoryIds: string[];
+  budgetLimitVnd: number | null;
+  mustHaveRequirements?: string[];
+  fairFeed?: FairFeedControls;
+  limit?: number;
+}): RecommendedProductItem[] {
+  const catalog = (params.catalog ?? MOCK_PRODUCTS).filter((p) => p.in_stock);
+  if (catalog.length === 0) return [];
+
+  const ff = params.fairFeed ?? DEFAULT_FAIRFEED;
+  const limit = params.limit ?? 5;
+  const activeSignals = params.consentGranted ? params.signals : [];
+
+  const catAffinity = new Map<string, number>();
+  const directScore = new Map<string, number>();
+  const contribsMap = new Map<string, FeatureContribution[]>();
+
+  for (const sig of activeSignals) {
+    const ratio = sig.durationSeconds > 0 ? Math.min(sig.watchSeconds / sig.durationSeconds, 1) : 0;
+    let vidPts = ratio * 2.0;
+    if (sig.completed) vidPts += 2.5;
+    if (sig.liked) vidPts += 3.0;
+    if (sig.skipped) vidPts -= 1.5;
+
+    for (const cId of sig.categoryIds) {
+      catAffinity.set(cId, (catAffinity.get(cId) ?? 0) + vidPts);
+    }
+
+    for (const pid of sig.productIds) {
+      directScore.set(pid, (directScore.get(pid) ?? 0) + vidPts);
+      const list = contribsMap.get(pid) ?? [];
+      if (sig.liked) {
+        list.push({ key: `like-${sig.videoId}`, label: 'Thích video', points: 3.0, detail: `Thích video ${sig.videoId}` });
+      }
+      if (sig.completed) {
+        list.push({ key: `comp-${sig.videoId}`, label: 'Xem hết video', points: 2.5, detail: `Xem trọn vẹn video ${sig.videoId}` });
+      }
+      if (sig.skipped) {
+        list.push({ key: `skip-${sig.videoId}`, label: 'Lướt bỏ nhanh', points: -1.5, detail: `Lướt qua video ${sig.videoId} < 3s` });
+      }
+      contribsMap.set(pid, list);
+    }
+
+    for (const cid of sig.productClickedIds) {
+      directScore.set(cid, (directScore.get(cid) ?? 0) + 5.0);
+      const list = contribsMap.get(cid) ?? [];
+      list.push({ key: `click-${sig.videoId}`, label: 'Mở sản phẩm từ video', points: 5.0, detail: `Mở xem sản phẩm từ video ${sig.videoId}` });
+      contribsMap.set(cid, list);
+    }
+  }
+
+  const prelim: RecommendedProductItem[] = catalog.map((product) => {
+    const contributions: FeatureContribution[] = (contribsMap.get(product.id) ?? []).map((c) => ({
+      ...c,
+      points: Math.round(c.points * ff.personalRelevance * 100) / 100,
+    }));
+    let rawScore = Math.round((directScore.get(product.id) ?? 0) * ff.personalRelevance * 100) / 100;
+
+    const cat = MOCK_CATEGORIES.find((c) => c.id === product.category_id);
+
+    if (params.preferredCategoryIds.includes(product.category_id)) {
+      const pts = Math.round(3.5 * ff.personalRelevance * 100) / 100;
+      rawScore += pts;
+      contributions.push({
+        key: 'pref-cat',
+        label: 'Danh mục quan tâm',
+        points: pts,
+        detail: `Thuộc danh mục "${cat?.name ?? ''}" bạn đã chọn`,
+      });
+    }
+
+    const aff = (catAffinity.get(product.category_id) ?? 0) * 0.6 * ff.personalRelevance;
+    if (aff > 0.1 && !directScore.has(product.id)) {
+      const pts = Math.round(aff * 100) / 100;
+      rawScore += pts;
+      contributions.push({
+        key: 'cat-aff',
+        label: 'Cùng danh mục video đã xem',
+        points: pts,
+        detail: `Liên quan đến danh mục "${cat?.name ?? ''}"`,
+      });
+    }
+
+    const evPts = Math.round(getEvidenceQualityScore(product.id) * ff.evidenceQuality * 100) / 100;
+    if (evPts > 0 && ff.evidenceQuality > 0) {
+      rawScore += evPts;
+      contributions.push({
+        key: 'trustlens-ev',
+        label: 'Chất lượng bằng chứng TrustLens',
+        points: evPts,
+        detail: 'Có bằng chứng được chứng minh trong video/catalog',
+      });
+    }
+
+    let budgetStatus: RecommendedProductItem['budgetStatus'] = 'unset';
+    if (params.budgetLimitVnd !== null && params.budgetLimitVnd > 0) {
+      const price = Number(product.price_amount);
+      if (price <= params.budgetLimitVnd) {
+        budgetStatus = 'within';
+        const pts = Math.round(2.0 * ff.priceSuitability * 100) / 100;
+        rawScore += pts;
+        contributions.push({ key: 'budget-ok', label: 'Phù hợp ngân sách', points: pts, detail: 'Nằm trong giới hạn ngân sách' });
+      } else if (price <= params.budgetLimitVnd * 1.2) {
+        budgetStatus = 'slightly_over';
+        const pts = Math.round(-1.0 * ff.priceSuitability * 100) / 100;
+        rawScore += pts;
+        contributions.push({ key: 'budget-near', label: 'Vượt nhẹ ngân sách', points: pts, detail: 'Cao hơn ngân sách tối đa <= 20%' });
+      } else {
+        budgetStatus = 'over';
+        const pts = Math.round(-3.5 * ff.priceSuitability * 100) / 100;
+        rawScore += pts;
+        contributions.push({ key: 'budget-over', label: 'Vượt ngân sách', points: pts, detail: 'Vượt quá 20% ngân sách đặt ra' });
+      }
+    }
+
+    const txt = searchText(product);
+    for (const reqId of params.mustHaveRequirements ?? []) {
+      const opt = REQUIREMENT_OPTIONS.find((o) => o.id === reqId);
+      if (opt && opt.keywords.some((kw) => txt.includes(kw))) {
+        rawScore += 1.5;
+        contributions.push({ key: `req-${reqId}`, label: `Khớp: ${opt.label}`, points: 1.5, detail: `Thông số khớp "${opt.label}"` });
+      }
+    }
+
+    if (contributions.length === 0) {
+      rawScore += 0.5;
+      contributions.push({
+        key: 'cold-start',
+        label: 'Gợi ý phổ biến (Cold-start)',
+        points: 0.5,
+        detail: params.consentGranted ? 'Chưa đủ tín hiệu xem video' : 'Cá nhân hóa đang tắt (mặc định)',
+      });
+    }
+
+    const missingInfo: string[] = [];
+    if (!product.attributes || !('brand' in product.attributes)) missingInfo.push('Thương hiệu');
+    if (getClaimsForProduct(product.id).length === 0) missingInfo.push('Bằng chứng video');
+
+    const pos = contributions.filter((c) => c.points > 0);
+    const reason =
+      pos.length > 0
+        ? `Gợi ý vì: ${pos.slice(0, 2).map((c) => c.detail).join('; ')}.`
+        : 'Sản phẩm còn hàng trong danh mục.';
+
+    return {
+      product,
+      rawScore: Math.round(rawScore * 100) / 100,
+      score: Math.max(0, Math.min(Math.round((rawScore / 12) * 100) / 100, 1)),
+      reason,
+      matchedCategory: cat?.name ?? 'Khác',
+      contributions,
+      budgetStatus,
+      missingInfo,
+    };
+  });
+
+  prelim.sort((a, b) => b.rawScore - a.rawScore || a.product.id.localeCompare(b.product.id));
+
+  const seenCats = new Map<string, number>();
+  const diversified = prelim.map((item) => {
+    const cnt = seenCats.get(item.product.category_id) ?? 0;
+    seenCats.set(item.product.category_id, cnt + 1);
+    let adj = item.rawScore;
+    const extras = [...item.contributions];
+
+    if (cnt === 0 && ff.discoveryDiversity > 1.0) {
+      const b = Math.round((ff.discoveryDiversity - 1.0) * 1.2 * 100) / 100;
+      adj = Math.round((adj + b) * 100) / 100;
+      extras.push({ key: 'ff-div', label: 'Khám phá đa dạng (FairFeed)', points: b, detail: 'Ưu tiên danh mục mới' });
+    }
+    if (cnt >= 2 && adj > 0.5) {
+      const p = Math.round(-0.8 * ff.repetitionAvoidance * 100) / 100;
+      adj = Math.round((adj + p) * 100) / 100;
+      extras.push({ key: 'ff-rep', label: 'Tránh lặp danh mục (FairFeed)', points: p, detail: 'Giảm lặp cùng danh mục' });
+    }
+
+    return {
+      ...item,
+      rawScore: adj,
+      score: Math.max(0, Math.min(Math.round((adj / 12) * 100) / 100, 1)),
+      contributions: extras,
+    };
+  });
+
+  diversified.sort((a, b) => b.rawScore - a.rawScore || a.product.id.localeCompare(b.product.id));
+  return diversified.slice(0, limit);
+}
+
+// ---- Contextual Demo AI Chat ----
+
+export function buildDemoAiAnswer(
+  question: string,
+  budgetLimitVnd: number | null,
+  catalog: ProductDetail[] = MOCK_PRODUCTS
+): AiAnswer {
+  const q = question.toLowerCase().trim();
+  let maxPrice = budgetLimitVnd;
+  const kMatch = q.match(/dưới\s+(\d+)\s*k/);
+  const trMatch = q.match(/dưới\s+(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/);
+  if (kMatch) maxPrice = Number(kMatch[1]) * 1000;
+  else if (trMatch) maxPrice = Math.round(Number(trMatch[1].replace(',', '.')) * 1_000_000);
+
+  const tokens = q
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !['dưới', 'cho', 'tôi', 'cần', 'tìm', 'mua', 'sản', 'phẩm', 'giá', 'triệu'].includes(t));
+
+  const hits = catalog.filter((p) => p.in_stock)
+    .map((p) => {
+      const txt = searchText(p);
+      const count = tokens.reduce((s, tk) => (txt.includes(tk) ? s + 1 : s), 0);
+      const okPrice = maxPrice === null || Number(p.price_amount) <= maxPrice;
+      return { p, count, okPrice };
+    })
+    .filter((x) => (tokens.length > 0 ? x.count > 0 : true) && x.okPrice)
+    .sort((a, b) => b.count - a.count || Number(a.p.price_amount) - Number(b.p.price_amount));
+
+  if (hits.length === 0) {
+    return {
+      status: 'no_match',
+      message: `Không tìm thấy sản phẩm còn hàng khớp "${question}" trong danh mục Demo.`,
+      products: [],
+    };
+  }
+
+  return {
+    status: 'answered',
+    message: `Tìm thấy ${Math.min(4, hits.length)} sản phẩm còn hàng phù hợp với "${question}"${maxPrice ? ` (ngân sách ≤ ${maxPrice.toLocaleString('vi-VN')} ₫)` : ''}.`,
+    products: hits.slice(0, 4).map(({ p }) => ({
+      id: p.id,
+      name: p.name,
+      price_amount: p.price_amount,
+      currency: 'VND',
+      in_stock: p.in_stock,
+    })),
+  };
+}
+
+// ---- IntentPilot Mission Planner ----
+
+export interface MissionPlanResult {
+  budgetVnd: number | null;
+  selected: ProductDetail[];
+  totalVnd: number;
+  withinBudget: boolean | null;
+  unfulfilledNeeds: string[];
+  tradeOffs: string[];
+  sellerGroups: { shopId: string; shopName: string; products: ProductDetail[]; subtotalVnd: number }[];
+}
+
+export function planMobileShoppingMission(params: {
+  missionText: string;
+  budgetVnd: number | null;
+  mustHaveRequirements: string[];
+  catalog?: ProductDetail[];
+}): MissionPlanResult {
+  const m = params.missionText.toLowerCase();
+  let budget = params.budgetVnd;
+  if (!budget) {
+    const tr = m.match(/(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/);
+    const k = m.match(/(\d+)\s*k/);
+    if (tr) budget = Math.round(Number(tr[1].replace(',', '.')) * 1_000_000);
+    else if (k) budget = Number(k[1]) * 1000;
+  }
+
+  const inStock = (params.catalog ?? MOCK_PRODUCTS).filter((p) => p.in_stock);
+  const slots = ['tai nghe', 'webcam', 'đèn', 'loa', 'áo', 'quần', 'giày', 'balo', 'đồng hồ', 'dây nhảy'];
+  const requested = slots.filter((s) => m.includes(s));
+
+  const selected: ProductDetail[] = [];
+  const used = new Set<string>();
+  const unfulfilledNeeds: string[] = [];
+
+  for (const slot of requested) {
+    const match = inStock
+      .filter((p) => !used.has(p.id) && searchText(p).includes(slot))
+      .sort((a, b) => Number(a.price_amount) - Number(b.price_amount))[0];
+    if (!match) {
+      unfulfilledNeeds.push(`Không có "${slot}" còn hàng trong dữ liệu Demo hiện tại.`);
+    } else {
+      selected.push(match);
+      used.add(match.id);
+    }
+  }
+
+  if (selected.length === 0 && requested.length === 0) {
+    selected.push(...inStock.slice(0, 2));
+  }
+
+  const totalVnd = selected.reduce((s, p) => s + Number(p.price_amount), 0);
+  const withinBudget = budget !== null ? totalVnd <= budget : null;
+
+  const groupMap = new Map<string, { shopId: string; shopName: string; products: ProductDetail[]; subtotalVnd: number }>();
+  for (const p of selected) {
+    const shop = MOCK_SHOPS.find((s) => s.id === p.shop_id);
+    const cur = groupMap.get(p.shop_id) ?? { shopId: p.shop_id, shopName: shop?.name ?? p.shop_id, products: [], subtotalVnd: 0 };
+    cur.products.push(p);
+    cur.subtotalVnd += Number(p.price_amount);
+    groupMap.set(p.shop_id, cur);
+  }
+  const sellerGroups = Array.from(groupMap.values());
+
+  const tradeOffs: string[] = [];
+  if (withinBudget === false && budget !== null) {
+    tradeOffs.push(`Tổng ước tính ${totalVnd.toLocaleString('vi-VN')} ₫ vượt ngân sách ${budget.toLocaleString('vi-VN')} ₫.`);
+  }
+  if (sellerGroups.length > 1) {
+    tradeOffs.push(`Kế hoạch gồm ${sellerGroups.length} Seller khác nhau — khi checkout cần tạo từng đơn riêng theo quy tắc 1 Seller / 1 đơn.`);
+  }
+  if (tradeOffs.length === 0) {
+    tradeOffs.push('Các sản phẩm phù hợp ngân sách và còn hàng trong Demo.');
+  }
+
+  return { budgetVnd: budget, selected, totalVnd, withinBudget, unfulfilledNeeds, tradeOffs, sellerGroups };
+}
+
+// ---- Smart Compare (2-4 Products) ----
+
+export function analyzeMobileComparison(
+  productIds: string[],
+  budgetLimitVnd: number | null,
+  catalog: ProductDetail[] = MOCK_PRODUCTS
+) {
+  const products = Array.from(new Set(productIds))
+    .slice(0, 4)
+    .map((id) => catalog.find((p) => p.id === id))
+    .filter((p): p is ProductDetail => Boolean(p));
+
+  const items = products.map((p) => {
+    const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id)?.name ?? 'Chưa có thông tin';
+    const shop = MOCK_SHOPS.find((s) => s.id === p.shop_id)?.name ?? 'Chưa có thông tin';
+    const brand = typeof p.attributes?.brand === 'string' ? p.attributes.brand : 'Chưa có thông tin';
+    const claims = getClaimsForProduct(p.id);
+    const withinBudget = budgetLimitVnd ? Number(p.price_amount) <= budgetLimitVnd : null;
+    const missing: string[] = [];
+    if (brand === 'Chưa có thông tin') missing.push('Thương hiệu');
+    if (claims.length === 0) missing.push('Bằng chứng video');
+    return { product: p, cat, shop, brand, claims, withinBudget, missing };
+  });
+
+  if (items.length < 2) {
+    return { items, bestBudget: null, bestEvidence: null, note: 'Chọn ít nhất 2 sản phẩm để so sánh.' };
+  }
+
+  const inStock = items.filter((i) => i.product.in_stock);
+  const pool = inStock.length > 0 ? inStock : items;
+  const bestBudget = [...pool].sort((a, b) => Number(a.product.price_amount) - Number(b.product.price_amount))[0];
+  const bestEvidence = [...pool].sort(
+    (a, b) => getEvidenceQualityScore(b.product.id) - getEvidenceQualityScore(a.product.id)
+  )[0];
+
+  return {
+    items,
+    bestBudget: bestBudget.product,
+    bestEvidence: bestEvidence.product,
+    note:
+      bestBudget.product.id === bestEvidence.product.id
+        ? `${bestBudget.product.name} vừa có giá tốt nhất vừa có bằng chứng hỗ trợ tốt nhất.`
+        : `${bestEvidence.product.name} có bằng chứng tốt hơn, trong khi ${bestBudget.product.name} tiết kiệm chi phí hơn.`,
+  };
+}
+
+// ---- Reproducible Evaluation Harness (4 Models) ----
+
+export interface MobileModelMetric {
+  id: 'baseline_a' | 'baseline_b' | 'model_c' | 'model_d_v4';
+  name: string;
+  precisionAt4: number;
+  ndcgAt4: number;
+  budgetViolationRate: number;
+  unsupportedRate: number;
+}
+
+function calcNdcgAtK(recIds: string[], relIds: string[], k: number): number {
+  const top = recIds.slice(0, k);
+  const relSet = new Set(relIds);
+  let dcg = 0;
+  for (let i = 0; i < top.length; i++) {
+    if (relSet.has(top[i])) dcg += 1 / Math.log2(i + 2);
+  }
+  let idcg = 0;
+  for (let i = 0; i < Math.min(k, relIds.length); i++) {
+    idcg += 1 / Math.log2(i + 2);
+  }
+  return idcg > 0 ? dcg / idcg : 0;
+}
+
+export function runMobileEvaluationSummary() {
+  const scenarios = [
+    {
+      id: 'sc-1',
+      name: '1. Người dùng mới (Cold-start)',
+      consent: false,
+      cats: [] as string[],
+      budget: null as number | null,
+      signals: [] as VideoSignal[],
+      relevant: ['prod-01', 'prod-02', 'prod-03', 'prod-04'],
+    },
+    {
+      id: 'sc-2',
+      name: '2. Yêu thích Điện tử + Video',
+      consent: true,
+      cats: ['cat-01'],
+      budget: null,
+      signals: [
+        {
+          videoId: 'vid-01',
+          categoryIds: ['cat-01'],
+          productIds: ['prod-01'],
+          watchSeconds: 15,
+          durationSeconds: 15,
+          completed: true,
+          skipped: false,
+          liked: true,
+          productClickedIds: ['prod-01'],
+        },
+      ],
+      relevant: ['prod-01', 'prod-03', 'prod-09'],
+    },
+    {
+      id: 'sc-3',
+      name: '3. Giới hạn ngân sách ≤ 300k',
+      consent: true,
+      cats: [],
+      budget: 300000,
+      signals: [],
+      relevant: ['prod-02', 'prod-06', 'prod-09', 'prod-10', 'prod-11'],
+    },
+    {
+      id: 'sc-4',
+      name: '4. Thích Thời trang & Chạy bộ',
+      consent: true,
+      cats: ['cat-02'],
+      budget: 700000,
+      signals: [
+        {
+          videoId: 'vid-04',
+          categoryIds: ['cat-02'],
+          productIds: ['prod-04'],
+          watchSeconds: 15,
+          durationSeconds: 15,
+          completed: true,
+          skipped: false,
+          liked: true,
+          productClickedIds: ['prod-04'],
+        },
+      ],
+      relevant: ['prod-04', 'prod-02', 'prod-11'],
+    },
+  ];
+
+  const k = 4;
+  const inStock = MOCK_PRODUCTS.filter((p) => p.in_stock);
+  const popOrder = inStock.map((p) => p.id);
+
+  const evaluateLists = (
+    id: MobileModelMetric['id'],
+    name: string,
+    lists: string[][]
+  ): MobileModelMetric => {
+    let sumP = 0;
+    let sumNdcg = 0;
+    let violations = 0;
+    let constrained = 0;
+    let unsupported = 0;
+    let totalItems = 0;
+
+    scenarios.forEach((sc, idx) => {
+      const top = lists[idx] ?? [];
+      const relSet = new Set(sc.relevant);
+      const hits = top.filter((pid) => relSet.has(pid)).length;
+      sumP += hits / k;
+      sumNdcg += calcNdcgAtK(top, sc.relevant, k);
+
+      for (const pid of top) {
+        totalItems += 1;
+        const claims = getClaimsForProduct(pid);
+        if (!claims.some((c) => c.verificationStatus === 'supported')) {
+          unsupported += 1;
+        }
+        if (sc.budget !== null) {
+          const prod = MOCK_PRODUCTS.find((p) => p.id === pid);
+          if (prod) {
+            constrained += 1;
+            if (Number(prod.price_amount) > sc.budget) violations += 1;
+          }
+        }
+      }
+    });
+
+    return {
+      id,
+      name,
+      precisionAt4: Math.round((sumP / scenarios.length) * 1000) / 1000,
+      ndcgAt4: Math.round((sumNdcg / scenarios.length) * 1000) / 1000,
+      budgetViolationRate:
+        constrained > 0 ? Math.round((violations / constrained) * 1000) / 1000 : 0,
+      unsupportedRate:
+        totalItems > 0 ? Math.round((unsupported / totalItems) * 1000) / 1000 : 0,
+    };
+  };
+
+  const aLists = scenarios.map(() => popOrder.slice(0, k));
+  const bLists = scenarios.map((sc) => {
+    if (sc.cats.length === 0) return popOrder.slice(0, k);
+    const pref = inStock.filter((p) => sc.cats.includes(p.category_id)).map((p) => p.id);
+    const rest = popOrder.filter((id) => !pref.includes(id));
+    return [...pref, ...rest].slice(0, k);
+  });
+  const cRuns = scenarios.map((sc) =>
+    computeRecommendations({
+      signals: sc.signals,
+      consentGranted: sc.consent,
+      preferredCategoryIds: sc.cats,
+      budgetLimitVnd: sc.budget,
+      limit: k,
+    })
+  );
+  const dRuns = scenarios.map((sc) =>
+    computeRecommendations({
+      signals: sc.signals,
+      consentGranted: sc.consent,
+      preferredCategoryIds: sc.cats,
+      budgetLimitVnd: sc.budget,
+      fairFeed: { ...DEFAULT_FAIRFEED, evidenceQuality: 1.5, priceSuitability: 1.4 },
+      limit: k,
+    })
+  );
+
+  const models: MobileModelMetric[] = [
+    evaluateLists('baseline_a', 'Baseline A: Popularity', aLists),
+    evaluateLists('baseline_b', 'Baseline B: Category', bLists),
+    evaluateLists('model_c', 'Model C: Hybrid V3', cRuns.map((r) => r.map((i) => i.product.id))),
+    evaluateLists('model_d_v4', 'Model D: TrustLens V4', dRuns.map((r) => r.map((i) => i.product.id))),
+  ];
+
+  const modelD = models[3];
+
+  return {
+    catalogSize: MOCK_PRODUCTS.length,
+    videoCount: MOCK_VIDEOS.length,
+    claimCount: MOCK_TRUSTLENS_CLAIMS.length,
+    avgPrecisionAt4: modelD.precisionAt4,
+    budgetViolationRate: modelD.budgetViolationRate,
+    models,
+    scenarioRuns: scenarios.map((sc, idx) => ({
+      id: sc.id,
+      name: sc.name,
+      relevant: sc.relevant,
+      topResults: dRuns[idx],
+    })),
+  };
+}
