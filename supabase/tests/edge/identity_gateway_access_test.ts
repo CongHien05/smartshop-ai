@@ -541,7 +541,7 @@ dbTest(
       "FORBIDDEN",
     );
 
-    // 2. Surface separation (404) & unbuilt routes fail-closed (503).
+    // 2. Surface separation (404) & unconfigured external adapters fail-closed (503).
     equal(
       (await call(pub, "GET", "/api-v1-public/me", new Headers(), 404)).payload
         .error.code,
@@ -553,15 +553,21 @@ dbTest(
       "NOT_FOUND",
     );
     equal(
-      (await call(pub, "GET", "/api-v1-public/videos/feed", new Headers(), 503))
+      (await call(
+        pub,
+        "GET",
+        `/api-v1-public/videos/${ids.shop1}/playback`,
+        new Headers(),
+        503,
+      ))
         .payload.error.code,
-      "SERVICE_UNAVAILABLE",
+      "MEDIA_UNAVAILABLE",
     );
     equal(
       (await call(priv, "POST", "/api-v1-private/ai/chat", buyerB, 503, {
         question: "Có áo thun không?",
       })).payload.error.code,
-      "SERVICE_UNAVAILABLE",
+      "AI_UNAVAILABLE",
     );
 
     // 3. Full E2E flow across ALL 20 wired routes via ONE unified public + private gateway & pool:

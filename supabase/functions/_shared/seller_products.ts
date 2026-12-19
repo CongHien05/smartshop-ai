@@ -18,6 +18,7 @@ import {
   StorageUnavailableError,
   UPLOAD_SESSION_TTL_SECONDS,
 } from "./storage.ts";
+import { enforceQuota, type QuotaStore } from "./video_quota.ts";
 
 export type ProductStatus = "draft" | "active" | "hidden";
 
@@ -111,12 +112,14 @@ export function createSellerProductHandlers(
     cursor,
     storage,
     imageTokenSigner,
+    quota,
     now = () => Date.now(),
   }: {
     pool: Parameters<typeof withActorTransaction>[0];
     cursor: Cursor;
     storage?: StorageAdapter;
     imageTokenSigner?: ImageTokenSigner;
+    quota?: QuotaStore;
     now?: () => number;
   },
 ) {
@@ -239,6 +242,7 @@ export function createSellerProductHandlers(
       { actor, id, body }: HandlerInput,
     ) => {
       if (!id || !body) throw new ApiError("VALIDATION_ERROR");
+      await enforceQuota(quota, "media_upload", actor.id, now());
       const contentType = body.content_type as string;
       const sizeBytes = body.size_bytes as number;
 

@@ -1,6 +1,12 @@
 import postgres from "postgres";
 import { createAddressHandlers } from "./addresses.ts";
 import { createAdminHandlers } from "./admin.ts";
+import {
+  type AiProvider,
+  createAiChatHandlers,
+  createGeminiAiProvider,
+  DEFAULT_AI_TIMEOUT_MS,
+} from "./ai_chat.ts";
 import { createAuthVerifier, guestActor } from "./auth.ts";
 import { createCartHandlers } from "./cart.ts";
 import { createPublicCatalogHandlers } from "./catalog_access.ts";
@@ -10,9 +16,11 @@ import { DatabaseTransactionError, withActorTransaction } from "./db.ts";
 import { ApiError, errorResponse, responseHeaders } from "./http.ts";
 import { createIdentityHandlers } from "./identity.ts";
 import { createOrdersHandlers } from "./orders.ts";
+import { createPublicVideoHandlers } from "./public_videos.ts";
 import { createQuoteSigner } from "./quote_token.ts";
 import { createRouter } from "./router.ts";
 import { createSellerProductHandlers } from "./seller_products.ts";
+import { createSellerVideoHandlers } from "./seller_videos.ts";
 import {
   createImageTokenSigner,
   createSupabaseStorageAdapter,
@@ -20,6 +28,15 @@ import {
   SIGNED_DOWNLOAD_TTL_SECONDS,
   type StorageAdapter,
 } from "./storage.ts";
+import {
+  createFailClosedQuotaStore,
+  createRedisRestQuotaStore,
+  type QuotaStore,
+} from "./video_quota.ts";
+import {
+  createSupabaseVideoStorageAdapter,
+  type VideoStorageAdapter,
+} from "./video_storage.ts";
 
 type Cursor = Awaited<ReturnType<typeof createCatalogCursor>>;
 type QuoteSigner = Awaited<ReturnType<typeof createQuoteSigner>>;
@@ -61,6 +78,7 @@ export function createPublicGateway(
     cursor,
     signImage,
     storage,
+    videoStorage,
     allowedOrigins,
     maxBodyBytes = defaultMaxBodyBytes,
     basePath,
@@ -69,6 +87,7 @@ export function createPublicGateway(
     cursor: Cursor;
     signImage?: (productId: string, imageId: string) => Promise<string>;
     storage?: StorageAdapter;
+    videoStorage?: VideoStorageAdapter;
     allowedOrigins: readonly string[];
     maxBodyBytes?: number;
     basePath?: string;
@@ -102,11 +121,19 @@ export function createPublicGateway(
     allowedOrigins,
     maxBodyBytes,
     basePath,
-    handlers: createPublicCatalogHandlers({
-      pool,
-      cursor,
-      signImage: effectiveSignImage,
-    }),
+    handlers: {
+      ...createPublicCatalogHandlers({
+        pool,
+        cursor,
+        signImage: effectiveSignImage,
+      }),
+      ...createPublicVideoHandlers({
+        pool,
+        cursor,
+        videoStorage,
+        signImage: effectiveSignImage,
+      }),
+    },
   });
 }
 
@@ -117,7 +144,11 @@ export function createPrivateGateway(
     cursor,
     quoteSigner,
     storage,
+    videoStorage,
     imageTokenSigner,
+    quota,
+    aiProvider,
+    aiTimeoutMs = DEFAULT_AI_TIMEOUT_MS,
     allowedOrigins,
     maxBodyBytes = defaultMaxBodyBytes,
     basePath,
@@ -129,7 +160,11 @@ export function createPrivateGateway(
     cursor: Cursor;
     quoteSigner: QuoteSigner;
     storage?: StorageAdapter;
+    videoStorage?: VideoStorageAdapter;
     imageTokenSigner?: ImageTokenSigner;
+    quota?: QuotaStore;
+    aiProvider?: AiProvider;
+    aiTimeoutMs?: number;
     allowedOrigins: readonly string[];
     maxBodyBytes?: number;
     basePath?: string;
@@ -196,13 +231,34 @@ export function createPrivateGateway(
         cursor,
         storage,
         imageTokenSigner,
+        quota,
+        now,
+      }),
+      ...createSellerVideoHandlers({
+        pool,
+        cursor,
+        videoStorage,
+        quota,
         now,
       }),
       ...createCartHandlers({ pool }),
       ...createAddressHandlers({ pool, cursor }),
-      ...createCheckoutHandlers({ pool, quoteSigner, retryAfterSeconds, now }),
+      ...createCheckoutHandlers({
+        pool,
+        quoteSigner,
+        quota,
+        retryAfterSeconds,
+        now,
+      }),
       ...createOrdersHandlers({ pool, cursor }),
       ...createAdminHandlers({ pool, cursor }),
+      ...createAiChatHandlers({
+        pool,
+        aiProvider,
+        quota,
+        timeoutMs: aiTimeoutMs,
+        now,
+      }),
     },
   });
 }
@@ -247,6 +303,48 @@ function tryLoadStorageFromEnv(
   });
 }
 
+function tryLoadVideoStorageFromEnv(
+  readEnv: EnvReader,
+): VideoStorageAdapter | undefined {
+  const projectUrl = readEnv("SUPABASE_URL")?.trim();
+  const serviceKey = readEnv("SUPABASE_SERVICE_ROLE_KEY")?.trim();
+  if (!projectUrl || !serviceKey) return undefined;
+  return createSupabaseVideoStorageAdapter({
+    projectUrl,
+    serviceKey,
+    bucket: readEnv("SMARTSHOP_MEDIA_BUCKET")?.trim() || DEFAULT_MEDIA_BUCKET,
+  });
+}
+
+export function tryLoadQuotaFromEnv(readEnv: EnvReader): QuotaStore {
+  const restUrl = readEnv("SMARTSHOP_REDIS_REST_URL")?.trim();
+  const restToken = readEnv("SMARTSHOP_REDIS_REST_TOKEN")?.trim();
+  if (!restUrl || !restToken) {
+    // Production entrypoints NEVER fall back to per-instance memory rate limiting.
+    return createFailClosedQuotaStore(
+      "Q3 distributed Redis quota store is not configured.",
+    );
+  }
+  const projectRef = extractProjectRef(
+    readEnv("SMARTSHOP_PROJECT_REF"),
+    readEnv("SUPABASE_URL"),
+  );
+  const keyPrefix = `${
+    readEnv("SMARTSHOP_REDIS_KEY_PREFIX")?.trim() || "smartshop:quota:v1"
+  }:${projectRef}`;
+  return createRedisRestQuotaStore({ restUrl, restToken, keyPrefix });
+}
+
+export function tryLoadAiProviderFromEnv(
+  readEnv: EnvReader,
+): AiProvider | undefined {
+  const apiKey = readEnv("SMARTSHOP_GEMINI_API_KEY")?.trim();
+  const model = readEnv("SMARTSHOP_GEMINI_MODEL")?.trim();
+  if (!apiKey || !model) return undefined;
+  const baseUrl = readEnv("SMARTSHOP_GEMINI_BASE_URL")?.trim() || undefined;
+  return createGeminiAiProvider({ apiKey, model, baseUrl });
+}
+
 export async function loadPublicGatewayFromEnv(
   readEnv: EnvReader = (name) => Deno.env.get(name),
   basePath = "/api-v1-public",
@@ -260,11 +358,13 @@ export async function loadPublicGatewayFromEnv(
     readEnv("SMARTSHOP_ALLOWED_ORIGINS"),
   );
   const storage = tryLoadStorageFromEnv(readEnv);
+  const videoStorage = tryLoadVideoStorageFromEnv(readEnv);
   const pool = openRuntimePool(dbUrl);
   return createPublicGateway({
     pool,
     cursor,
     storage,
+    videoStorage,
     allowedOrigins,
     basePath,
   });
@@ -294,6 +394,9 @@ export async function loadPrivateGatewayFromEnv(
     secretBytes(imageTokenSecret, "SMARTSHOP_IMAGE_TOKEN_SECRET"),
   );
   const storage = tryLoadStorageFromEnv(readEnv);
+  const videoStorage = tryLoadVideoStorageFromEnv(readEnv);
+  const quota = tryLoadQuotaFromEnv(readEnv);
+  const aiProvider = tryLoadAiProviderFromEnv(readEnv);
   const allowedOrigins = parseAllowedOrigins(
     readEnv("SMARTSHOP_ALLOWED_ORIGINS"),
   );
@@ -304,7 +407,10 @@ export async function loadPrivateGatewayFromEnv(
     cursor,
     quoteSigner,
     storage,
+    videoStorage,
     imageTokenSigner,
+    quota,
+    aiProvider,
     allowedOrigins,
     basePath,
   });
