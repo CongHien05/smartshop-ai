@@ -1,6 +1,59 @@
-# Bàn giao SmartShop AI · Cuối phiên chiều 19/12/2026 · Hosted NO-GO
+# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
-## Sprint 13C.4 · Điểm tiếp tục hiện hành
+> **Khôi phục phiên:** dùng [SESSION RESTORE PROMPT 13D.3](BACKEND-STATE.md#restore-13d3). Hosted migration 15/15, G1–G3 đã nghiệm thu, G4.4 BLOCKED (0/12 SMARTSHOP_*), T011 Hosted NOT VERIFIED, P0 gợi ý sản phẩm giữ nguyên, hạn 21/12/2026. Hạn mức: Antigravity ~5%, Codex ~8%.
+
+## Sprint 13D.2 · `app_runtime` SCRAM & Supavisor `:6543` PASS · G4.4 chờ đầu vào bảo mật & duyệt nạp secrets
+
+Technical Lead đã nghiệm thu 13D.1 và đóng **G3 (`ACCEPT`)**; ngoại lệ `--yes` một lần của G3 đã hết hạn. Trên `smartshop-ai-migration-test` (`fflaqgakytndxbmrhlkt`), đã hoàn tất **G4.1, G4.2 và G4.3 (`PASS`)**:
+- **G4.1:** Xác minh endpoint Supavisor transaction pooler chính xác `aws-0-ap-northeast-2.pooler.supabase.com:6543` (`oid=5`, `system_identifier=7709921036448056681`, `journal=15`). Kiểm kê chỉ đọc 7 biến nền tảng `SUPABASE_*` bằng digest SHA-256: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS` (`{"default":"sb_publishable_..."}`) và `SUPABASE_SERVICE_ROLE_KEY` (`sb_secret_...` tương thích `@supabase/supabase-js@2.119.2`) đều khớp yêu cầu mà không cần bật khóa legacy hay sửa biến nền tảng.
+- **G4.2:** Sinh mật khẩu `app_runtime` 32 byte (256-bit CSPRNG) và 3 khóa ký độc lập (`cursor`, `quote`, `image_token`), lưu mã hóa DPAPI `CurrentUser` kèm `runtime-pooler.pgpass` trong kho bảo vệ `T010\fflaqgakytndxbmrhlkt-auth` (`14/14` tệp `admin_only_acl=True`), nạp verifier `SCRAM-SHA-256` tính sẵn qua stdin `\getenv` trên kết nối trực tiếp TLS `verify-full` (`0` lộ bí mật, `0` đổi thuộc tính role/grant/policy).
+- **G4.3:** Xác thực thực tế `app_runtime.fflaqgakytndxbmrhlkt` qua `aws-0-ap-northeast-2.pooler.supabase.com:6543` đạt cả bằng `psql` (`PGSSLMODE=verify-full`, fail-closed `0` dòng khi thiếu actor context, chặn `P0C02`/`P0V01`/`42501`, direct DML `0`) lẫn `createRuntimePool` + `withActorTransaction` (`Postgres.js` `3.4.10` / Deno `2.9.8` với `--cert=supabase-root-2021.crt`, `max=1, max_pipeline=1, prepare=false, ssl.rejectUnauthorized=true`, `guestActor` thấy đúng `shops=2`, chặn `P0C02`, rollback và tái sử dụng kết nối đơn sạch). Fingerprint T010 giữ nguyên `e13a87e2707312117c1e322795806cbaa311a2d46365e6242dce695d50a89e4a`.
+
+**Điểm dừng G4.4 (`G4` chưa đóng `ACCEPT`):** Hiện Hosted Test có `0/12` biến `SMARTSHOP_*`. Ba thông tin nhà cung cấp (`SMARTSHOP_REDIS_REST_URL`, `SMARTSHOP_REDIS_REST_TOKEN`, `SMARTSHOP_GEMINI_API_KEY`) không có trong môi trường Antigravity, giá trị `SMARTSHOP_ALLOWED_ORIGINS` cần Project Lead chốt rõ, và quy trình tạo tệp `.env` tạm kèm cờ `--yes` một lần cho `secrets set` cần phê duyệt trước. Xem [bằng chứng chi tiết và hướng dẫn 2 phương án hoàn tất G4.4 (DPAPI cục bộ hoặc Dashboard, không gửi bí mật qua chat)](BACKEND-STATE.md#sprint-13d2-g4). Chưa trình mở thực thi G5/G6 cho tới khi G4 đạt `ACCEPT`. Giữ `T011 Hosted NOT VERIFIED` và bảo toàn toàn bộ yêu cầu bắt buộc P0 Hệ thống gợi ý sản phẩm (lộ trình Sprint 13D–17, hạn 21/12/2026).
+
+## Sprint 13D.1 · Hoàn tất G3 Hosted Test (`15/15` journal, Q5 catalog `PASS`) · Lịch sử
+
+Theo phê duyệt ngoại lệ đúng một lần Phương án A của Project Lead cho cờ `--yes`, đã kiểm lại cổng chỉ đọc tức thời (`10/10 PASS`, xác nhận đóng ghi bằng rào chắn cấu trúc + số liệu tích lũy, `Assert-SmartShopJournal 5`, `migration list` đúng 10 bản `#6–15` chờ áp, gói LF `RC-5552e59a4a93` đúng `17` mục) và chạy đúng một lần lệnh `& $cli --workdir $root migration up "--remote=$target" --yes` trên `smartshop-ai-migration-test` (`fflaqgakytndxbmrhlkt`). Lệnh hoàn tất **`exit 0` sau `6,373162` giây** (`2026-12-19T14:53:20.4055171Z` → `14:53:26.8107565Z`), áp dụng đủ 10 migration `#6–15` và dọn sạch `$root\supabase\.temp` về đúng `17` mục. Hai lượt gọi ở phiên 13D trước đã được làm rõ và xác nhận `0` thay đổi Hosted. Ngoại lệ `--yes` một lần đã dùng xong, không nới lỏng lâu dài [runbook 12D.2](SPRINT-12D-2-HOSTED-DEPLOYMENT-PREPARATION.md).
+
+Hậu kiểm chỉ đọc (`13/13 PASS`, `exit 0`) xác nhận: journal **`15/15`**, bảng/RLS/`app_owner` **`16/16/16`**, T005 `PASS|16|16|0|[]`, đúng **`42` chữ ký `EXECUTE`** và **`15` cột `SELECT`** của `app_runtime`, barrier **`15/0`**, direct DML **`0`**, `app_runtime` **`0` đặc quyền/membership**, **`8/8` helper nội bộ** khép kín ACL, hai trigger bảo vệ trên `app.products` và `app.videos` đều bật (`O`), Data API chỉ expose `public` và `graphql_public` (loại `app`), và fingerprint fixture T010 giữ nguyên `e13a87e2707312117c1e322795806cbaa311a2d46365e6242dce695d50a89e4a`. Phân biệt rõ: đây là nghiệm thu catalog/dữ liệu chỉ đọc; kiểm thử chức năng runtime dưới đăng nhập SCRAM `app_runtime` và kích hoạt DML thực tế của trigger vẫn `NOT VERIFIED / PENDING` cho các cổng sau. `T011 Hosted` giữ **`NOT VERIFIED`**.
+
+**Tiếp theo:** Trình Project Lead xét duyệt [đề xuất chi tiết cổng G4 (Runtime DB `app_runtime` qua Supavisor `:6543` & danh sách Custom Edge Secrets `SMARTSHOP_*`)](BACKEND-STATE.md#sprint-13d1-g3-pass). **Chưa thực thi G4.** Các cổng G4–G11 giữ mở (G7 vẫn chờ ảnh hợp lệ và hash theo D3). Bảo toàn toàn bộ yêu cầu bắt buộc P0 Hệ thống gợi ý sản phẩm và lộ trình Sprint 13D–17 (hạn mục tiêu 21/12/2026).
+
+## Sprint 13D · Lịch sử preflight G3 đạt 11/11 & dừng an toàn trước ghi do `HostedMutationConsentRequiredError`
+
+Đã khôi phục phiên tại `C:\Users\ADMIN\Documents\smartshop-ai-video-api` (`feat/fullstack-integration`, RC `5552e59a4a937aca316a704c9bf7c6a53dd16147`, giữ nguyên các thay đổi chưa stage). Đã chẩn đoán và thu dọn an toàn tác vụ cục bộ bị treo `task-73` (lỗi `pg_ctl.exe ... start | Out-Null` giữ pipe `stdout` sang `postgres.exe` PID `19256` ở cổng `55439`, chưa từng chạm `supabase.exe` hay Hosted; đã hủy tác vụ, xóa thư mục tạm `scratch\role-proof-adb1ded2`, kiểm `0` tiến trình sót và nhả cổng `55439`). Giữ nguyên `Recovery13C3` và `Recovery13C3-Retry1`.
+
+Toàn bộ 11 điều kiện tiên quyết bắt buộc trên `smartshop-ai-migration-test` (`fflaqgakytndxbmrhlkt`) đã xác minh thực tế đạt (`exit 0`): đúng đích (`oid=5`, `system_identifier=7709921036448056681`), cửa sổ đóng ghi ứng dụng và Auth (`0` Edge Function, `app` ngoài Data API, `0` bucket/object, `0` phiên Auth/refresh token/audit mới, `0` lock hay kết nối ghi song song, một executor `ADMIN`), TLS `verify-full` với CA đã ghim, journal `#1–5`, preview `migration list` đúng 10 bản `#6–15` chờ áp, fingerprint T010 khớp `e13a87e2707312117c1e322795806cbaa311a2d46365e6242dce695d50a89e4a`, gói LF `RC-5552e59a4a93` khớp `15/15` SHA-256 (`204018` byte, `0` CR), CLI `3.4.0` khớp SHA-256 `8A8C5C9F630881AC2DC943236E3AA905D7336BD0E4ED3A978BAD08D3DEF8C7AA`, quyền executor đầy đủ và `pg_auth_members` thực tế chứng minh `postgres` giữ dòng `grantor=supabase_admin, admin_option=t` trên `app_writer` nên cấp lại được membership xuyên suốt `REVOKE` ở `#11–14`.
+
+Khi chạy đúng lệnh G3 đã chuẩn bị (`& $cli --workdir $root migration up "--remote=$target"`), CLI `3.4.0` dừng ngay trước khi ghi sau `1,7895304` giây (`2026-12-19T14:44:08.8688485Z` → `14:44:10.6686376Z`, `exit 1`) với mã `HostedMutationConsentRequiredError` (*"Confirmation required: Apply 10 migrations... This run can't ask because it is running in agent mode. Nothing was changed"*). Tuân thủ quy tắc không tự thử lại và quy định runbook `12D.2` cấm tự thêm `--yes` / `SUPABASE_YES`, tác nhân giữ nguyên đóng ghi và dừng ngay. Hậu kiểm chỉ đọc (`exit 0`) xác nhận **`0` thay đổi Hosted**: journal vẫn `5/5`, `16/16/16` bảng/RLS/`app_owner`, `0` hàm/policy, `app_catalog_reader` và `app_role_reader` chưa tạo, fingerprint T010 giữ nguyên `e13a87e2707312117c1e322795806cbaa311a2d46365e6242dce695d50a89e4a`. [Chi tiết bằng chứng và 2 phương án tháo gỡ trình Project Lead](BACKEND-STATE.md#sprint-13d-g3).
+
+Nghiệm thu hậu migration `#6–15` (catalog 42 `EXECUTE`, 15 cột `SELECT`, barrier `15/0`, 2 trigger bảo vệ và kiểm thử chức năng thực tế) giữ trạng thái **PENDING / NOT EXECUTED**. Chưa trình thực thi G4 cho tới khi G3 hoàn tất. Giữ `T011 Hosted NOT VERIFIED`, G4–G11 chưa thực thi, và bảo toàn yêu cầu bắt buộc P0 Hệ thống gợi ý sản phẩm (Sprint 13D–17).
+
+## Sprint 13C.6.1 · Đã hoàn tất chuẩn bị 13C · G1 và G2 ACCEPT
+
+Lượt duy nhất tại Recovery13C3-Retry1 đạt T010, T004/T005, quyền, RLS, quan hệ fixture và dọn sạch credential. Exit 0 sau 51,513018 giây gồm shutdown. Giữ nguyên Recovery13C3 cũ. [Bằng chứng](BACKEND-STATE.md#sprint-13c61) và [prompt 13D](BACKEND-STATE.md#restore-13d).
+
+G2 chỉ áp dụng một đợt #6–15 trên smartshop-ai-migration-test có dữ liệu giả tái lập được. T011 Hosted NOT VERIFIED. Chưa được phép kết nối hoặc ghi Hosted. Tiếp theo xin duyệt G3 gồm đóng ghi, A2 cuối, quyền executor, Q5 Hosted, migration và hậu kiểm. Chuyển yêu cầu ảnh D3 sang G7. Bảo toàn P0 gợi ý và lộ trình 14–17.
+
+## Sprint 13C.6 · Lịch sử lần đầu dừng ở seed
+
+Lượt đã duyệt chạy 20 lệnh, exit 1 sau 47,8167388 giây theo đồng hồ quy trình. Đã dựng #1–5 local và tạo năm Auth giả. Get-Command trả hai đường dẫn node.exe nên PowerShell không gọi được bootstrap.ts. Chưa chạy T004/T005 hay nghiệm thu fixture. Đã dừng cluster, kiểm tra 0 tiến trình của đích, nhả cổng và xóa hai tệp mật khẩu tạm. Giữ nguyên Recovery13C3, không tái sử dụng hay xóa. [Bằng chứng và đề nghị duyệt lại](BACKEND-STATE.md#sprint-13c6-execution).
+
+Tiếp theo xin duyệt riêng chạy lại ở thư mục cách ly mới với một binary Node được ghim. Không được tự chạy lại lệnh cũ hoặc chuyển sang G3. Prompt 13D chỉ dùng sau nghiệm thu. Không chạm Hosted, không lặp A2/D2 trong lượt này. T011 Hosted NOT VERIFIED. Giữ yêu cầu P0 gợi ý sản phẩm.
+
+## Sprint 13C.6 · Lịch sử chuẩn bị trước khi chạy
+
+**Hosted NO-GO.** Lead và nhóm đã duyệt đích local theo phương án B cho một đợt #6–15 trên Test. Đã kiểm nguồn 35/35 tệp T006 khớp nội dung bộ cài có chữ ký, quyền thư mục cha, đích chưa tồn tại và bind độc quyền 127.0.0.1:55433 rồi nhả cổng. Chưa tạo Recovery13C3, chưa chạy PostgreSQL hoặc seed. Không lặp A2 hoặc đóng gói D2.
+
+**Tiếp theo** xin Lead duyệt riêng [lệnh 13C.6 và tiêu chí nghiệm thu](BACKEND-STATE.md#sprint-13c6). Chỉ dùng fixture giả với năm UUID mới. Giữ G2 mở cho đến khi có bằng chứng diễn tập đạt và xác nhận điều kiện ngoại lệ. T011 Hosted NOT VERIFIED. Prompt khôi phục phiên 13D nằm ngay sau quy trình local, chỉ dùng sau nghiệm thu G2. Prompt không cấp quyền thao tác Hosted. Giữ P0 mô hình gợi ý và lộ trình đến Sprint 17.
+
+## Sprint 13C.5 · Lịch sử
+
+**Hosted NO-GO.** A2 chỉ đọc trên Test đạt trong phạm vi lệnh đã duyệt, journal #1–5, 16/16 bảng và RLS, 6 ACL đạt, 5 Auth đúng fixture, fingerprint khớp, không thấy dữ liệu nghiệp vụ ngoài fixture trong phạm vi kiểm. Gói D2 tại `%LOCALAPPDATA%\SmartShopAI\RC-5552e59a4a93\supabase\migrations` khớp 15/15 hash LF từ `5552e59a4a937aca316a704c9bf7c6a53dd16147`. Không dùng SQL CRLF trong repo.
+
+Tiếp theo Lead xác nhận đích phục hồi cách ly và duyệt kiểm tra riêng. Chưa đóng G2, T011 Hosted NOT VERIFIED. [Bằng chứng, dự thảo lệnh 13D và D3](BACKEND-STATE.md#sprint-13c5). Chưa có quyền chạy G3. Khi đủ điều kiện phải đóng ghi và chạy lại A2 từ dòng 18–27 của commit đã ghim trước khi xin xác nhận cuối. D3 đã duyệt metadata, còn thiếu ảnh hợp lệ và quyền thực thi. Chỉ hai checkpoint sửa sau commit, không stage. Giữ yêu cầu P0 gợi ý sản phẩm và lộ trình bên dưới.
+
+## Sprint 13C.4 · Lịch sử
 
 **Hosted NO-GO.** Lead và nhóm đã duyệt ngoại lệ G2 có điều kiện cho đúng một đợt #6–15 trên smartshop-ai-migration-test. Chỉ áp dụng nếu xác minh toàn bộ dữ liệu là fixture có thể dựng lại. Chấp nhận mất trạng thái ngoài fixture và khả năng ánh xạ lại UUID Auth. Thay yêu cầu snapshot, bản thứ hai, retention, diễn tập snapshot và đo RPO/RTO bằng T010 và quy trình tái tạo đã kiểm chứng. Không áp dụng cho dữ liệu thật, môi trường khác hoặc đợt sau. T011 Hosted vẫn NOT VERIFIED.
 
