@@ -4,10 +4,13 @@ import {
   Text,
   FlatList,
   AppState,
+  Platform,
   TouchableOpacity,
   StyleSheet,
   type LayoutChangeEvent,
   type ListRenderItem,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -268,9 +271,72 @@ export default function VideoFeedScreen() {
     ]
   );
 
-  const initialIdx = activeVideoId
-    ? Math.max(0, catalogVideos.findIndex((item) => item.id === activeVideoId))
-    : 0;
+  const activeIndex = useMemo(() => {
+    if (!activeVideoId) return 0;
+    const idx = catalogVideos.findIndex((item) => item.id === activeVideoId);
+    return idx >= 0 ? idx : 0;
+  }, [activeVideoId, catalogVideos]);
+
+  const [initialScrollIdx] = useState<number>(() => {
+    const startId = v ?? getLastActiveVideoId();
+    if (!startId) return 0;
+    const idx = catalogVideos.findIndex((item) => item.id === startId);
+    return idx >= 0 ? idx : 0;
+  });
+
+  const navigateToIndex = useCallback(
+    (nextIdx: number) => {
+      if (catalogVideos.length === 0 || containerSize.height <= 0) return;
+      const clamped = Math.max(0, Math.min(catalogVideos.length - 1, nextIdx));
+      const target = catalogVideos[clamped];
+      if (!target) return;
+      setSelectedVideoId(target.id);
+      setLastActiveVideoId(target.id);
+      const sig = routeSigRef.current;
+      if (sig && !sig.startsWith(`${target.id}|`)) {
+        setConsumedRouteSignatures((prev) => (prev.includes(sig) ? prev : [...prev, sig]));
+      }
+      listRef.current?.scrollToOffset({
+        offset: clamped * containerSize.height,
+        animated: true,
+      });
+    },
+    [catalogVideos, containerSize.height, setLastActiveVideoId]
+  );
+
+  // Web keyboard navigation (ArrowDown / ArrowUp) when not typing inside an input/modal
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isScreenFocused || typeof window === 'undefined') return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const el = document.activeElement as HTMLElement | null;
+      const tag = el?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        navigateToIndex(activeIndex + 1);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        navigateToIndex(activeIndex - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isScreenFocused, activeIndex, navigateToIndex]);
+
+  const handleWebScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (Platform.OS !== 'web' || containerSize.height <= 0) return;
+      const y = e.nativeEvent.contentOffset.y;
+      const idx = Math.round(y / containerSize.height);
+      const target = catalogVideos[idx];
+      if (target && target.id !== activeVideoId) {
+        setSelectedVideoId(target.id);
+        setLastActiveVideoId(target.id);
+      }
+    },
+    [containerSize.height, catalogVideos, activeVideoId, setLastActiveVideoId]
+  );
 
   const activeNotice =
     resumeResolution.hiddenVideoNotice && resumeResolution.hiddenVideoNotice !== dismissedNotice
@@ -311,13 +377,15 @@ export default function VideoFeedScreen() {
             data={catalogVideos}
             keyExtractor={keyExtractor}
             extraData={listExtraData}
-            pagingEnabled
-            snapToInterval={containerSize.height}
+            pagingEnabled={Platform.OS !== 'web'}
+            snapToInterval={Platform.OS !== 'web' ? containerSize.height : undefined}
             snapToAlignment="start"
             decelerationRate="fast"
             showsVerticalScrollIndicator={false}
-            initialScrollIndex={initialIdx}
+            initialScrollIndex={Platform.OS !== 'web' ? initialScrollIdx : undefined}
             getItemLayout={getItemLayout}
+            onScroll={Platform.OS === 'web' ? handleWebScroll : undefined}
+            scrollEventThrottle={120}
             onScrollToIndexFailed={(info) => {
               setTimeout(() => {
                 listRef.current?.scrollToIndex({ index: info.index, animated: false });
@@ -334,6 +402,38 @@ export default function VideoFeedScreen() {
           />
         )
       )}
+
+      {/* Desktop / Tablet side video switcher beside centered 9:16 portrait stage */}
+      {stageMetrics.isDesktopFramed && catalogVideos.length > 1 ? (
+        <View style={styles.desktopNavDock} pointerEvents="box-none">
+          <TouchableOpacity
+            onPress={() => navigateToIndex(activeIndex - 1)}
+            disabled={activeIndex <= 0}
+            accessibilityRole="button"
+            accessibilityLabel="Video trước"
+            style={[styles.desktopNavBtn, activeIndex <= 0 && styles.desktopNavBtnDisabled]}
+          >
+            <Ionicons name="chevron-up" size={20} color={Palette.white} />
+          </TouchableOpacity>
+          <View style={styles.desktopNavCounter}>
+            <Text style={styles.desktopNavCounterText}>
+              {activeIndex + 1}/{catalogVideos.length}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => navigateToIndex(activeIndex + 1)}
+            disabled={activeIndex >= catalogVideos.length - 1}
+            accessibilityRole="button"
+            accessibilityLabel="Video tiếp theo"
+            style={[
+              styles.desktopNavBtn,
+              activeIndex >= catalogVideos.length - 1 && styles.desktopNavBtnDisabled,
+            ]}
+          >
+            <Ionicons name="chevron-down" size={20} color={Palette.white} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -364,5 +464,40 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     lineHeight: 16,
+  },
+  desktopNavDock: {
+    position: 'absolute',
+    right: 24,
+    top: '50%',
+    transform: [{ translateY: -66 }],
+    alignItems: 'center',
+    gap: 8,
+    zIndex: 25,
+  },
+  desktopNavBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Radius.pill,
+    backgroundColor: 'rgba(15,23,42,0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopNavBtnDisabled: {
+    opacity: 0.35,
+  },
+  desktopNavCounter: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    backgroundColor: 'rgba(15,23,42,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  desktopNavCounterText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '800',
   },
 });
