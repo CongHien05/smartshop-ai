@@ -1,25 +1,38 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { executeApiV1Proxy } from '@/lib/api/bff-proxy';
 
-const NOT_CONFIGURED_RESPONSE = {
-  error: {
-    code: 'SERVICE_UNAVAILABLE',
-    message: 'API backend chưa được cấu hình. Vui lòng thiết lập biến môi trường NEXT_PUBLIC_SUPABASE_URL.',
-    request_id: 'fe-stub',
-  },
-};
+type RouteCtx = { params: Promise<{ route: string[] }> };
 
-export async function GET() {
-  return NextResponse.json(NOT_CONFIGURED_RESPONSE, { status: 503 });
+async function handle(request: NextRequest, ctx: RouteCtx) {
+  const { route } = await ctx.params;
+  const outcome = await executeApiV1Proxy({
+    request,
+    routeSegments: route ?? [],
+    cookies: {
+      get: (name) => request.cookies.get(name)?.value,
+    },
+  });
+
+  const response = new NextResponse(outcome.bodyText, {
+    status: outcome.status,
+    headers: outcome.headers,
+  });
+
+  for (const ck of outcome.setCookies) {
+    response.cookies.set(ck.name, ck.value, {
+      httpOnly: ck.httpOnly,
+      secure: ck.secure,
+      sameSite: ck.sameSite,
+      path: ck.path,
+      maxAge: ck.maxAge,
+    });
+  }
+
+  return response;
 }
 
-export async function POST() {
-  return NextResponse.json(NOT_CONFIGURED_RESPONSE, { status: 503 });
-}
-
-export async function PATCH() {
-  return NextResponse.json(NOT_CONFIGURED_RESPONSE, { status: 503 });
-}
-
-export async function DELETE() {
-  return NextResponse.json(NOT_CONFIGURED_RESPONSE, { status: 503 });
-}
+export const GET = handle;
+export const POST = handle;
+export const PUT = handle;
+export const PATCH = handle;
+export const DELETE = handle;

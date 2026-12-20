@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { AppButton, EmptyStateView, StatusBadge } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 export default function AddressesScreen() {
   const { addresses, addAddress, removeAddress, showToast } = useAppStore();
@@ -40,6 +41,7 @@ export default function AddressesScreen() {
   };
 
   return (
+    <MobileRoleGuard access="C" showBackButton title="Sổ địa chỉ">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
@@ -123,6 +125,7 @@ export default function AddressesScreen() {
       </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

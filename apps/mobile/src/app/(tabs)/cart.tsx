@@ -15,6 +15,7 @@ import { useAppStore } from '@/features/store/app-store';
 import { calculateCartSummary, groupCartItemsBySeller } from '@/lib/commerce/cart-logic';
 import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 export default function CartScreen() {
   const { cartItems, updateCartQty, removeCartItem, budgetLimitVnd } = useAppStore();
@@ -44,6 +45,7 @@ export default function CartScreen() {
       : 0;
 
   return (
+    <MobileRoleGuard access="C" title="Giỏ hàng">
     <SafeAreaView style={styles.safe} edges={['top']}>
       <DemoBanner />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -214,6 +216,7 @@ export default function CartScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

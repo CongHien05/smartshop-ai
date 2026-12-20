@@ -1,5 +1,13 @@
-import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,8 +35,13 @@ interface MenuEntry {
 
 export default function AccountScreen() {
   const {
+    authStatus,
+    authError,
+    sessionExpired,
     profile,
-    signOutDemo,
+    reloadSession,
+    signOut,
+    updateProfileName,
     orders,
     addresses,
     sellerApplicationStatus,
@@ -37,10 +50,25 @@ export default function AccountScreen() {
     clearSignals,
   } = useAppStore();
 
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [refreshingMe, setRefreshingMe] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+
+  const isBuyer = Boolean(
+    profile && (profile.roles.includes('customer') || profile.roles.includes('seller'))
+  );
+  const isSeller = Boolean(profile?.roles.includes('seller'));
+  const isAdminOnly = Boolean(
+    profile && profile.roles.includes('admin') && !isBuyer
+  );
+
   const orderMenus: MenuEntry[] = [
     {
       label: 'Đơn hàng của tôi',
-      hint: `${orders.length} đơn đang quản lý`,
+      hint: profile ? `${orders.length} đơn đang quản lý` : 'Yêu cầu đăng nhập',
       icon: 'receipt-outline',
       iconBg: '#EEF2FF',
       iconColor: '#4F46E5',
@@ -48,7 +76,7 @@ export default function AccountScreen() {
     },
     {
       label: 'Sổ địa chỉ nhận hàng',
-      hint: `${addresses.length} địa chỉ đã lưu`,
+      hint: profile ? `${addresses.length} địa chỉ đã lưu` : 'Yêu cầu đăng nhập',
       icon: 'location-outline',
       iconBg: '#ECFEFF',
       iconColor: '#0E7490',
@@ -56,24 +84,30 @@ export default function AccountScreen() {
     },
   ];
 
-  const sellerMenus: MenuEntry[] = [
-    {
+  const sellerMenus: MenuEntry[] = [];
+  if (isSeller) {
+    sellerMenus.push({
       label: 'Kênh Người bán (Seller Mobile)',
       hint: 'Quản lý đơn, sản phẩm, gắn video',
       icon: 'storefront-outline',
       iconBg: '#ECFDF5',
       iconColor: '#059669',
       route: '/seller',
-    },
-    {
+    });
+  }
+  if (!isSeller && !isAdminOnly) {
+    sellerMenus.push({
       label: 'Đăng ký mở Shop Seller',
-      hint: sellerApplicationStatus === 'pending' ? 'Hồ sơ đang chờ duyệt (Demo)' : 'Gửi hồ sơ mở gian hàng',
+      hint:
+        sellerApplicationStatus === 'pending'
+          ? 'Hồ sơ đang chờ Admin xét duyệt'
+          : 'Gửi hồ sơ mở gian hàng',
       icon: 'ribbon-outline',
       iconBg: '#FFFBEB',
       iconColor: '#D97706',
       route: '/seller/apply',
-    },
-  ];
+    });
+  }
 
   const researchMenus: MenuEntry[] = [
     {
@@ -114,41 +148,111 @@ export default function AccountScreen() {
     },
   ];
 
-  const renderGroup = (title: string, items: MenuEntry[]) => (
-    <View style={styles.groupBlock}>
-      <Text style={styles.groupTitle}>{title}</Text>
-      <View style={[styles.menuCard, Shadows.card]}>
-        {items.map((item, idx) => (
-          <TouchableOpacity
-            key={item.route}
-            onPress={() => router.push(item.route)}
-            style={[styles.menuRow, idx === items.length - 1 && { borderBottomWidth: 0 }]}
-          >
-            <View style={[styles.menuIconWrap, { backgroundColor: item.iconBg }]}>
-              <Ionicons name={item.icon} size={18} color={item.iconColor} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuLabel}>{item.label}</Text>
-              {item.hint ? <Text style={styles.menuHint}>{item.hint}</Text> : null}
-            </View>
-            <Ionicons name="chevron-forward" size={17} color={Palette.muted} />
-          </TouchableOpacity>
-        ))}
+  const handleSaveName = async () => {
+    setSavingName(true);
+    setNameError(null);
+    const res = await updateProfileName(nameDraft);
+    setSavingName(false);
+    if (!res.ok) {
+      setNameError(res.message);
+      return;
+    }
+    setEditingName(false);
+  };
+
+  const handleRefreshMe = async () => {
+    setRefreshingMe(true);
+    await reloadSession();
+    setRefreshingMe(false);
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    await signOut();
+    setSigningOut(false);
+  };
+
+  const renderGroup = (title: string, items: MenuEntry[]) => {
+    if (items.length === 0) return null;
+    return (
+      <View style={styles.groupBlock}>
+        <Text style={styles.groupTitle}>{title}</Text>
+        <View style={[styles.menuCard, Shadows.card]}>
+          {items.map((item, idx) => (
+            <TouchableOpacity
+              key={item.route}
+              onPress={() => router.push(item.route)}
+              style={[styles.menuRow, idx === items.length - 1 && { borderBottomWidth: 0 }]}
+            >
+              <View style={[styles.menuIconWrap, { backgroundColor: item.iconBg }]}>
+                <Ionicons name={item.icon} size={18} color={item.iconColor} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.menuLabel}>{item.label}</Text>
+                {item.hint ? <Text style={styles.menuHint}>{item.hint}</Text> : null}
+              </View>
+              <Ionicons name="chevron-forward" size={17} color={Palette.muted} />
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <DemoBanner />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.h1}>Tài khoản</Text>
+        <View style={styles.headerRow}>
+          <Text style={styles.h1}>Tài khoản</Text>
+          {profile ? (
+            <AppButton
+              title="Đồng bộ /me"
+              variant="outline"
+              size="sm"
+              loading={refreshingMe}
+              onPress={handleRefreshMe}
+            />
+          ) : null}
+        </View>
 
-        {!profile ? (
+        {authStatus === 'loading' ? (
+          <View style={[styles.guestCard, Shadows.card, { alignItems: 'center', gap: 10 }]}>
+            <ActivityIndicator size="small" color={Palette.primary} />
+            <Text style={styles.sub}>Đang kiểm tra phiên đăng nhập từ SecureStore...</Text>
+          </View>
+        ) : authStatus === 'error' ? (
           <View style={[styles.guestCard, Shadows.card]}>
+            <StatusBadge label="LỖI KẾT NỐI HỒ SƠ /ME" tone="error" icon="cloud-offline-outline" />
+            <Text style={[styles.title, { marginTop: 8 }]}>Không tải được thông tin quyền</Text>
+            <Text style={styles.sub}>
+              {authError ?? 'Máy chủ tạm thời không phản hồi. Vui lòng thử lại.'}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <AppButton
+                title="Thử lại"
+                icon="refresh-outline"
+                onPress={handleRefreshMe}
+                style={{ flex: 1 }}
+              />
+              <AppButton
+                title="Đăng xuất cục bộ"
+                variant="outline"
+                onPress={handleSignOut}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        ) : !profile ? (
+          <View style={[styles.guestCard, Shadows.card]}>
+            {sessionExpired ? (
+              <View style={{ marginBottom: 8 }}>
+                <StatusBadge label="PHIÊN ĐÃ HẾT HẠN" tone="warning" icon="time-outline" />
+              </View>
+            ) : null}
             <Text style={styles.title}>Bạn đang xem với tư cách Khách</Text>
             <Text style={styles.sub}>
-              Đăng nhập tài khoản Demo (lưu bằng expo-secure-store) để quản lý đơn hàng và sử dụng Seller Mobile.
+              Đăng nhập bằng tài khoản SmartShop AI (bảo vệ qua expo-secure-store) để quản lý đơn hàng, địa chỉ và Kênh Người bán.
             </Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
               <AppButton
@@ -171,26 +275,85 @@ export default function AccountScreen() {
             <View style={styles.profileRow}>
               <View style={styles.avatar}>
                 <Text style={styles.avatarText}>
-                  {profile.display_name?.charAt(0) ?? 'U'}
+                  {profile.display_name?.charAt(0)?.toUpperCase() ?? 'U'}
                 </Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.profileName}>{profile.display_name}</Text>
-                <Text style={styles.profileMeta}>Phiên lưu an toàn · expo-secure-store</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[styles.profileName, { flex: 1 }]} numberOfLines={1}>
+                    {profile.display_name ?? 'Chưa đặt tên'}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setNameDraft(profile.display_name ?? '');
+                      setNameError(null);
+                      setEditingName((v) => !v);
+                    }}
+                    style={styles.editIconBtn}
+                    accessibilityLabel="Chỉnh sửa tên hiển thị"
+                  >
+                    <Ionicons name="create-outline" size={16} color={Palette.white} />
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.profileMeta} numberOfLines={1}>
+                  ID: {profile.id} · expo-secure-store
+                </Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                   {profile.roles.map((r) => (
                     <StatusBadge key={r} label={r.toUpperCase()} tone="indigo" />
                   ))}
-                  {sellerApplicationStatus === 'pending' && (
+                  {sellerApplicationStatus === 'pending' && !isSeller && (
                     <StatusBadge label="CHỜ DUYỆT SELLER" tone="warning" />
                   )}
                 </View>
               </View>
             </View>
+
+            {editingName ? (
+              <View style={styles.editBox}>
+                <TextInput
+                  value={nameDraft}
+                  onChangeText={setNameDraft}
+                  placeholder="Nhập tên hiển thị mới"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.editInput}
+                />
+                {nameError ? <Text style={styles.editError}>{nameError}</Text> : null}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <AppButton
+                    title="Lưu (PATCH /me)"
+                    size="sm"
+                    loading={savingName}
+                    onPress={handleSaveName}
+                    style={{ flex: 1 }}
+                  />
+                  <AppButton
+                    title="Hủy"
+                    variant="outline"
+                    size="sm"
+                    onPress={() => {
+                      setEditingName(false);
+                      setNameError(null);
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </View>
+            ) : null}
           </View>
         )}
 
-        {renderGroup('Mua sắm & Giao nhận', orderMenus)}
+        {isAdminOnly ? (
+          <View style={[styles.privacyCard, Shadows.card]}>
+            <StatusBadge label="TÀI KHOẢN QUẢN TRỊ VIÊN (ADMIN)" tone="warning" icon="shield-checkmark" />
+            <Text style={styles.sub}>
+              Theo kiến trúc đã phê duyệt, cổng Quản trị viên (duyệt Seller, kiểm duyệt sản phẩm/video, giám sát đơn hàng) được vận hành trên ứng dụng Web.
+            </Text>
+          </View>
+        ) : (
+          renderGroup('Mua sắm & Giao nhận', orderMenus)
+        )}
+
         {renderGroup('Kênh Người bán', sellerMenus)}
         {renderGroup('Công cụ Quyết định & AI', researchMenus)}
 
@@ -227,10 +390,11 @@ export default function AccountScreen() {
 
         {profile && (
           <AppButton
-            title="Đăng xuất phiên Demo"
+            title="Đăng xuất"
             variant="danger"
             icon="log-out-outline"
-            onPress={signOutDemo}
+            loading={signingOut}
+            onPress={handleSignOut}
           />
         )}
       </ScrollView>
@@ -241,6 +405,7 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Palette.background },
   content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   h1: { ...Typography.hero, color: Palette.text },
   guestCard: {
     backgroundColor: Palette.surface,
@@ -253,6 +418,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.obsidian,
     borderRadius: Radius.xxl,
     padding: Spacing.xl,
+    gap: 12,
     overflow: 'hidden',
   },
   heroOrb: {
@@ -278,6 +444,31 @@ const styles = StyleSheet.create({
   avatarText: { color: Palette.white, fontSize: 22, fontWeight: '900' },
   profileName: { ...Typography.h2, color: Palette.white },
   profileMeta: { fontSize: 11, color: '#94A3B8', marginTop: 2 },
+  editIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editBox: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: Radius.lg,
+    padding: Spacing.md,
+    gap: 8,
+  },
+  editInput: {
+    backgroundColor: 'rgba(15,23,42,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: Palette.white,
+  },
+  editError: { fontSize: 12, color: '#FDA4AF', fontWeight: '700' },
   groupBlock: { gap: 6 },
   groupTitle: {
     ...Typography.kicker,

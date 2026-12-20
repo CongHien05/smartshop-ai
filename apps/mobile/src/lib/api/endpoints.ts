@@ -1,20 +1,27 @@
 // ============================================================
-// TYPED P0 API ENDPOINTS (theo API-DESIGN-v1.0.md)
+// TYPED P0 API ENDPOINTS (theo API-DESIGN-v1.0.md & T003)
 // ============================================================
 
 import type {
   Profile,
+  SellerApplication,
   Shop,
   Category,
   ProductCard,
   ProductDetail,
   SellerProduct,
+  ProductImageUploadGrant,
+  Cart,
   Address,
+  OrderStatus,
+  OrderSummary,
   OrderDetail,
   VideoCard,
   SellerVideo,
+  VideoUploadSession,
   AiAnswer,
   PaymentMethod,
+  RecommendationResult,
 } from '../types';
 import type { ApiRequestOptions, ApiResult } from './http-core';
 
@@ -44,36 +51,70 @@ export interface CheckoutConfirmResponse {
 
 export type RequestFn = <T>(path: string, options?: ApiRequestOptions) => Promise<ApiResult<T>>;
 
+function buildPageQuery(params?: Record<string, string | number | undefined>): string {
+  if (!params) return '';
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') {
+      qs.set(k, String(v));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
+
 export function createApiEndpoints(request: RequestFn) {
   return {
-    // 4.1 Hồ sơ, Seller Application & Cửa hàng
+    // 4.1 Hồ sơ, Gợi ý cá nhân hóa, Seller Application & Cửa hàng
+    getRecommendations: (params?: { limit?: number; context_product_id?: string }) =>
+      request<RecommendationResult>(
+        `/recommendations${buildPageQuery({
+          limit: params?.limit,
+          context_product_id: params?.context_product_id,
+        })}`
+      ),
     getMe: () => request<Profile>('/me'),
     patchMe: (displayName: string) =>
       request<Profile>('/me', { method: 'PATCH', body: { display_name: displayName } }),
     applySeller: () =>
-      request<{ id: string; status: 'pending' | 'approved' | 'rejected' }>(
-        '/seller-applications',
-        { method: 'POST' }
-      ),
-    getShop: (shopId: string, cursor?: string) =>
+      request<SellerApplication>('/seller-applications', { method: 'POST' }),
+    getShop: (shopId: string, cursor?: string, limit?: number) =>
       request<{ shop: Shop; products: PageData<ProductCard> }>(
-        `/shops/${encodeURIComponent(shopId)}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`
+        `/shops/${encodeURIComponent(shopId)}${buildPageQuery({ cursor, limit })}`
       ),
 
     // 4.2 Danh mục & Sản phẩm
-    getCategories: () => request<PageData<Category>>('/categories'),
-    getProducts: (params?: { q?: string; category_id?: string; min_price?: string; max_price?: string; cursor?: string }) => {
-      const qs = new URLSearchParams();
-      if (params?.q) qs.set('q', params.q);
-      if (params?.category_id) qs.set('category_id', params.category_id);
-      if (params?.min_price) qs.set('min_price', params.min_price);
-      if (params?.max_price) qs.set('max_price', params.max_price);
-      if (params?.cursor) qs.set('cursor', params.cursor);
-      const q = qs.toString();
-      return request<PageData<ProductCard>>(`/products${q ? `?${q}` : ''}`);
-    },
+    getCategories: (params?: { cursor?: string; limit?: number }) =>
+      request<PageData<Category>>(`/categories${buildPageQuery(params)}`),
+    getProducts: (params?: {
+      q?: string;
+      category_id?: string;
+      min_price?: string;
+      max_price?: string;
+      cursor?: string;
+      limit?: number;
+    }) => request<PageData<ProductCard>>(`/products${buildPageQuery(params)}`),
     getProductDetail: (id: string) => request<ProductDetail>(`/products/${encodeURIComponent(id)}`),
-    getSellerProducts: () => request<PageData<SellerProduct>>('/seller/products'),
+    getSellerProducts: (params?: {
+      status?: 'draft' | 'active' | 'hidden';
+      cursor?: string;
+      limit?: number;
+    }) => request<PageData<SellerProduct>>(`/seller/products${buildPageQuery(params)}`),
+    postSellerProduct: (input: {
+      name: string;
+      category_id: string;
+      price_amount: string;
+      description?: string | null;
+      attributes?: Record<string, unknown>;
+    }) => request<SellerProduct>('/seller/products', { method: 'POST', body: input }),
+    createProductImageUploadSession: (
+      productId: string,
+      payload: { content_type: string; size_bytes: number }
+    ) =>
+      request<ProductImageUploadGrant>(
+        `/seller/products/${encodeURIComponent(productId)}/image-upload-session`,
+        { method: 'POST', body: payload }
+      ),
     patchSellerProduct: (id: string, patch: Record<string, unknown>) =>
       request<SellerProduct>(`/seller/products/${encodeURIComponent(id)}`, {
         method: 'PATCH',
@@ -81,15 +122,21 @@ export function createApiEndpoints(request: RequestFn) {
       }),
 
     // 4.3 Giỏ hàng & Địa chỉ
-    getCart: () => request<{ items: unknown[] }>('/cart'),
+    getCart: () => request<Cart>('/cart'),
     putCart: (productId: string, quantity: number) =>
-      request<{ items: unknown[] }>('/cart', {
+      request<Cart>('/cart', {
         method: 'PUT',
         body: { product_id: productId, quantity },
       }),
-    getAddresses: () => request<PageData<Address>>('/addresses'),
+    getAddresses: (params?: { cursor?: string; limit?: number }) =>
+      request<PageData<Address>>(`/addresses${buildPageQuery(params)}`),
     postAddress: (input: Omit<Address, 'id'>) =>
       request<Address>('/addresses', { method: 'POST', body: input }),
+    patchAddress: (id: string, patch: Partial<Omit<Address, 'id'>>) =>
+      request<Address>(`/addresses/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: patch,
+      }),
 
     // 4.4 Checkout & Đơn hàng
     quoteCheckout: (payload: {
@@ -111,13 +158,17 @@ export function createApiEndpoints(request: RequestFn) {
         idempotencyKey,
         body: payload,
       }),
-    getOrders: () => request<PageData<OrderDetail>>('/orders'),
+    getOrders: (params?: { status?: OrderStatus; cursor?: string; limit?: number }) =>
+      request<PageData<OrderSummary>>(`/orders${buildPageQuery(params)}`),
     getOrderDetail: (id: string) => request<OrderDetail>(`/orders/${encodeURIComponent(id)}`),
     cancelOrder: (id: string) =>
       request<{ order_id: string; status: string }>(`/orders/${encodeURIComponent(id)}/cancel`, {
         method: 'PATCH',
       }),
-    getSellerOrders: () => request<PageData<OrderDetail>>('/seller/orders'),
+    getSellerOrders: (params?: { status?: OrderStatus; cursor?: string; limit?: number }) =>
+      request<PageData<OrderSummary>>(`/seller/orders${buildPageQuery(params)}`),
+    getSellerOrderDetail: (id: string) =>
+      request<OrderDetail>(`/seller/orders/${encodeURIComponent(id)}`),
     patchSellerOrderStatus: (id: string, status: 'confirmed' | 'shipping' | 'delivered') =>
       request<{ order_id: string; status: string }>(`/seller/orders/${encodeURIComponent(id)}`, {
         method: 'PATCH',
@@ -125,17 +176,40 @@ export function createApiEndpoints(request: RequestFn) {
       }),
 
     // 4.5 Video & AI
-    getVideoFeed: (cursor?: string) =>
-      request<PageData<VideoCard>>(
-        `/videos/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`
-      ),
+    getVideoFeed: (cursor?: string, limit?: number) =>
+      request<PageData<VideoCard>>(`/videos/feed${buildPageQuery({ cursor, limit })}`),
     getVideoPlayback: (videoId: string) =>
       request<{ url: string; expires_at: string }>(
         `/videos/${encodeURIComponent(videoId)}/playback`
       ),
-    getVideoProducts: (videoId: string) =>
-      request<PageData<ProductCard>>(`/videos/${encodeURIComponent(videoId)}/products`),
-    getSellerVideos: () => request<PageData<SellerVideo>>('/seller/videos'),
+    getVideoProducts: (videoId: string, cursor?: string, limit?: number) =>
+      request<PageData<ProductCard>>(
+        `/videos/${encodeURIComponent(videoId)}/products${buildPageQuery({ cursor, limit })}`
+      ),
+    createSellerVideoUploadSession: (payload: { content_type: string; size_bytes: number }) =>
+      request<VideoUploadSession>('/seller/videos/upload-session', {
+        method: 'POST',
+        body: payload,
+      }),
+    completeSellerVideo: (videoId: string) =>
+      request<SellerVideo>('/seller/videos', {
+        method: 'POST',
+        body: { video_id: videoId },
+      }),
+    getSellerVideos: (params?: { cursor?: string; limit?: number }) =>
+      request<PageData<SellerVideo>>(`/seller/videos${buildPageQuery(params)}`),
+    patchSellerVideo: (
+      id: string,
+      patch: { caption?: string | null; product_ids?: string[]; is_public?: boolean }
+    ) =>
+      request<SellerVideo>(`/seller/videos/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: patch,
+      }),
+    deleteSellerVideo: (id: string) =>
+      request<null>(`/seller/videos/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
     postAiChat: (question: string) =>
       request<AiAnswer>('/ai/chat', { method: 'POST', body: { question } }),
   };

@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { AppState } from 'react-native';
+import * as Linking from 'expo-linking';
 import type {
   CartItem,
   Address,
@@ -16,7 +18,6 @@ import {
   INITIAL_CART_ITEMS,
   INITIAL_ADDRESSES,
   INITIAL_ORDERS,
-  DEMO_CUSTOMER_PROFILE,
   INITIAL_SELLER_PRODUCTS,
   INITIAL_SELLER_VIDEOS,
   MOCK_PRODUCTS,
@@ -38,21 +39,55 @@ import {
   mergeCatalogVideos,
   syncCartWithCatalog,
 } from '@/lib/commerce/catalog-sync';
-import { saveSecureValue, getSecureValue, deleteSecureValue } from '@/lib/api/secure-storage';
+import {
+  describeApiError,
+  mobileApi,
+  mobileAuth,
+  onMobileSessionInvalidated,
+} from '@/lib/api/client';
+import type { RecoveryDeepLinkPayload } from '@/lib/auth/auth-core';
 import { generateIdempotencyKey } from '@/lib/utils';
-
-const SESSION_KEY = 'smartshop_demo_session_v5';
 
 interface ToastState {
   message: string;
   type: 'info' | 'success' | 'warning' | 'error';
 }
 
+export type MobileAuthStatus = 'loading' | 'authenticated' | 'guest' | 'error';
+
 interface AppStoreValue {
-  // Auth
+  // Real Supabase Auth + Authoritative /me RBAC
+  authStatus: MobileAuthStatus;
+  authError: string | null;
+  sessionExpired: boolean;
   profile: Profile | null;
-  signInDemo: (displayName?: string) => Promise<void>;
-  signOutDemo: () => Promise<void>;
+  reloadSession: () => Promise<void>;
+  signIn: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: true; profile: Profile } | { ok: false; message: string }>;
+  signUp: (params: {
+    displayName: string;
+    email: string;
+    password: string;
+  }) => Promise<
+    | { ok: true; requiresEmailConfirmation: boolean; profile: Profile | null }
+    | { ok: false; message: string }
+  >;
+  signOut: () => Promise<{ revocationConfirmed: boolean }>;
+  updateProfileName: (
+    displayName: string
+  ) => Promise<{ ok: true; profile: Profile } | { ok: false; message: string }>;
+  requestPasswordRecovery: (
+    email: string
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  establishRecoverySession: (
+    payload: RecoveryDeepLinkPayload
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  completePasswordReset: (
+    newPassword: string
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
+
   // Cart & Addresses & Orders
   cartItems: CartItem[];
   addToCart: (product: ProductCard, qty?: number) => void;
@@ -98,7 +133,7 @@ interface AppStoreValue {
   catalogProducts: ProductDetail[];
   allCatalogProducts: ProductDetail[];
   catalogVideos: VideoCard[];
-  // Seller Demo
+  // Seller Portal
   sellerApplicationStatus: 'none' | 'pending';
   applyForSeller: () => { ok: boolean; code?: string };
   sellerProducts: SellerProduct[];
@@ -121,7 +156,12 @@ interface AppStoreValue {
 const AppStoreContext = createContext<AppStoreValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: React.ReactNode }) {
-  const [profile, setProfile] = useState<Profile | null>(DEMO_CUSTOMER_PROFILE);
+  // Không bao giờ khởi tạo tài khoản Demo giả lập trên đường chạy thật
+  const [authStatus, setAuthStatus] = useState<MobileAuthStatus>('loading');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [profile, setProfile] = useState<Profile | null>(null);
+
   const [cartItems, setCartItems] = useState<CartItem[]>(INITIAL_CART_ITEMS);
   const [addresses, setAddresses] = useState<Address[]>(INITIAL_ADDRESSES);
   const [orders, setOrders] = useState<OrderDetail[]>(INITIAL_ORDERS);
@@ -142,43 +182,217 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const idSeqRef = useRef(100);
   const submittedKeysRef = useRef<Map<string, string>>(new Map());
 
-  // Restore session marker from SecureStore on mount
-  useEffect(() => {
-    getSecureValue(SESSION_KEY).then((val) => {
-      if (val === 'signed_out') {
-        setProfile(null);
-      }
-    });
-  }, []);
-
   const showToast = useCallback((message: string, type: ToastState['type'] = 'info') => {
     setToast({ message, type });
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2600);
+    const t = setTimeout(() => setToast(null), 2800);
     return () => clearTimeout(t);
   }, [toast]);
 
-  const signInDemo = useCallback(
-    async (displayName?: string) => {
-      await saveSecureValue(SESSION_KEY, 'demo_active');
-      setProfile({
-        ...DEMO_CUSTOMER_PROFILE,
-        display_name: displayName?.trim() || DEMO_CUSTOMER_PROFILE.display_name,
-      });
-      showToast('Đã đăng nhập tài khoản Demo', 'success');
+  const reloadSession = useCallback(async () => {
+    setAuthStatus((prev) => (prev === 'authenticated' ? prev : 'loading'));
+    setAuthError(null);
+
+    const restored = await mobileAuth.restoreSession(mobileApi);
+    if (restored.status === 'authenticated') {
+      setProfile(restored.profile);
+      setSessionExpired(false);
+      setAuthError(null);
+      setAuthStatus('authenticated');
+      return;
+    }
+    if (restored.status === 'error') {
+      setProfile(null);
+      setAuthError(restored.message);
+      setAuthStatus('error');
+      return;
+    }
+
+    setProfile(null);
+    setSessionExpired(restored.sessionExpired);
+    setAuthError(null);
+    setAuthStatus('guest');
+    if (restored.sessionExpired) {
+      showToast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'warning');
+    }
+  }, [showToast]);
+
+  // Khôi phục phiên thật từ SecureStore + GET /me khi mở ứng dụng (và dọn phiên demo cũ)
+  useEffect(() => {
+    let active = true;
+    mobileAuth.restoreSession(mobileApi).then((restored) => {
+      if (!active) return;
+      if (restored.status === 'authenticated') {
+        setProfile(restored.profile);
+        setSessionExpired(false);
+        setAuthError(null);
+        setAuthStatus('authenticated');
+      } else if (restored.status === 'error') {
+        setProfile(null);
+        setAuthError(restored.message);
+        setAuthStatus('error');
+      } else {
+        setProfile(null);
+        setSessionExpired(restored.sessionExpired);
+        setAuthError(null);
+        setAuthStatus('guest');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Tự động nhận thông báo khi client HTTP phát hiện 401 refresh thất bại
+  useEffect(() => {
+    return onMobileSessionInvalidated(() => {
+      setProfile(null);
+      setSessionExpired(true);
+      setAuthError(null);
+      setAuthStatus('guest');
+      showToast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'warning');
+    });
+  }, [showToast]);
+
+  // Khi ứng dụng quay lại foreground, kiểm tra làm mới token nếu đang đăng nhập
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && authStatus === 'authenticated') {
+        mobileAuth.getAccessToken().then((token) => {
+          if (!token) {
+            setProfile(null);
+            setSessionExpired(true);
+            setAuthStatus('guest');
+          }
+        });
+      }
+    });
+    return () => sub.remove();
+  }, [authStatus]);
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const res = await mobileAuth.signIn(email, password, mobileApi);
+      if (!res.ok) {
+        return { ok: false as const, message: res.message };
+      }
+      setProfile(res.profile);
+      setSessionExpired(false);
+      setAuthError(null);
+      setAuthStatus('authenticated');
+      showToast('Đăng nhập thành công', 'success');
+      return { ok: true as const, profile: res.profile };
     },
     [showToast]
   );
 
-  const signOutDemo = useCallback(async () => {
-    await deleteSecureValue(SESSION_KEY);
-    await saveSecureValue(SESSION_KEY, 'signed_out');
+  const signUp = useCallback(
+    async (params: { displayName: string; email: string; password: string }) => {
+      const redirectUrl = Linking.createURL('auth/login');
+      const res = await mobileAuth.signUp(
+        {
+          displayName: params.displayName,
+          email: params.email,
+          password: params.password,
+          emailRedirectTo: redirectUrl,
+        },
+        mobileApi
+      );
+      if (!res.ok) {
+        return { ok: false as const, message: res.message };
+      }
+      if (!res.requiresEmailConfirmation && res.profile) {
+        setProfile(res.profile);
+        setSessionExpired(false);
+        setAuthError(null);
+        setAuthStatus('authenticated');
+        showToast('Đăng ký và đăng nhập thành công', 'success');
+      } else {
+        showToast('Đã gửi yêu cầu đăng ký. Vui lòng kiểm tra email xác nhận.', 'info');
+      }
+      return {
+        ok: true as const,
+        requiresEmailConfirmation: res.requiresEmailConfirmation,
+        profile: res.profile,
+      };
+    },
+    [showToast]
+  );
+
+  const signOut = useCallback(async () => {
+    // Xóa trạng thái phiên trên giao diện ngay lập tức theo AC-UC01-01
     setProfile(null);
+    setSessionExpired(false);
+    setAuthError(null);
+    setAuthStatus('guest');
+
+    const res = await mobileAuth.signOut();
+    if (!res.revocationConfirmed) {
+      showToast(
+        'Đã kết thúc phiên trên thiết bị (chưa xác nhận thu hồi trên máy chủ).',
+        'warning'
+      );
+      return { revocationConfirmed: false };
+    }
     showToast('Đã đăng xuất', 'info');
+    return { revocationConfirmed: true };
   }, [showToast]);
+
+  const updateProfileName = useCallback(
+    async (displayName: string) => {
+      const clean = displayName.trim();
+      if (!clean) {
+        return { ok: false as const, message: 'Tên hiển thị không được để trống.' };
+      }
+      const res = await mobileApi.patchMe(clean);
+      if (!res.ok) {
+        const msg = describeApiError(res.error);
+        if (res.status === 401) {
+          setProfile(null);
+          setSessionExpired(true);
+          setAuthStatus('guest');
+        }
+        return { ok: false as const, message: msg };
+      }
+      setProfile(res.data);
+      setAuthStatus('authenticated');
+      showToast('Đã cập nhật tên hiển thị', 'success');
+      return { ok: true as const, profile: res.data };
+    },
+    [showToast]
+  );
+
+  const requestPasswordRecovery = useCallback(async (email: string) => {
+    const redirectTo = Linking.createURL('auth/reset-password');
+    const res = await mobileAuth.requestPasswordRecovery(email, redirectTo);
+    if (!res.ok) {
+      return { ok: false as const, message: res.message };
+    }
+    return { ok: true as const };
+  }, []);
+
+  const establishRecoverySession = useCallback(async (payload: RecoveryDeepLinkPayload) => {
+    const res = await mobileAuth.establishRecoverySession(payload);
+    if (!res.ok) {
+      return { ok: false as const, message: res.message };
+    }
+    return { ok: true as const };
+  }, []);
+
+  const completePasswordReset = useCallback(
+    async (newPassword: string) => {
+      const res = await mobileAuth.completePasswordReset(newPassword);
+      if (!res.ok) {
+        return { ok: false as const, message: res.message };
+      }
+      showToast('Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập.', 'success');
+      return { ok: true as const };
+    },
+    [showToast]
+  );
 
   const addToCart = useCallback(
     (product: ProductCard, qty = 1) => {
@@ -285,7 +499,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId && o.status === 'pending' ? { ...o, status: 'cancelled' } : o))
       );
-      showToast('Đã hủy đơn hàng (Demo)', 'info');
+      showToast('Đã hủy đơn hàng', 'info');
     },
     [showToast]
   );
@@ -297,7 +511,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         setSignalsMap(new Map());
       }
       showToast(
-        val ? 'Đã bật cá nhân hóa theo video (Demo)' : 'Đã tắt cá nhân hóa và xóa tín hiệu xem',
+        val ? 'Đã bật cá nhân hóa theo video' : 'Đã tắt cá nhân hóa và xóa tín hiệu xem',
         'info'
       );
     },
@@ -464,7 +678,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
             : p
         )
       );
-      showToast('Đã cập nhật thông tin sản phẩm (Demo)', 'success');
+      showToast('Đã cập nhật thông tin sản phẩm', 'success');
     },
     [showToast]
   );
@@ -499,12 +713,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         stock_quantity: 0,
         status: 'draft',
         moderation_hidden: false,
-        description: 'Bản nháp tạo từ Seller Mobile (Demo).',
+        description: 'Bản nháp tạo từ Seller Mobile.',
         attributes: {},
         images: [],
       };
       setSellerProducts((prev) => [next, ...prev]);
-      showToast('Đã tạo bản nháp sản phẩm (Demo)', 'success');
+      showToast('Đã tạo bản nháp sản phẩm', 'success');
     },
     [showToast]
   );
@@ -544,15 +758,24 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           return next ? { ...o, status: next } : o;
         })
       );
-      showToast('Đã cập nhật trạng thái đơn hàng (Demo)', 'success');
+      showToast('Đã cập nhật trạng thái đơn hàng', 'success');
     },
     [showToast]
   );
 
   const value: AppStoreValue = {
+    authStatus,
+    authError,
+    sessionExpired,
     profile,
-    signInDemo,
-    signOutDemo,
+    reloadSession,
+    signIn,
+    signUp,
+    signOut,
+    updateProfileName,
+    requestPasswordRecovery,
+    establishRecoverySession,
+    completePasswordReset,
     cartItems: syncedCartItems,
     addToCart,
     updateCartQty,

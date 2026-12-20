@@ -4,7 +4,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DEMO_MODE } from '@/lib/mocks';
-import { MOCK_CUSTOMER_PROFILE } from '@/lib/mocks';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { getInitials } from '@/lib/utils';
 
 // ---- Icons ----
@@ -107,8 +107,16 @@ function SearchBar({ className = '' }: { className?: string }) {
 
 function UserMenu() {
   const [open, setOpen] = useState(false);
-  // In demo mode, use mock profile; in real mode this would come from auth context
-  const profile = DEMO_MODE ? MOCK_CUSTOMER_PROFILE : null;
+  const { profile, status } = useAuth();
+
+  if (status === 'loading') {
+    return (
+      <div
+        className="h-8 w-24 rounded-xl bg-slate-100 animate-pulse"
+        aria-label="Đang kiểm tra phiên đăng nhập"
+      />
+    );
+  }
 
   if (!profile) {
     return (
@@ -124,6 +132,7 @@ function UserMenu() {
   }
 
   const initials = getInitials(profile.display_name);
+  const isBuyer = profile.roles.includes('customer') || profile.roles.includes('seller');
   const isSeller = profile.roles.includes('seller');
   const isAdmin = profile.roles.includes('admin');
 
@@ -161,7 +170,9 @@ function UserMenu() {
             </div>
             <nav className="py-1">
               <Link href="/tai-khoan" className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" onClick={() => setOpen(false)}>Hồ sơ cá nhân</Link>
-              <Link href="/don-hang" className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" onClick={() => setOpen(false)}>Đơn hàng của tôi</Link>
+              {isBuyer && (
+                <Link href="/don-hang" className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" onClick={() => setOpen(false)}>Đơn hàng của tôi</Link>
+              )}
               {isSeller && (
                 <Link href="/seller" className="flex items-center gap-2 px-4 py-2 text-sm text-indigo-600 font-medium hover:bg-indigo-50" onClick={() => setOpen(false)}>Cổng Seller</Link>
               )}
@@ -290,8 +301,8 @@ export default function Header() {
             {/* Right actions */}
             <div className="flex items-center gap-2 ml-auto lg:ml-2">
               {/* Cart */}
-              <Link href="/gio-hang" aria-label="Giỏ hàng (3 sản phẩm)" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition">
-                <CartIcon count={3} />
+              <Link href="/gio-hang" aria-label="Giỏ hàng" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition">
+                <CartIcon />
               </Link>
 
               {/* User */}

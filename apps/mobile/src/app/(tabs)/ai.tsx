@@ -20,6 +20,7 @@ import type { AiAnswer, FairFeedControls } from '@/lib/types';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 const QUICK_QUERIES = [
   'Tai nghe dưới 500k',
@@ -106,6 +107,7 @@ export default function AiShoppingScreen() {
   const activeWeightCount = Object.values(fairFeed).filter((v) => Math.abs(v - 1.0) > 0.05).length;
 
   return (
+    <MobileRoleGuard access="C" title="Trợ lý AI">
     <SafeAreaView style={styles.safe} edges={['top']}>
       <DemoBanner />
       <ScrollView
@@ -527,6 +529,7 @@ export default function AiShoppingScreen() {
         </View>
       </Modal>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

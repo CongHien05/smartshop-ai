@@ -55,6 +55,7 @@ test('All form screens apply KeyboardAvoidingView and non-tab detail screens app
     ['auth', 'login.tsx'],
     ['auth', 'register.tsx'],
     ['auth', 'forgot-password.tsx'],
+    ['auth', 'reset-password.tsx'],
     ['checkout', 'index.tsx'],
     ['account', 'addresses.tsx'],
     ['seller', 'index.tsx'],

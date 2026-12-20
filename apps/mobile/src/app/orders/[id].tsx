@@ -9,6 +9,7 @@ import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
 import { AppButton, StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 const ORDER_STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'pending', label: 'Đặt đơn', icon: 'receipt-outline' },
@@ -47,6 +48,7 @@ export default function OrderDetailScreen() {
   };
 
   return (
+    <MobileRoleGuard access="C" showBackButton title="Chi tiết đơn hàng">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
@@ -181,6 +183,7 @@ export default function OrderDetailScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

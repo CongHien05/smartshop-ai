@@ -18,6 +18,7 @@ import { useAppStore } from '@/features/store/app-store';
 import type { PaymentMethod } from '@/lib/types';
 import { formatVND, generateIdempotencyKey } from '@/lib/utils';
 import { AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 type DemoOutcomeMode =
   | 'succeeded'
@@ -142,6 +143,7 @@ export default function CheckoutScreen() {
   };
 
   return (
+    <MobileRoleGuard access="C" showBackButton title="Xác nhận đơn hàng">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
@@ -391,6 +393,7 @@ export default function CheckoutScreen() {
       )}
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

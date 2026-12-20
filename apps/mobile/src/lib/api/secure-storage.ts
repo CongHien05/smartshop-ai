@@ -1,38 +1,50 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import {
+  createChunkedSecureStorage,
+  type RawKeyValueBackend,
+  type SafeSessionStorage,
+} from './secure-chunk-store';
 
-// In-memory fallback for Web or test environments where SecureStore is unavailable
-const memoryFallback = new Map<string, string>();
+// In-memory fallback chỉ dùng cho Expo Web preview (không lưu token vào localStorage)
+const webMemoryStore = new Map<string, string>();
+
+const nativeOrWebBackend: RawKeyValueBackend = {
+  async getItem(key: string): Promise<string | null> {
+    if (Platform.OS === 'web') {
+      return webMemoryStore.get(key) ?? null;
+    }
+    return SecureStore.getItemAsync(key);
+  },
+  async setItem(key: string, value: string): Promise<void> {
+    if (Platform.OS === 'web') {
+      webMemoryStore.set(key, value);
+      return;
+    }
+    await SecureStore.setItemAsync(key, value);
+  },
+  async deleteItem(key: string): Promise<void> {
+    webMemoryStore.delete(key);
+    if (Platform.OS === 'web') return;
+    await SecureStore.deleteItemAsync(key);
+  },
+};
+
+export const chunkedSecureStorage: SafeSessionStorage =
+  createChunkedSecureStorage(nativeOrWebBackend);
 
 export async function saveSecureValue(key: string, value: string): Promise<void> {
-  if (Platform.OS === 'web') {
-    memoryFallback.set(key, value);
-    return;
-  }
-  try {
-    await SecureStore.setItemAsync(key, value);
-  } catch {
-    memoryFallback.set(key, value);
-  }
+  await chunkedSecureStorage.setItem(key, value);
 }
 
 export async function getSecureValue(key: string): Promise<string | null> {
-  if (Platform.OS === 'web') {
-    return memoryFallback.get(key) ?? null;
-  }
   try {
-    return await SecureStore.getItemAsync(key);
+    return await chunkedSecureStorage.getItem(key);
   } catch {
-    return memoryFallback.get(key) ?? null;
+    return null;
   }
 }
 
 export async function deleteSecureValue(key: string): Promise<void> {
-  memoryFallback.delete(key);
-  if (Platform.OS === 'web') return;
-  try {
-    await SecureStore.deleteItemAsync(key);
-  } catch {
-    // ignore
-  }
+  await chunkedSecureStorage.removeItem(key);
 }

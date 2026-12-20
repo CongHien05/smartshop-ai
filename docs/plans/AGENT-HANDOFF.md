@@ -1,4 +1,14 @@
-# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
+﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
+
+## Tích hợp T022–T023 · Xác thực và RBAC Web/Mobile (20/12/2026) · CHỜ RÀ SOÁT KỸ THUẬT
+
+Nhánh `feat/fullstack-auth-t022-t023` (worktree riêng) từ RC `1a9995488440b4bf989a06619825138fa90da5df`. Chưa commit, chưa push, 0 thay đổi Hosted, 0 thay đổi schema. Dependency mới đã được duyệt: `@supabase/supabase-js@2.119.2` (Web và Mobile). Kèm theo phần nền T002 (proxy /api/v1) và T003 (client Mobile) theo duyệt của Lead.
+
+- Web: proxy allowlist 39 tuyến, cookie HttpOnly, CSRF double-submit, kiểm Origin, refresh phía server, chuẩn hóa lỗi relay. Đăng nhập, đăng ký, đăng xuất, quên và đặt lại mật khẩu dùng Auth SDK, vai trò lấy từ GET /me. RequireRole cho tuyến C/S/A.
+- Mobile: SecureStore phân mảnh, refresh một lần khi 401 (không tự gửi lại POST /checkout), màn auth/reset-password mới, MobileRoleGuard, xóa phiên demo.
+- Kết quả thực tế: Web tsc 0 lỗi, ESLint 0 lỗi/19 cảnh báo cũ, test 19/19. Mobile tsc 0 lỗi, ESLint 0 lỗi, test 26/26.
+- Chưa kiểm: Hosted (G8/G10), email khôi phục thật, deep link trên thiết bị, thu hồi refresh token thật, hết hạn access token thật (T053), trình duyệt/thiết bị. Hosted E2E vẫn 0/16, T022/T023 chưa đánh dấu hoàn tất.
+- Cần Lead cấu hình Auth Hosted: Redirect URL cho /dat-lai-mat-khau và scheme Mobile, SMTP, và biến Web NEXT_PUBLIC_SUPABASE_URL/PUBLISHABLE_KEY.
 
 ## Sprint 15D.3 · Checkpoint AI và cổng G4.4 (20/12/2026)
 

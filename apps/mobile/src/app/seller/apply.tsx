@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { AppButton, StatusBadge } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 const STEPS = [
   { num: '1', title: 'Gửi đơn kích hoạt', desc: 'Khởi tạo hồ sơ POST /seller-applications ở trạng thái pending.' },
@@ -18,6 +19,7 @@ export default function SellerApplyScreen() {
   const isSeller = Boolean(profile?.roles.includes('seller'));
 
   return (
+    <MobileRoleGuard access="C" showBackButton title="Đăng ký mở Shop Seller">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
@@ -93,6 +95,7 @@ export default function SellerApplyScreen() {
         </View>
       </ScrollView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

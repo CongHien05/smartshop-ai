@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { formatVND } from '@/lib/utils';
+import { isRealModeConfigured } from '@/lib/api/client';
 import type { ProductCard } from '@/lib/types';
 
 export interface ProductVisualSpec {
@@ -435,10 +436,11 @@ export function EmptyStateView({
 }
 
 export function DemoBanner() {
+  if (isRealModeConfigured()) return null;
   return (
     <View style={styles.demoBanner}>
       <View style={styles.demoDot} />
-      <Text style={styles.demoBannerText}>Chế độ Demo · Dữ liệu mô phỏng cục bộ</Text>
+      <Text style={styles.demoBannerText}>Chưa cấu hình Backend · Dữ liệu danh mục mẫu</Text>
       <View style={styles.demoTagMini}>
         <Text style={styles.demoTagMiniText}>V6</Text>
       </View>

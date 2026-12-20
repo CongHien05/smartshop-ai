@@ -17,6 +17,7 @@ import { MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import { StatusBadge, AppButton, ProductVisual, EmptyStateView } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 type SellerTab = 'orders' | 'products' | 'videos';
 
@@ -59,6 +60,7 @@ export default function SellerMobilePortalScreen() {
     .reduce((s, o) => s + Number(o.total_amount), 0);
 
   return (
+    <MobileRoleGuard access="S" showBackButton title="Kênh Người bán (Seller)">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
@@ -420,6 +422,7 @@ export default function SellerMobilePortalScreen() {
       </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

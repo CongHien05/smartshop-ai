@@ -1,5 +1,5 @@
 // Logic thuần (không phụ thuộc react-native) để dùng chung và kiểm thử bằng Node.
-// Theo API-DESIGN-v1.0 mục 2.1 và mục 4.
+// Theo API-DESIGN-v1.0 mục 2.1, mục 3, mục 4 và mục 6.
 
 export interface ApiErrorBody {
   code: string;
@@ -35,17 +35,105 @@ export function buildEdgeUrl(baseUrl: string, method: string, path: string): str
   return `${cleanBase}/functions/v1/${getEdgeFunctionName(method, cleanPath)}${cleanPath}`;
 }
 
-/** Thông báo tiếng Việt theo error.code (API Design mục 6). */
+/** Chuẩn hóa lỗi khi Kong/Edge Relay không trả vỏ JSON chuẩn { error: { code, message } }. */
+export function normalizeMobileRelayError(
+  status: number,
+  parsedBody: unknown,
+  requestId: string | null,
+  options?: { isCheckoutConfirm?: boolean; isTimeout?: boolean }
+): ApiErrorBody {
+  if (
+    parsedBody &&
+    typeof parsedBody === 'object' &&
+    'error' in parsedBody &&
+    parsedBody.error &&
+    typeof parsedBody.error === 'object'
+  ) {
+    const errObj = parsedBody.error as Record<string, unknown>;
+    if (typeof errObj.code === 'string' && typeof errObj.message === 'string') {
+      return {
+        code: errObj.code,
+        message: errObj.message,
+        request_id:
+          typeof errObj.request_id === 'string' ? errObj.request_id : requestId ?? undefined,
+      };
+    }
+  }
+
+  if (
+    options?.isCheckoutConfirm &&
+    (options.isTimeout || status === 502 || status === 503 || status === 504)
+  ) {
+    return {
+      code: 'CHECKOUT_OUTCOME_UNKNOWN',
+      message:
+        'Chưa xác định kết quả đặt hàng do mất phản hồi máy chủ. Vui lòng giữ phiên để đối soát.',
+      request_id: requestId ?? undefined,
+    };
+  }
+
+  if (status === 401) {
+    return {
+      code: 'UNAUTHENTICATED',
+      message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+      request_id: requestId ?? undefined,
+    };
+  }
+  if (status === 403) {
+    return {
+      code: 'FORBIDDEN',
+      message: 'Bạn không có quyền thực hiện thao tác này.',
+      request_id: requestId ?? undefined,
+    };
+  }
+  if (status === 404) {
+    return {
+      code: 'NOT_FOUND',
+      message: 'Không tìm thấy dữ liệu yêu cầu.',
+      request_id: requestId ?? undefined,
+    };
+  }
+  if (status === 429) {
+    return {
+      code: 'RATE_LIMITED',
+      message: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
+      request_id: requestId ?? undefined,
+    };
+  }
+  if (status >= 500) {
+    return {
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Máy chủ tạm thời không khả dụng. Vui lòng thử lại sau.',
+      request_id: requestId ?? undefined,
+    };
+  }
+  return {
+    code: 'INTERNAL_ERROR',
+    message: 'Phản hồi từ máy chủ không hợp lệ.',
+    request_id: requestId ?? undefined,
+  };
+}
+
+/** Thông báo tiếng Việt theo error.code (API Design mục 3 & mục 6). */
 export function describeApiError(error: ApiErrorBody): string {
   const map: Record<string, string> = {
+    AUTH_INVALID_CREDENTIALS: 'Email hoặc mật khẩu không đúng. Vui lòng thử lại.',
+    AUTH_INPUT_INVALID: error.message || 'Thông tin xác thực chưa hợp lệ.',
+    AUTH_RECOVERY_INVALID: 'Liên kết hoặc mã khôi phục không hợp lệ, đã dùng hoặc đã hết hạn.',
+    AUTH_REVOCATION_UNCONFIRMED:
+      'Đã kết thúc phiên trên thiết bị, nhưng chưa xác nhận thu hồi phiên trên máy chủ.',
+    AUTH_UNAVAILABLE: error.message || 'Dịch vụ xác thực tạm thời không khả dụng.',
     UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
     FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này.',
     NOT_FOUND: 'Không tìm thấy dữ liệu yêu cầu.',
     VALIDATION_ERROR: 'Dữ liệu gửi lên chưa hợp lệ.',
+    APPLICATION_PENDING: 'Bạn đã có đơn đăng ký Seller đang chờ duyệt.',
+    ALREADY_SELLER: 'Tài khoản của bạn đã có quyền Người bán.',
     MULTIPLE_SELLERS: 'Mỗi lần thanh toán chỉ áp dụng cho sản phẩm của một cửa hàng.',
     INSUFFICIENT_STOCK: 'Một số sản phẩm không còn đủ hàng.',
     PRICE_CHANGED: 'Giá đã thay đổi. Vui lòng xem lại báo giá.',
     QUOTE_EXPIRED: 'Báo giá đã hết hạn. Vui lòng tạo báo giá mới.',
+    CHECKOUT_OUTCOME_UNKNOWN: error.message || 'Chưa xác định kết quả đặt hàng.',
     RATE_LIMITED: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
     MEDIA_UNAVAILABLE: 'Video tạm thời không khả dụng.',
     AI_UNAVAILABLE: 'Trợ lý AI tạm thời không khả dụng.',

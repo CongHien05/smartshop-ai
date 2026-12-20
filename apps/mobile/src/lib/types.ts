@@ -11,6 +11,14 @@ export interface Profile {
   roles: UserRole[];
 }
 
+export interface SellerApplication {
+  id: string;
+  customer_id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+  reviewed_at: string | null;
+}
+
 export interface Shop {
   id: string;
   name: string;
@@ -61,6 +69,10 @@ export interface CartItem {
   product: ProductCard | null;
 }
 
+export interface Cart {
+  items: CartItem[];
+}
+
 export interface Address {
   id: string;
   recipient_name: string;
@@ -78,7 +90,7 @@ export interface OrderItem {
   quantity: number;
 }
 
-export interface OrderDetail {
+export interface OrderSummary {
   id: string;
   shop_id: string;
   status: OrderStatus;
@@ -86,8 +98,39 @@ export interface OrderDetail {
   total_amount: string;
   currency: string;
   created_at: string;
+}
+
+export interface OrderDetail extends OrderSummary {
   items: OrderItem[];
   shipping: Omit<Address, 'id'>;
+}
+
+export interface UploadGrant {
+  transport: 'signed_upload' | 'tus';
+  upload_url: string;
+  upload_token: string;
+  expires_at: string;
+}
+
+export interface ProductImageUploadGrant extends UploadGrant {
+  image_token: string;
+}
+
+export interface VideoUploadSession {
+  video_id: string;
+  upload: UploadGrant;
+}
+
+export interface RecommendationItem {
+  product: ProductCard;
+  score?: number;
+  reason?: string;
+}
+
+export interface RecommendationResult {
+  items: RecommendationItem[];
+  model_version?: string;
+  fallback_used?: boolean;
 }
 
 export interface VideoCard {
