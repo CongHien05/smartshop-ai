@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { MOCK_ORDERS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { requestBusiness } from '@/lib/api/commerce';
+
 import { formatVND, formatDate, orderStatusLabel, orderStatusColor } from '@/lib/utils';
 import { Button, Badge, Dialog } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
-import type { OrderSummary as Order } from '@/lib/types';
+import type { OrderSummary as Order, Page } from '@/lib/types';
 
 type OrderStatus = Order['status'];
 
@@ -31,7 +33,9 @@ const TRANSITIONS: Transition[] = [
 ];
 
 export default function SellerOrdersPage() {
-  const [orders, setOrders] = useState<Order[]>(MOCK_ORDERS);
+  const initial = useBusinessQuery<Page<Order>>('/seller/orders');
+  const [changed, setOrders] = useState<Order[]>();
+  const orders = changed ?? initial.data?.items ?? [];
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [confirmDialog, setConfirmDialog] = useState<{
     orderId: string;
@@ -48,23 +52,20 @@ export default function SellerOrdersPage() {
   const handleTransition = async () => {
     if (!confirmDialog) return;
     setProcessing(true);
-    await new Promise((r) => setTimeout(r, 700));
-
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === confirmDialog.orderId
-          ? { ...o, status: confirmDialog.transition.to }
-          : o
-      )
-    );
-    showToast(
-      `Đơn hàng đã được cập nhật: ${orderStatusLabel(confirmDialog.transition.to)}`,
-      'success'
-    );
-    setProcessing(false);
-    setConfirmDialog(null);
+    try {
+      const { orderId, transition } = confirmDialog;
+      const updated = await requestBusiness<{ status: OrderStatus }>('/seller/orders/' + encodeURIComponent(orderId), {
+        method: 'PATCH', body: { status: transition.to },
+      });
+      setOrders(orders.map(o => o.id === orderId ? { ...o, status: updated.status } : o));
+      showToast('Đã cập nhật đơn hàng.', 'success');
+      setConfirmDialog(null);
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Không thể cập nhật đơn hàng.', 'error');
+    } finally { setProcessing(false); }
   };
 
+  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="max-w-5xl mx-auto">
       {/* Header */}

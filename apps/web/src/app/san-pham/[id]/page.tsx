@@ -1,35 +1,29 @@
+import { Suspense } from 'react';
 import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import type { Metadata } from 'next';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_PRODUCTS, MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks';
+import { readPublicResource } from '@/lib/api/public-server';
+import type { Category, Page, ProductDetail, ShopDetail } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import ProductActions from './ProductActions';
 import ProductV3Insights from './ProductV3Insights';
 
 type Props = { params: Promise<{ id: string }> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function ProductDetailPage({ params }: Props) {
   const { id } = await params;
-  const product = MOCK_PRODUCTS.find(p => p.id === id);
-  if (!product) return { title: 'Không tìm thấy sản phẩm' };
-  return { title: product.name, description: product.description ?? undefined };
-}
-
-export async function generateStaticParams() {
-  return MOCK_PRODUCTS.map(p => ({ id: p.id }));
-}
-
-export default async function ProductDetailPage({ params }: Props) {
-  const { id } = await params;
-  const product = MOCK_PRODUCTS.find(p => p.id === id);
+  const product = await readPublicResource<ProductDetail>(`/products/${encodeURIComponent(id)}`);
 
   if (!product) notFound();
 
-  const category = MOCK_CATEGORIES.find(c => c.id === product.category_id);
-  const shop = MOCK_SHOPS.find(s => s.id === product.shop_id);
+  const [categories, shopResult] = await Promise.all([
+    readPublicResource<Page<Category>>('/categories'),
+    readPublicResource<ShopDetail>(`/shops/${encodeURIComponent(product.shop_id)}`),
+  ]);
+  const category = categories?.items.find(c => c.id === product.category_id);
+  const shop = shopResult?.shop;
   const attrs = Object.entries(product.attributes ?? {});
 
   return (
@@ -55,15 +49,10 @@ export default async function ProductDetailPage({ params }: Props) {
           {/* Image gallery */}
           <div>
             <div className="aspect-square rounded-3xl bg-gradient-to-br from-indigo-50 to-slate-100 flex items-center justify-center overflow-hidden border border-slate-100">
-              <span className="text-[8rem] font-black text-indigo-200 select-none" aria-hidden="true">{product.name.charAt(0)}</span>
-            </div>
-            {/* Thumbnails placeholder */}
-            <div className="mt-4 flex gap-3">
-              {[0, 1, 2].map(i => (
-                <div key={i} className={`w-20 h-20 rounded-xl bg-gradient-to-br from-indigo-50 to-slate-100 border-2 flex items-center justify-center ${i === 0 ? 'border-indigo-500' : 'border-slate-200'}`}>
-                  <span className="text-2xl font-black text-indigo-200 select-none" aria-hidden="true">{product.name.charAt(0)}</span>
-                </div>
-              ))}
+              {product.thumbnail_url
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={product.thumbnail_url} alt={product.name} className="h-full w-full object-contain" />
+                : <span className="text-6xl text-indigo-200" aria-hidden="true">{product.name.charAt(0)}</span>}
             </div>
           </div>
 
@@ -89,7 +78,7 @@ export default async function ProductDetailPage({ params }: Props) {
             {/* Price */}
             <div>
               <p className="text-3xl font-black text-indigo-700">{formatVND(product.price_amount)}</p>
-              <p className="mt-1 text-xs text-slate-400 italic">Giá đã bao gồm VAT · Demo</p>
+              <p className="mt-1 text-xs text-slate-400 italic">Giá niêm yết</p>
             </div>
 
             {/* Actions (interactive — client component) */}
@@ -156,4 +145,8 @@ export default async function ProductDetailPage({ params }: Props) {
       <Footer />
     </div>
   );
+}
+
+export default function Page(props: { params: Promise<{ id: string }> }) {
+  return <Suspense fallback={<p className="p-8" role="status">Đang tải…</p>}><ProductDetailPage {...props} /></Suspense>;
 }

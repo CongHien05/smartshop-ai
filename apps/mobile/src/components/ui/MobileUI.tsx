@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import React from 'react';
 import {
   View,
@@ -150,7 +151,9 @@ export function ProductVisual({
   size = 54,
   iconSize = 26,
   borderRadius = Radius.md,
+  thumbnailUrl,
 }: {
+  thumbnailUrl?: string | null;
   productId: string;
   categoryId: string;
   size?: number;
@@ -193,7 +196,7 @@ export function ProductVisual({
           backgroundColor: spec.accentCircle,
         }}
       />
-      <Ionicons name={spec.icon} size={iconSize} color={spec.tint} />
+      {thumbnailUrl ? <Image source={thumbnailUrl} style={{ width: size, height: size }} contentFit="contain" /> : <Ionicons name={spec.icon} size={iconSize} color={spec.tint} />}
     </View>
   );
 }
@@ -467,7 +470,7 @@ export function ProductCardView({
           <View style={[styles.thumbGlowCorner, { backgroundColor: spec.glowSoft }]} />
           <View style={[styles.thumbOuterRing, { borderColor: spec.glowSoft }]} />
           <View style={[styles.thumbHalo, { backgroundColor: spec.accentCircle }]} />
-          <Ionicons name={spec.icon} size={44} color={spec.tint} />
+          {product.thumbnail_url ? <Image source={product.thumbnail_url} accessibilityLabel={product.name} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Ionicons name={spec.icon} size={44} color={spec.tint} />}
 
           {hasVideoEvidence ? (
             <View style={[styles.evidenceCornerBadge, { borderColor: Palette.evidenceBorder, backgroundColor: Palette.evidenceBg }]}>

@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
+import type { ProductCard, Shop } from '@/lib/types';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { ProductCardView, EmptyStateView, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
@@ -12,10 +14,23 @@ import { ProductCardView, EmptyStateView, StatusBadge, HeaderCartButton } from '
 export default function ShopDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { width } = useWindowDimensions();
-  const { addToCart, catalogProducts, catalogVideos, cartItems } = useAppStore();
+  const { addToCart, catalogProducts, catalogVideos, cartItems, catalogCategories } = useAppStore();
 
-  const shop = MOCK_SHOPS.find((s) => s.id === id);
-  const products = catalogProducts.filter((p) => p.shop_id === id);
+  const real = isRealModeConfigured();
+  const [remote, setRemote] = useState<{ shop: Shop; items: ProductCard[] }>();
+  const [loadError, setLoadError] = useState<string>();
+  useEffect(() => {
+    if (!real || !id) return;
+    let active = true;
+    void mobileApi.getShop(id).then(result => {
+      if (!active) return;
+      if (result.ok) setRemote({ shop: result.data.shop, items: result.data.products.items });
+      else setLoadError(result.error.message);
+    });
+    return () => { active = false; };
+  }, [id, real]);
+  const shop = real ? (remote?.shop.id === id ? remote?.shop : undefined) : MOCK_SHOPS.find(s => s.id === id);
+  const products = real ? (remote?.shop.id === id ? remote?.items ?? [] : []) : catalogProducts.filter(p => p.shop_id === id);
   const shopVideos = catalogVideos.filter((v) => v.shop_id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const cardWidth = (width - Spacing.lg * 2 - Spacing.md) / 2;
@@ -34,7 +49,7 @@ export default function ShopDetailScreen() {
 
       <ScrollView contentContainerStyle={styles.content}>
         {!shop ? (
-          <EmptyStateView title="Cửa hàng không tồn tại" actionLabel="Quay lại" onAction={() => router.back()} />
+          <EmptyStateView title={loadError ?? (real ? "Đang tải cửa hàng…" : "Cửa hàng không tồn tại")} actionLabel="Quay lại" onAction={() => router.back()} />
         ) : (
           <>
             <View style={[styles.shopBanner, Shadows.floating]}>
@@ -79,7 +94,7 @@ export default function ShopDetailScreen() {
 
             <View style={styles.grid}>
               {products.map((p) => {
-                const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
+                const cat = catalogCategories.find((c) => c.id === p.category_id);
                 const ev = getProductEvidenceBreakdown(p.id);
                 return (
                   <ProductCardView

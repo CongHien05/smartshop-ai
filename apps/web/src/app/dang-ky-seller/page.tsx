@@ -4,37 +4,25 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { Card, Input, Textarea, Button, Badge } from '@/components/ui/index';
+import { Card, Button, Badge } from '@/components/ui/index';
+import { requestBusiness } from '@/lib/api/commerce';
 import { useToast } from '@/components/ui/Toast';
 
 export default function SellerApplicationPage() {
-  const { success } = useToast();
-  const [shopName, setShopName] = useState('');
-  const [description, setDescription] = useState('');
+  const { success, error } = useToast();
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [errors, setErrors] = useState<{ shopName?: string; description?: string }>({});
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const nextErrors: { shopName?: string; description?: string } = {};
-    if (!shopName.trim() || shopName.trim().length < 3) {
-      nextErrors.shopName = 'Tên cửa hàng phải có ít nhất 3 ký tự.';
-    }
-    if (!description.trim() || description.trim().length < 10) {
-      nextErrors.description = 'Mô tả cửa hàng phải có ít nhất 10 ký tự.';
-    }
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors);
-      return;
-    }
-
-    setErrors({});
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 700));
-    setLoading(false);
-    setSubmitted(true);
-    success('Đã gửi đơn đăng ký Người bán (Demo).');
+    try {
+      await requestBusiness('/seller-applications', { method: 'POST' });
+      setSubmitted(true);
+      success('Đã gửi đơn đăng ký Người bán.');
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'Không thể gửi đơn.');
+    } finally { setLoading(false); }
   }
 
   return (
@@ -52,17 +40,13 @@ export default function SellerApplicationPage() {
           Mở cửa hàng trên SmartShop AI để đăng sản phẩm, video ngắn và tiếp cận khách hàng qua Trợ lý AI.
         </p>
 
-        <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-700 font-medium">
-          Chế độ Demo — Yêu cầu sẽ được mô phỏng theo endpoint `POST /seller/applications`.
-        </div>
-
         {submitted ? (
           <Card>
             <div className="text-center py-6">
               <Badge variant="warning">Đang chờ duyệt</Badge>
-              <h2 className="mt-4 text-xl font-bold text-slate-900">Đã tiếp nhận hồ sơ cửa hàng &ldquo;{shopName}&rdquo;</h2>
+              <h2 className="mt-4 text-xl font-bold text-slate-900">Đã tiếp nhận hồ sơ Người bán</h2>
               <p className="mt-2 text-sm text-slate-500 max-w-md mx-auto">
-                Quản trị viên sẽ xem xét hồ sơ của bạn trong thời gian sớm nhất. Bạn có thể xem giao diện duyệt ở trang Quản trị Demo.
+                Quản trị viên sẽ xem xét hồ sơ của bạn trong thời gian sớm nhất.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <Link
@@ -83,25 +67,6 @@ export default function SellerApplicationPage() {
         ) : (
           <Card>
             <form onSubmit={handleSubmit} noValidate className="space-y-5">
-              <Input
-                label="Tên cửa hàng dự kiến"
-                id="shop-name"
-                value={shopName}
-                onChange={(e) => setShopName(e.target.value)}
-                placeholder="Ví dụ: TechZone Official"
-                error={errors.shopName}
-                required
-              />
-              <Textarea
-                label="Mô tả ngành hàng & sản phẩm"
-                id="shop-description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Giới thiệu ngắn về các mặt hàng bạn dự kiến kinh doanh..."
-                rows={4}
-                error={errors.description}
-                required
-              />
               <div className="flex justify-end gap-3 pt-2">
                 <Link
                   href="/tai-khoan"

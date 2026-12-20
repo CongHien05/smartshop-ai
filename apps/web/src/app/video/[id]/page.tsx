@@ -1,33 +1,23 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import VideoDetailWorkspace from '@/components/video/VideoDetailWorkspace';
-import { MOCK_VIDEO_CARDS, MOCK_SELLER_VIDEOS, MOCK_PRODUCT_CARDS } from '@/lib/mocks';
+import { readPublicResource } from '@/lib/api/public-server';
+import type { Page, ProductCard, VideoCard } from '@/lib/types';
 
-export async function generateStaticParams() {
-  return MOCK_VIDEO_CARDS.map((v) => ({ id: v.id }));
-}
-
-export default async function VideoDetailPage({
+async function VideoDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const video = MOCK_VIDEO_CARDS.find((v) => v.id === id) ?? MOCK_VIDEO_CARDS[0];
-  const sellerVideo = MOCK_SELLER_VIDEOS.find((v) => v.id === id);
-  const fallbackMap: Record<string, string[]> = {
-    'vid-01': ['prod-01'],
-    'vid-02': ['prod-02', 'prod-11'],
-    'vid-03': ['prod-03'],
-    'vid-04': ['prod-04'],
-    'vid-05': ['prod-06'],
-    'vid-06': ['prod-09'],
-  };
-  const productIds = sellerVideo?.product_ids?.length
-    ? sellerVideo.product_ids
-    : (fallbackMap[video.id] ?? []);
-  const products = MOCK_PRODUCT_CARDS.filter((p) => productIds.includes(p.id));
+  const [feed, linked] = await Promise.all([
+    readPublicResource<Page<VideoCard>>('/videos/feed'),
+    readPublicResource<Page<ProductCard>>(`/videos/${encodeURIComponent(id)}/products`),
+  ]);
+  const video = feed?.items.find((entry) => entry.id === id);
+  const products = linked?.items ?? [];
 
   if (!video) {
     return (
@@ -78,4 +68,8 @@ export default async function VideoDetailPage({
       <Footer />
     </div>
   );
+}
+
+export default function Page(props: { params: Promise<{ id: string }> }) {
+  return <Suspense fallback={<p className="p-8" role="status">Đang tải…</p>}><VideoDetailPage {...props} /></Suspense>;
 }

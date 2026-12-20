@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { mobileApi } from '@/lib/api/client';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -7,7 +8,7 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
-import type { OrderStatus } from '@/lib/types';
+import type { OrderDetail, OrderStatus } from '@/lib/types';
 import { AppButton, StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
@@ -19,36 +20,55 @@ const ORDER_STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon
 ];
 
 export default function OrderDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, seller } = useLocalSearchParams<{ id: string; seller?: string }>();
+  return (
+    <MobileRoleGuard access={seller === '1' ? 'S' : 'C'} showBackButton title="Chi tiết đơn hàng">
+      <OrderDetailContent key={id + ':' + (seller ?? '')} id={id} seller={seller === '1'} />
+    </MobileRoleGuard>
+  );
+}
+
+function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
   const { orders, cancelOrder, addToCart, showToast, allCatalogProducts, cartItems } =
     useAppStore();
-  const order = orders.find((o) => o.id === id);
+  const [fetched, setFetched] = useState<OrderDetail>();
+  const [loadError, setLoadError] = useState<string>();
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    const request = seller ? mobileApi.getSellerOrderDetail(id) : mobileApi.getOrderDetail(id);
+    void request.then(result => {
+      if (!live) return;
+      if (result.ok) setFetched(result.data);
+      else setLoadError(result.error.message);
+    });
+    return () => { live = false; };
+  }, [id, seller]);
+  const order = seller ? fetched : orders.find(o => o.id === id) ?? fetched;
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   const activeStepIndex = order
     ? ORDER_STEPS.findIndex((s) => s.key === order.status)
     : -1;
 
-  const handleReorder = () => {
+  const handleReorder = async () => {
     if (!order) return;
     let added = 0;
     for (const item of order.items) {
       const prod = allCatalogProducts.find((p) => p.id === item.product_id);
       if (prod && prod.in_stock) {
-        addToCart(prod, item.quantity);
-        added += 1;
+        if (await addToCart(prod, item.quantity)) added += 1;
       }
     }
     if (added > 0) {
       showToast(`Đã thêm ${added} sản phẩm vào giỏ hàng`, 'success');
       router.push('/(tabs)/cart');
     } else {
-      showToast('Sản phẩm trong đơn hiện không còn hàng trong Demo', 'warning');
+      showToast('Sản phẩm trong đơn không thể thêm vào giỏ', 'warning');
     }
   };
 
   return (
-    <MobileRoleGuard access="C" showBackButton title="Chi tiết đơn hàng">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
@@ -61,7 +81,7 @@ export default function OrderDetailScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {!order ? (
           <EmptyStateView
-            title="Không tìm thấy đơn hàng"
+            title={loadError ?? "Đang tải đơn hàng…"}
             actionLabel="Quay lại"
             onAction={() => router.back()}
           />
@@ -167,10 +187,10 @@ export default function OrderDetailScreen() {
                 title="Mua lại đơn này"
                 variant="dark"
                 icon="refresh-outline"
-                onPress={handleReorder}
+                disabled={seller} onPress={handleReorder}
                 style={{ flex: 1 }}
               />
-              {order.status === 'pending' && (
+              {!seller && order.status === 'pending' && (
                 <AppButton
                   title="Hủy đơn (Demo)"
                   variant="danger"
@@ -183,7 +203,7 @@ export default function OrderDetailScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
-    </MobileRoleGuard>
+
   );
 }
 

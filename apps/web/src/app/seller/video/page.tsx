@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
-import { MOCK_SELLER_VIDEOS } from '@/lib/mocks';
-import { formatDate, formatDuration } from '@/lib/utils';
+import { useRef, useState } from 'react';
+import { requestBusiness } from '@/lib/api/commerce';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { uploadSignedVideo } from '../../../../../shared/signed-tus';
+import { formatDuration } from '@/lib/utils';
 import { Button, Badge, Dialog } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
-import type { SellerVideo } from '@/lib/types';
+import type { Page, SellerProduct, SellerVideo, VideoUploadSession } from '@/lib/types';
 
 function uploadStatusBadge(status: string) {
   if (status === 'ready') return <Badge variant="success">Sẵn sàng</Badge>;
@@ -15,37 +17,82 @@ function uploadStatusBadge(status: string) {
 }
 
 export default function SellerVideoPage() {
-  const [videos, setVideos] = useState<SellerVideo[]>(MOCK_SELLER_VIDEOS);
+  const initial = useBusinessQuery<Page<SellerVideo>>('/seller/videos');
+  const products = useBusinessQuery<Page<SellerProduct>>('/seller/products?status=active');
+  const [changed, setVideos] = useState<SellerVideo[]>();
+  const videos = changed ?? initial.data?.items ?? [];
+  const [productId, setProductId] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const uploadLock = useRef(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const { addToast: showToast } = useToast();
 
-  const handleTogglePublic = async (videoId: string) => {
-    setTogglingId(videoId);
-    await new Promise((r) => setTimeout(r, 500));
-    setVideos((prev) =>
-      prev.map((v) =>
-        v.id === videoId ? { ...v, is_public: !v.is_public } : v
-      )
-    );
-    const video = videos.find((v) => v.id === videoId);
-    showToast(
-      video?.is_public ? 'Đã ẩn video.' : 'Đã công khai video.',
-      'success'
-    );
-    setTogglingId(null);
-  };
+  async function handleUpload(file: File) {
+    if (uploadLock.current || !productId) return;
+    if (file.type !== 'video/mp4' || !file.size || file.size > 50_000_000) {
+      showToast('Chọn MP4 đạt giới hạn 50 MB.', 'error');
+      return;
+    }
+    const origin = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if (!origin || !publishableKey) {
+      showToast('Chưa cấu hình Storage cho trình duyệt.', 'error');
+      return;
+    }
+    uploadLock.current = true;
+    setUploading(true);
+    try {
+      const session = await requestBusiness<VideoUploadSession>('/seller/videos/upload-session', {
+        method: 'POST', body: { content_type: file.type, size_bytes: file.size },
+      });
+      await uploadSignedVideo(session.video_id, file, session.upload, { origin, publishableKey });
+      const ready = await requestBusiness<SellerVideo>('/seller/videos', {
+        method: 'POST', body: { video_id: session.video_id },
+      });
+      if (ready.upload_status !== 'ready') throw new Error('Video chưa được xác minh.');
+      setVideos([ready, ...videos]);
+      const linked = await requestBusiness<SellerVideo>('/seller/videos/' + encodeURIComponent(ready.id), {
+        method: 'PATCH', body: { product_ids: [productId] },
+      });
+      setVideos([linked, ...videos]);
+      showToast('Đã tải và liên kết video. Video đang ở chế độ riêng tư.', 'success');
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Tải video thất bại.', 'error');
+    } finally {
+      uploadLock.current = false;
+      setUploading(false);
+    }
+  }
 
-  const handleDelete = async () => {
+  async function handleTogglePublic(videoId: string) {
+    const video = videos.find(v => v.id === videoId);
+    if (!video) return;
+    setTogglingId(videoId);
+    try {
+      const saved = await requestBusiness<SellerVideo>('/seller/videos/' + encodeURIComponent(videoId), {
+        method: 'PATCH', body: { is_public: !video.is_public },
+      });
+      setVideos(videos.map(v => v.id === saved.id ? saved : v));
+      showToast(saved.is_public ? 'Đã công khai video.' : 'Đã ẩn video.', 'success');
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Không thể cập nhật video.', 'error');
+    } finally { setTogglingId(null); }
+  }
+
+  async function handleDelete() {
     if (!deleteDialog) return;
     setDeleting(true);
-    await new Promise((r) => setTimeout(r, 600));
-    setVideos((prev) => prev.filter((v) => v.id !== deleteDialog));
-    showToast('Đã xóa video.', 'success');
-    setDeleting(false);
-    setDeleteDialog(null);
-  };
+    try {
+      await requestBusiness('/seller/videos/' + encodeURIComponent(deleteDialog), { method: 'DELETE' });
+      setVideos(videos.filter(v => v.id !== deleteDialog));
+      setDeleteDialog(null);
+      showToast('Đã xóa video.', 'success');
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Không thể xóa video.', 'error');
+    } finally { setDeleting(false); }
+  }
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -57,19 +104,20 @@ export default function SellerVideoPage() {
         </div>
       </div>
 
-      {/* Upload notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6">
-        <div className="flex gap-3">
-          <svg className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <div>
-            <p className="text-sm font-medium text-amber-800">Chế độ Demo</p>
-            <p className="text-xs text-amber-700 mt-0.5">
-              Tải video thực chưa khả dụng. Liên hệ backend khi API sẵn sàng (POST /seller/videos/upload).
-            </p>
-          </div>
-        </div>
+      <div className="rounded-2xl border p-4 mb-6 space-y-3">
+        {initial.error && <p role="alert">{initial.error}</p>}
+        {products.error && <p role="alert">{products.error}</p>}
+        <label className="block">Sản phẩm liên kết
+          <select className="block w-full border p-2 rounded" value={productId} onChange={e => setProductId(e.target.value)} disabled={uploading}>
+            <option value="">Chọn sản phẩm đang bán</option>
+            {(products.data?.items ?? []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <label className="block">Video MP4
+          <input type="file" accept="video/mp4" disabled={!productId || uploading || initial.loading}
+            onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void handleUpload(file); }} />
+        </label>
+        {uploading && <p role="status">Đang tải và xác minh video…</p>}
       </div>
 
       {/* Video cards */}

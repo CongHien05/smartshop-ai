@@ -1,6 +1,9 @@
 'use client';
 
-import { MOCK_ADMIN_USERS } from '@/lib/mocks';
+import type { AdminUserSummary, Page } from '@/lib/types';
+
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+
 import { formatDate } from '@/lib/utils';
 import { Badge } from '@/components/ui';
 
@@ -17,11 +20,14 @@ function roleBadge(role: string) {
 }
 
 export default function AdminUsersPage() {
+  const initial = useBusinessQuery<Page<AdminUserSummary>>('/admin/users');
+  const users = initial.data?.items ?? [];
+  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="max-w-5xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-[var(--color-text)]">Người dùng</h1>
-        <p className="text-sm text-[var(--color-muted)] mt-1">{MOCK_ADMIN_USERS.length} tài khoản</p>
+        <p className="text-sm text-[var(--color-muted)] mt-1">{users.length} tài khoản</p>
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -36,7 +42,7 @@ export default function AdminUsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {MOCK_ADMIN_USERS.map((user) => (
+              {users.map((user) => (
                 <tr key={user.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-6 py-4 font-mono text-xs text-[var(--color-muted)]">
                     {user.id.slice(0, 8)}...

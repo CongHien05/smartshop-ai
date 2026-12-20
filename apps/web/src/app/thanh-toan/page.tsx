@@ -1,65 +1,114 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { Suspense, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_CART, MOCK_ADDRESSES, MOCK_SHOPS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { requestBusiness } from '@/lib/api/commerce';
+import { webApi } from '@/lib/api/client';
 import { formatVND, generateUUID, paymentMethodLabel } from '@/lib/utils';
-import { Button, Dialog, Input, Select } from '@/components/ui/index';
+import { Button } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
-import type { PaymentMethod } from '@/lib/types';
+import type { Address, Cart, CheckoutQuote, CheckoutRequest, CheckoutResult, Page, PaymentMethod } from '@/lib/types';
 
 type CheckoutStep = 'select' | 'quote' | 'processing' | 'success' | 'error';
 
-function createMockQuoteData(totalAmount: number) {
-  const now = Date.now();
-  return {
-    total: totalAmount.toString(),
-    expiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
-    token: 'mock-quote-' + now,
-  };
+export default function CheckoutPage() {
+  const { profile } = useAuth();
+  return <Suspense fallback={<p>Đang tải thanh toán…</p>}><CheckoutContent key={profile?.id ?? 'guest'} ownerId={profile?.id} /></Suspense>;
 }
 
-export default function CheckoutPage() {
-  const router = useRouter();
+function CheckoutContent({ ownerId }: { ownerId?: string }) {
+  const preferredShop = useSearchParams().get('shop');
+  const storageKey = ownerId ? 'smartshop.checkout.' + ownerId : null;
+  const mutationLock = useRef(false);
   const { error: showError } = useToast();
-  const [step, setStep] = useState<CheckoutStep>('select');
-  const [selectedItems, setSelectedItems] = useState<string[]>([]);
-  const [addressId, setAddressId] = useState(MOCK_ADDRESSES[0]?.id ?? '');
+  const [restored] = useState(() => {
+    if (!storageKey || typeof window === 'undefined') return null;
+    try {
+      const prior = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as { key?: string; body?: CheckoutRequest } | null;
+      if (prior?.key && prior.body?.quote_token && Array.isArray(prior.body.cart_item_ids)) return prior;
+    } catch { /* No usable saved request. */ }
+    return null;
+  });
+  const [step, setStep] = useState<CheckoutStep>(restored ? 'processing' : 'select');
+  const [selection, setSelectedItems] = useState<string[]>();
+  const [addressId, setAddressId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('demo_cod');
   const [quote, setQuote] = useState<{ total: string; expiresAt: string; token: string } | null>(null);
   const [orderId, setOrderId] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [idempotencyKey, setIdempotencyKey] = useState('');
+  const [errorMsg, setErrorMsg] = useState(restored ? 'Có yêu cầu đặt hàng chưa xác nhận. Kiểm tra lại với cùng mã.' : '');
+  const [idempotencyKey, setIdempotencyKey] = useState(restored?.key ?? '');
 
-  const availableItems = MOCK_CART.items.filter(i => i.availability === 'available' && i.product);
+  const cartResult = useBusinessQuery<Cart>('/cart');
+  const addressResult = useBusinessQuery<Page<Address>>('/addresses');
+
+  const addresses = addressResult.data?.items ?? [];
+  const chosenAddress = addressId || addresses[0]?.id || '';
+  const [quotedBody, setQuotedBody] = useState<CheckoutRequest | undefined>(restored?.body);
+  const [quoting, setQuoting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const availableItems = (cartResult.data?.items ?? []).filter(i => i.availability === 'available' && i.product);
+
   const groups = Object.entries(availableItems.reduce<Record<string, typeof availableItems>>((acc, item) => { (acc[item.shop_id] ??= []).push(item); return acc; }, {}));
 
+  const selectedItems = selection ?? availableItems.filter(i => i.shop_id === preferredShop).map(i => i.id);
   const selectedCartItems = availableItems.filter(i => selectedItems.includes(i.id));
   const sellerCount = new Set(selectedCartItems.map(i => i.shop_id)).size;
   const total = selectedCartItems.reduce((sum, i) => sum + Number(i.product!.price_amount) * Number(i.quantity), 0);
 
-  const toggleItem = (id: string) => setSelectedItems(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  const toggleItem = (id: string) => { if (step === 'select' && !quoting) setSelectedItems(selectedItems.includes(id) ? selectedItems.filter(x => x !== id) : [...selectedItems, id]); };
 
   async function getQuote() {
-    if (sellerCount > 1) { showError('Chỉ được chọn sản phẩm từ một cửa hàng.'); return; }
-    if (!addressId) { showError('Vui lòng chọn địa chỉ giao hàng.'); return; }
-    if (selectedItems.length === 0) { showError('Vui lòng chọn ít nhất một sản phẩm.'); return; }
-    if (!idempotencyKey) setIdempotencyKey(generateUUID());
-    setStep('quote');
-    await new Promise(r => setTimeout(r, 600));
-    setQuote(createMockQuoteData(total));
+    if (quoting || !chosenAddress || sellerCount !== 1) return;
+    const input = { cart_item_ids: selectedCartItems.map(i => i.id), address_id: chosenAddress, payment_method: paymentMethod };
+    setQuoting(true);
+    try {
+      const result = await requestBusiness<CheckoutQuote>('/checkout/quote', { method: 'POST', body: input });
+      setQuote({ total: result.total_amount, expiresAt: result.expires_at, token: result.quote_token });
+      setQuotedBody({ ...input, quote_token: result.quote_token });
+      setIdempotencyKey(generateUUID());
+      setStep('quote');
+    } catch (cause) {
+      showError(cause instanceof Error ? cause.message : 'Không thể tạo báo giá.');
+    } finally { setQuoting(false); }
   }
 
   async function confirmCheckout() {
-    const key = idempotencyKey || generateUUID();
-    if (!idempotencyKey) setIdempotencyKey(key);
+    if (!quotedBody || !idempotencyKey || mutationLock.current || !storageKey) return;
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({ body: quotedBody, key: idempotencyKey }));
+    } catch {
+      showError('Không thể lưu yêu cầu chống tạo đơn trùng trên trình duyệt.');
+      return;
+    }
+    mutationLock.current = true;
+    setConfirming(true);
     setStep('processing');
-    await new Promise(r => setTimeout(r, 1200));
-    setOrderId('order-' + key.slice(0, 8));
-    setStep('success');
+    try {
+      const result = await webApi.request<CheckoutResult>('/checkout', { method: 'POST', body: quotedBody, idempotencyKey });
+      if (!result.ok) {
+        setErrorMsg(result.error.message);
+        const uncertain = result.status === 0 || result.status >= 500 || result.error.code === 'CHECKOUT_OUTCOME_UNKNOWN';
+        if (!uncertain) sessionStorage.removeItem(storageKey);
+        setStep(uncertain ? 'processing' : 'error');
+        return;
+      }
+      if (result.data.state === 'succeeded' && result.data.order_id) {
+        sessionStorage.removeItem(storageKey);
+        setOrderId(result.data.order_id);
+        setStep('success');
+      } else {
+        setErrorMsg('Đang xác nhận đơn hàng, hãy kiểm tra lại cùng yêu cầu.');
+      }
+    } finally { mutationLock.current = false; setConfirming(false); }
+  }
+
+  if (step !== 'processing' && (cartResult.loading || addressResult.loading || cartResult.error || addressResult.error)) {
+    return <main className="p-8" role="status">{cartResult.error ?? addressResult.error ?? 'Đang tải giỏ hàng và địa chỉ…'}</main>;
   }
 
   if (step === 'success') {
@@ -72,8 +121,8 @@ export default function CheckoutPage() {
               <svg className="w-8 h-8 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
             </div>
             <h1 className="text-2xl font-black text-slate-900">Đặt hàng thành công!</h1>
-            <p className="mt-3 text-sm text-slate-600">Đơn hàng của bạn đã được xác nhận. Chúng tôi sẽ liên hệ sớm nhất có thể.</p>
-            <p className="mt-2 text-xs text-slate-400 italic">Demo — Mã đơn: {orderId}</p>
+            <p className="mt-3 text-sm text-slate-600">Đơn hàng đã được tạo.</p>
+            <p className="mt-2 text-xs text-slate-400 italic">Mã đơn: {orderId}</p>
             <div className="mt-8 flex flex-col gap-3">
               <Link href={`/don-hang/${orderId}`} className="rounded-xl bg-indigo-600 px-6 py-3 font-bold text-white hover:bg-indigo-700 transition text-sm">Xem đơn hàng</Link>
               <Link href="/" className="rounded-xl bg-slate-100 px-6 py-3 font-semibold text-slate-700 hover:bg-slate-200 transition text-sm">Tiếp tục mua sắm</Link>
@@ -106,11 +155,11 @@ export default function CheckoutPage() {
                 </div>
               )}
               {groups.map(([shopId, items]) => {
-                const shop = MOCK_SHOPS.find(s => s.id === shopId);
+
                 return (
                   <div key={shopId}>
                     <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-100">
-                      <p className="text-xs font-bold text-slate-600">{shop?.name}</p>
+                      <p className="text-xs font-bold text-slate-600">{shopId}</p>
                     </div>
                     {items.map(item => (
                       <label key={item.id} className="flex items-center gap-4 px-5 py-3 hover:bg-slate-50 cursor-pointer border-b border-slate-100 last:border-0">
@@ -134,9 +183,9 @@ export default function CheckoutPage() {
             <section className="rounded-2xl border border-slate-100 bg-white p-5" aria-labelledby="address-section">
               <h2 id="address-section" className="font-bold text-slate-900 mb-4 text-sm">Địa chỉ giao hàng</h2>
               <div className="space-y-2">
-                {MOCK_ADDRESSES.map(addr => (
-                  <label key={addr.id} className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${addressId === addr.id ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 hover:border-slate-300'}`}>
-                    <input type="radio" name="address" value={addr.id} checked={addressId === addr.id} onChange={() => setAddressId(addr.id)} className="accent-indigo-600 mt-0.5" aria-label={addr.address_text} />
+                {addresses.map(addr => (
+                  <label key={addr.id} className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${chosenAddress === addr.id ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 hover:border-slate-300'}`}>
+                    <input type="radio" name="address" value={addr.id} checked={chosenAddress === addr.id} onChange={() => setAddressId(addr.id)} className="accent-indigo-600 mt-0.5" aria-label={addr.address_text} />
                     <div className="text-sm">
                       <p className="font-semibold text-slate-900">{addr.recipient_name} · {addr.recipient_phone}</p>
                       <p className="text-slate-500 text-xs mt-0.5">{addr.address_text}</p>
@@ -186,8 +235,9 @@ export default function CheckoutPage() {
                 </div>
               )}
 
+              {step === 'error' && <div role="alert"><p>{errorMsg}</p><Button onClick={() => setStep('select')}>Tạo báo giá mới</Button></div>}
               {step === 'select' && (
-                <Button fullWidth onClick={getQuote} disabled={selectedCartItems.length === 0 || sellerCount > 1 || !addressId}>
+                <Button fullWidth onClick={getQuote} disabled={selectedCartItems.length === 0 || sellerCount > 1 || !chosenAddress || quoting}>
                   Xem báo giá
                 </Button>
               )}
@@ -197,18 +247,17 @@ export default function CheckoutPage() {
                   <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 text-xs text-indigo-800">
                     <p className="font-bold mb-1">Báo giá đã xác nhận</p>
                     <p>Tổng: <strong>{formatVND(quote.total)}</strong></p>
-                    <p className="mt-0.5 text-indigo-600">Hiệu lực: 5 phút (Demo)</p>
+                    <p className="mt-0.5 text-indigo-600">Hết hạn: {new Date(quote.expiresAt).toLocaleTimeString()}</p>
                   </div>
-                  <Button fullWidth onClick={confirmCheckout}>Xác nhận đặt hàng</Button>
+                  <Button fullWidth onClick={confirmCheckout} disabled={confirming}>Xác nhận đặt hàng</Button>
                   <Button fullWidth variant="ghost" size="sm" onClick={() => setStep('select')}>Quay lại</Button>
                 </>
               )}
 
               {step === 'processing' && (
-                <div className="flex flex-col items-center gap-3 py-4">
-                  <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" role="status" aria-label="Đang xử lý..." />
-                  <p className="text-sm text-slate-600 font-medium">Đang xử lý đơn hàng…</p>
-                  <p className="text-xs text-slate-400">Vui lòng không đóng trang này</p>
+                <div role="status" className="space-y-2">
+                  <p>{confirming ? 'Đang xác nhận…' : errorMsg}</p>
+                  {!confirming && <Button fullWidth onClick={confirmCheckout}>Kiểm tra lại đơn</Button>}
                 </div>
               )}
             </div>

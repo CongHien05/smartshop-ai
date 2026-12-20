@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
@@ -22,7 +23,7 @@ import {
   HeaderCartButton,
   getProductVisualSpec,
 } from '@/components/ui/MobileUI';
-import type { TrustLensClaim } from '@/lib/types';
+import type { ProductDetail, TrustLensClaim } from '@/lib/types';
 
 const SPEC_LABELS_VI: Record<string, string> = {
   brand: 'Thương hiệu',
@@ -73,11 +74,22 @@ export default function ProductDetailScreen() {
     savedCompareIds,
     budgetLimitVnd,
     allCatalogProducts,
+    catalogCategories,
     cartItems,
   } = useAppStore();
   const [qty, setQty] = useState(1);
 
-  const product = allCatalogProducts.find((p) => p.id === id);
+  const [resource, setResource] = useState<{ id: string; data?: ProductDetail; error?: string }>();
+  const real = isRealModeConfigured();
+  useEffect(() => {
+    if (!real || !id) return;
+    let live = true;
+    void mobileApi.getProductDetail(id).then(result => {
+      if (live) setResource(result.ok ? { id, data: result.data } : { id, error: result.error.message });
+    });
+    return () => { live = false; };
+  }, [id, real]);
+  const product = real ? (resource?.id === id ? resource?.data : undefined) : allCatalogProducts.find(p => p.id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   if (!product) {
@@ -85,7 +97,7 @@ export default function ProductDetailScreen() {
       <SafeAreaView style={styles.safe}>
         <View style={{ padding: Spacing.lg }}>
           <EmptyStateView
-            title="Không tìm thấy sản phẩm"
+            title={resource?.error ?? (real ? 'Đang tải sản phẩm…' : 'Không tìm thấy sản phẩm')}
             actionLabel="Quay lại"
             onAction={() => router.back()}
           />
@@ -95,7 +107,7 @@ export default function ProductDetailScreen() {
   }
 
   const shop = MOCK_SHOPS.find((s) => s.id === product.shop_id);
-  const category = MOCK_CATEGORIES.find((c) => c.id === product.category_id);
+  const category = catalogCategories.find((c) => c.id === product.category_id);
   const evidence = getProductEvidenceBreakdown(product.id);
   const claims = evidence.claims;
   const supportedCount = evidence.visualSupportedCount + evidence.catalogSupportedCount;
@@ -107,9 +119,9 @@ export default function ProductDetailScreen() {
 
   const attrs = Object.entries(product.attributes ?? {});
 
-  const handleBuyNow = () => {
+  const handleBuyNow = async () => {
     if (!product.in_stock) return;
-    addToCart(product, qty);
+    if (!(await addToCart(product, qty))) return;
     router.push(`/checkout?shopId=${product.shop_id}`);
   };
 
@@ -141,6 +153,7 @@ export default function ProductDetailScreen() {
           <ProductVisual
             productId={product.id}
             categoryId={product.category_id}
+            thumbnailUrl={product.thumbnail_url}
             size={146}
             iconSize={74}
             borderRadius={999}

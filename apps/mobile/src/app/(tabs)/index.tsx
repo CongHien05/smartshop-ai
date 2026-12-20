@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { getClaimsForVideo } from '@/lib/recommendation-engine';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
@@ -29,7 +29,7 @@ import { formatVND, formatDurationMs } from '@/lib/utils';
 
 export default function HomeScreen() {
   const { width, fontScale } = useWindowDimensions();
-  const { addToCart, recommendations, showToast, orders, catalogProducts, catalogVideos } =
+  const { addToCart, recommendations, orders, catalogProducts, catalogVideos, catalogCategories, catalogError, reloadCatalog } =
     useAppStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,10 +61,7 @@ export default function HomeScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
-      showToast('Đã làm mới danh mục Demo', 'info');
-    }, 450);
+    void reloadCatalog().finally(() => setRefreshing(false));
   };
 
   return (
@@ -76,6 +73,7 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Palette.primary} />}
       >
+        {catalogError && <Text accessibilityRole="alert">{catalogError}</Text>}
         {/* Clean Responsive Brand Header (safe on 320px width & large fonts) */}
         <View style={styles.headerRow}>
           <View style={styles.brandRow}>
@@ -151,7 +149,7 @@ export default function HomeScreen() {
           >
             <Text style={[styles.catText, selectedCat === 'all' && styles.catTextActive]}>Tất cả</Text>
           </TouchableOpacity>
-          {MOCK_CATEGORIES.map((c) => {
+          {catalogCategories.map((c) => {
             const active = selectedCat === c.id;
             return (
               <TouchableOpacity
@@ -292,7 +290,7 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.grid}>
             {filteredProducts.map((p) => {
-              const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
+              const cat = catalogCategories.find((c) => c.id === p.category_id);
               const ev = getProductEvidenceBreakdown(p.id);
               return (
                 <ProductCardView
@@ -338,7 +336,7 @@ export default function HomeScreen() {
                     #{index + 1} · {rec.product.name}
                   </Text>
                   <Text style={styles.recPrice}>
-                    {formatVND(rec.product.price_amount)} · {Math.round(rec.score * 100)}%
+                    {formatVND(rec.product.price_amount)}
                   </Text>
                 </View>
               </View>

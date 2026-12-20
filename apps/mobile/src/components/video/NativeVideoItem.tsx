@@ -1,3 +1,4 @@
+import { mobileApi } from '@/lib/api/client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -92,10 +93,39 @@ export default function NativeVideoItem({
   const prevActiveRef = useRef(isActive);
 
   const shop = MOCK_SHOPS.find((s) => s.id === video.shop_id);
-  const linkedProducts: ProductDetail[] = useMemo(
-    () => catalogProducts.filter((p) => video.product_ids.includes(p.id)),
-    [catalogProducts, video.product_ids]
-  );
+  const signed = video.media_kind === 'backend_signed';
+  const [playback, setPlayback] = useState<{ id: string; url: string; expiresAt: string }>();
+  const [playbackError, setPlaybackError] = useState<string>();
+  const [backendProducts, setBackendProducts] = useState<{ id: string; items: ProductDetail[] }>();
+  useEffect(() => {
+    if (!signed || !allocated) return;
+    let live = true;
+    void mobileApi.getVideoPlayback(video.id).then(result => {
+      if (!live) return;
+      if (result.ok) {
+        setPlayback({ id: video.id, url: result.data.url, expiresAt: result.data.expires_at });
+        setPlaybackError(undefined);
+      } else {
+        setPlaybackError(result.error.message);
+      }
+    });
+    return () => { live = false; };
+  }, [signed, allocated, video.id, manualRetryNonce]);
+  useEffect(() => {
+    if (!signed || !isActive) return;
+    let live = true;
+    void mobileApi.getVideoProducts(video.id).then(result => {
+      if (live && result.ok) setBackendProducts({
+        id: video.id,
+        items: result.data.items.map(p => ({ ...p, description: null, attributes: {}, images: [] })),
+      });
+    });
+    return () => { live = false; };
+  }, [signed, isActive, video.id]);
+  const linkedProducts: ProductDetail[] = signed
+    ? (backendProducts?.id === video.id ? backendProducts.items : [])
+    : catalogProducts.filter((p) => video.product_ids.includes(p.id));
+  const playbackUrl = signed ? (playback?.id === video.id ? playback.url : '') : video.playback_url;
 
   const evidence = useMemo(
     () =>
@@ -220,14 +250,15 @@ export default function NativeVideoItem({
         <Text style={styles.posterMeta}>
           {evidence.isTechnicalFixture
             ? `Clip kỹ thuật (${evidence.manifest.aspectRatio})`
-            : 'Video sản phẩm Demo'}
+             : signed ? 'Video cửa hàng' : 'Video sản phẩm Demo'}
         </Text>
       </View>
 
       {/* Bounded Player Surface (mounted strictly for Active + <=1 Preload Neighbor) */}
-      {allocated && (
+      {allocated && Boolean(playbackUrl) && (
         <VideoPlayerSurface
-          video={video}
+          key={signed ? playback?.expiresAt : video.id}
+          video={signed ? { ...video, playback_url: playbackUrl } : video}
           isActive={isActive}
           isScreenFocused={isScreenFocused}
           appStateActive={appStateActive}
@@ -245,6 +276,15 @@ export default function NativeVideoItem({
           onPlayToEnd={(id) => recordSignal({ videoId: id, type: 'watch_complete' })}
           onSnapshotChange={setSurfaceSnapshot}
         />
+      )}
+
+      {allocated && signed && playbackError && !playbackUrl && (
+        <View style={styles.centerOverlay}>
+          <Text style={styles.errorText}>{playbackError}</Text>
+          <TouchableOpacity accessibilityRole="button" style={{ minHeight: 44, minWidth: 44 }} onPress={() => setManualRetryNonce(n => n + 1)}>
+            <Text style={styles.errorText}>Thử tải lại</Text>
+          </TouchableOpacity>
+        </View>
       )}
 
       {/* Loading Indicator Overlay */}

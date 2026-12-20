@@ -1,11 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { MOCK_SELLER_PRODUCTS, MOCK_CATEGORIES } from '@/lib/mocks';
+import { createClient } from '@supabase/supabase-js';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { requestBusiness } from '@/lib/api/commerce';
+
 import { formatVND, productStatusLabel } from '@/lib/utils';
 import { Button, Badge, Dialog, Input, Select, Textarea } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
-import type { SellerProduct } from '@/lib/types';
+import type { SellerProduct, Category, Page, UploadGrant } from '@/lib/types';
 
 type ProductStatus = 'draft' | 'active' | 'hidden';
 
@@ -42,7 +45,10 @@ const EMPTY_FORM: ProductForm = {
 };
 
 export default function SellerProductsPage() {
-  const [products, setProducts] = useState<SellerProduct[]>(MOCK_SELLER_PRODUCTS);
+  const initial = useBusinessQuery<Page<SellerProduct>>('/seller/products');
+  const categories = useBusinessQuery<Page<Category>>('/categories');
+  const [updated, setProducts] = useState<SellerProduct[]>();
+  const products = updated ?? initial.data?.items ?? [];
   const [statusFilter, setStatusFilter] = useState<'all' | ProductStatus>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -71,55 +77,67 @@ export default function SellerProductsPage() {
     setDialogOpen(true);
   };
 
-  const handleSave = async () => {
-    if (!form.name.trim()) {
-      showToast('Vui lòng nhập tên sản phẩm.', 'error');
+  async function addImage(file: File) {
+    const selected = products.find(product => product.id === editingId);
+    const origin = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if (!selected || !origin || !key || saving) return;
+    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size < 1 || file.size > 5_000_000) {
+      showToast('Chọn JPEG hoặc PNG tối đa 5 MB.', 'error');
       return;
     }
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 600));
+    try {
+      const grant = await requestBusiness<UploadGrant & { image_token: string }>('/seller/products/' + encodeURIComponent(selected.id) + '/image-upload-session', {
+        method: 'POST', body: { content_type: file.type, size_bytes: file.size },
+      });
+      const configured = new URL(origin);
+      const url = new URL(grant.upload_url);
+      const prefix = '/storage/v1/object/upload/sign/smartshop-media/';
+      const path = decodeURIComponent(url.pathname.slice(prefix.length));
+      if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(configured.origin) || !key.startsWith('sb_publishable_') ||
+          url.origin !== configured.origin || url.username || url.password || !url.pathname.startsWith(prefix) ||
+          !path.startsWith('shops/' + selected.shop_id + '/products/' + selected.id + '/') ||
+          path.split('/').length !== 5 || !grant.image_token || !grant.upload_token || !(Date.parse(grant.expires_at) > Date.now())) {
+        throw new Error('Phiên tải ảnh không hợp lệ.');
+      }
+      const storage = createClient(configured.origin, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }).storage;
+      const uploaded = await storage.from('smartshop-media').uploadToSignedUrl(path, grant.upload_token, file, { contentType: file.type, upsert: false });
+      if (uploaded.error) throw new Error('Tải ảnh thất bại.');
+      const position = selected.images.length ? Math.max(...selected.images.map(image => image.position)) + 1 : 0;
+      const saved = await requestBusiness<SellerProduct>('/seller/products/' + encodeURIComponent(selected.id), {
+        method: 'PATCH', body: { images: [...selected.images.map(image => ({ image_id: image.id, position: image.position })), { image_token: grant.image_token, position }] },
+      });
+      setProducts(products.map(product => product.id === saved.id ? saved : product));
+      showToast('Đã lưu ảnh sản phẩm.', 'success');
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Không thể lưu ảnh.', 'error');
+    } finally { setSaving(false); }
+  }
 
-    if (editingId) {
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === editingId
-            ? {
-                ...p,
-                name: form.name,
-                category_id: form.category_id,
-                price_amount: form.price_amount || p.price_amount,
-                description: form.description,
-                status: form.status,
-                stock_quantity: parseInt(form.stock_quantity) || p.stock_quantity,
-              }
-            : p
-        )
-      );
-      showToast('Đã cập nhật sản phẩm.', 'success');
-    } else {
-      const newProduct: SellerProduct = {
-        id: crypto.randomUUID(),
-        shop_id: 'shop-01',
-        name: form.name,
-        category_id: form.category_id || MOCK_CATEGORIES[0].id,
-        price_amount: form.price_amount || '0',
-        thumbnail_url: null,
-        in_stock: (parseInt(form.stock_quantity) || 0) > 0,
-        description: form.description,
-        status: form.status,
-        stock_quantity: parseInt(form.stock_quantity) || 0,
-        moderation_hidden: false,
-        attributes: {},
-        images: [],
-      };
-      setProducts((prev) => [newProduct, ...prev]);
-      showToast('Đã thêm sản phẩm mới.', 'success');
+  const handleSave = async () => {
+    if (!form.name.trim() || !form.category_id || !/^\d+$/.test(form.price_amount) || (editingId && !/^\d+$/.test(form.stock_quantity))) {
+      showToast('Vui lòng kiểm tra tên, danh mục, giá và tồn kho.', 'error');
+      return;
     }
-
-    setSaving(false);
-    setDialogOpen(false);
+    setSaving(true);
+    try {
+      const body = { name: form.name.trim(), category_id: form.category_id, price_amount: form.price_amount, description: form.description || null };
+      const existing = products.find(p => p.id === editingId);
+      if (editingId && !existing) throw new Error('Sản phẩm không có trong danh sách.');
+      const saved = await requestBusiness<SellerProduct>(existing ? '/seller/products/' + encodeURIComponent(existing.id) : '/seller/products', {
+        method: existing ? 'PATCH' : 'POST',
+        body: existing ? { ...body, status: form.status, stock_quantity: Number(form.stock_quantity), expected_stock_quantity: existing.stock_quantity } : body,
+      });
+      setProducts(existing ? products.map(p => p.id === saved.id ? saved : p) : [saved, ...products]);
+      showToast(existing ? 'Đã cập nhật sản phẩm.' : 'Đã tạo sản phẩm nháp.', 'success');
+      setDialogOpen(false);
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Không thể lưu sản phẩm.', 'error');
+    } finally { setSaving(false); }
   };
 
+  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="max-w-5xl mx-auto">
       {/* Header */}
@@ -205,6 +223,10 @@ export default function SellerProductsPage() {
         onClose={() => setDialogOpen(false)}
         title={editingId ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm mới'}
       >
+        {editingId && <label className="block text-sm mb-3">Thêm ảnh JPEG hoặc PNG
+          <input type="file" accept="image/jpeg,image/png" className="block" disabled={saving}
+            onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void addImage(file); }} />
+        </label>}
         <div className="flex flex-col gap-4">
           <div>
             <label className="block text-sm font-medium text-[var(--color-text)] mb-1">
@@ -224,7 +246,7 @@ export default function SellerProductsPage() {
               onChange={(e) => setForm((f) => ({ ...f, category_id: e.target.value }))}
             >
               <option value="">Chọn danh mục</option>
-              {MOCK_CATEGORIES.map((c) => (
+              {(categories.data?.items ?? []).map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </Select>

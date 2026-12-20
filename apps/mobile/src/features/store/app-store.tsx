@@ -3,50 +3,35 @@ import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
 import type {
   CartItem,
+  Category,
+  OrderSummary,
+  RecommendationResult,
   Address,
   OrderDetail,
   Profile,
   FairFeedControls,
   SellerProduct,
   SellerVideo,
-  PaymentMethod,
   ProductCard,
   ProductDetail,
   VideoCard,
 } from '@/lib/types';
-import {
-  INITIAL_CART_ITEMS,
-  INITIAL_ADDRESSES,
-  INITIAL_ORDERS,
-  INITIAL_SELLER_PRODUCTS,
-  INITIAL_SELLER_VIDEOS,
-  MOCK_PRODUCTS,
-  MOCK_VIDEOS,
-} from '@/lib/mocks/catalog';
+import { MOCK_CATEGORIES, MOCK_PRODUCTS, MOCK_VIDEOS } from '@/lib/mocks/catalog';
 import {
   DEFAULT_FAIRFEED,
   computeRecommendations,
   type VideoSignal,
   type RecommendedProductItem,
 } from '@/lib/recommendation-engine';
-import {
-  clampCartQuantity,
-  executeSellerScopedCheckout,
-  upsertCartItemList,
-} from '@/lib/commerce/cart-logic';
-import {
-  mergeCatalogProducts,
-  mergeCatalogVideos,
-  syncCartWithCatalog,
-} from '@/lib/commerce/catalog-sync';
+import { clampCartQuantity } from '@/lib/commerce/cart-logic';
 import {
   describeApiError,
   mobileApi,
+  isRealModeConfigured,
   mobileAuth,
   onMobileSessionInvalidated,
 } from '@/lib/api/client';
 import type { RecoveryDeepLinkPayload } from '@/lib/auth/auth-core';
-import { generateIdempotencyKey } from '@/lib/utils';
 
 interface ToastState {
   message: string;
@@ -90,21 +75,21 @@ interface AppStoreValue {
 
   // Cart & Addresses & Orders
   cartItems: CartItem[];
-  addToCart: (product: ProductCard, qty?: number) => void;
+  addToCart: (product: ProductCard, qty?: number) => Promise<boolean>;
   updateCartQty: (cartItemId: string, qty: number) => void;
   removeCartItem: (cartItemId: string) => void;
   addresses: Address[];
-  addAddress: (addr: Omit<Address, 'id'>) => void;
-  updateAddress: (id: string, patch: Omit<Address, 'id'>) => void;
+  addAddress: (addr: Omit<Address, 'id'>) => Promise<boolean>;
+  updateAddress: (id: string, patch: Omit<Address, 'id'>) => Promise<boolean>;
   removeAddress: (id: string) => void;
   checkoutOwnerScope: string;
   orders: OrderDetail[];
-  placeSellerCheckout: (params: {
-    shopId: string;
-    addressId: string;
-    paymentMethod: PaymentMethod;
-    idempotencyKey?: string;
-  }) => { ok: boolean; orderId?: string; error?: string };
+  reloadSeller: () => Promise<void>;
+  reloadCommerce: () => Promise<void>;
+  reloadCatalog: () => Promise<void>;
+  catalogError: string | null;
+  catalogCategories: Category[];
+  sellerOrders: OrderSummary[];
   cancelOrder: (orderId: string) => void;
   // Personalization, FairFeed, Budget, Compare
   consentGranted: boolean;
@@ -137,7 +122,7 @@ interface AppStoreValue {
   catalogVideos: VideoCard[];
   // Seller Portal
   sellerApplicationStatus: 'none' | 'pending';
-  applyForSeller: () => { ok: boolean; code?: string };
+  applyForSeller: () => Promise<void>;
   sellerProducts: SellerProduct[];
   toggleSellerProductStatus: (id: string) => void;
   updateSellerProductStock: (id: string, delta: number) => void;
@@ -164,9 +149,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
 
-  const [cartItems, setCartItems] = useState<CartItem[]>(INITIAL_CART_ITEMS);
-  const [addresses, setAddresses] = useState<Address[]>(INITIAL_ADDRESSES);
-  const [orders, setOrders] = useState<OrderDetail[]>(INITIAL_ORDERS);
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [orders, setOrders] = useState<OrderDetail[]>([]);
 
   // Privacy: behavior tracking opt-in defaults to OFF
   const [consentGranted, setConsentState] = useState(false);
@@ -178,24 +163,32 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [savedCompareIds, setSavedCompareIds] = useState<string[]>(['prod-01', 'prod-09']);
 
   const [sellerApplicationStatus, setSellerApplicationStatus] = useState<'none' | 'pending'>('none');
-  const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>(INITIAL_SELLER_PRODUCTS);
-  const [sellerVideos, setSellerVideos] = useState<SellerVideo[]>(INITIAL_SELLER_VIDEOS);
+  const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>([]);
+  const [sellerVideos, setSellerVideos] = useState<SellerVideo[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const idSeqRef = useRef(100);
-  const submittedKeysRef = useRef<Map<string, string>>(new Map());
+  const configured = isRealModeConfigured();
+  const [catalogCategories, setCatalogCategories] = useState<Category[]>(configured ? [] : MOCK_CATEGORIES);
+  const [catalogProducts, setCatalogProducts] = useState<ProductDetail[]>(configured ? [] : MOCK_PRODUCTS);
+  const [catalogVideos, setCatalogVideos] = useState<VideoCard[]>(configured ? [] : MOCK_VIDEOS);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [sellerOrders, setSellerOrders] = useState<OrderSummary[]>([]);
+  const [serverRecommendations, setServerRecommendations] = useState<RecommendationResult>();
+  const cartQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const activeOwnerId = authStatus === 'authenticated' ? profile?.id ?? null : null;
   const previousOwnerId = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (previousOwnerId.current === activeOwnerId) return;
     previousOwnerId.current = activeOwnerId;
-    submittedKeysRef.current.clear();
-    setCartItems(INITIAL_CART_ITEMS);
-    setAddresses(INITIAL_ADDRESSES);
-    setOrders(INITIAL_ORDERS);
+    cartQueue.current = Promise.resolve();
+    setServerRecommendations(undefined);
+    setSellerOrders([]);
+    setCartItems([]);
+    setAddresses([]);
+    setOrders([]);
     setSellerApplicationStatus('none');
-    setSellerProducts(INITIAL_SELLER_PRODUCTS);
-    setSellerVideos(INITIAL_SELLER_VIDEOS);
+    setSellerProducts([]);
+    setSellerVideos([]);
     setConsentState(false);
     setSignalsMap(new Map());
     setPreferredCategoryIds([]);
@@ -348,7 +341,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     // Xóa trạng thái phiên trên giao diện ngay lập tức theo AC-UC01-01
-    submittedKeysRef.current.clear();
+    cartQueue.current = Promise.resolve();
+    setServerRecommendations(undefined);
+    setSellerOrders([]);
     setProfile(null);
     setSessionExpired(false);
     setAuthError(null);
@@ -419,125 +414,130 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
-  const addToCart = useCallback(
-    (product: ProductCard, qty = 1) => {
-      if (!product.in_stock) {
-        showToast('Sản phẩm tạm hết hàng', 'warning');
-        return;
-      }
-      setCartItems((prev) => {
-        const res = upsertCartItemList(prev, product, qty, () => {
-          idSeqRef.current += 1;
-          return `ci-${Date.now()}-${idSeqRef.current}`;
-        });
-        return res.items;
-      });
-      showToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
-    },
-    [showToast]
-  );
+  const reloadCatalog = useCallback(async () => {
+    if (!configured) return;
+    const [cats, products, videos] = await Promise.all([
+      mobileApi.getCategories(), mobileApi.getProducts(), mobileApi.getVideoFeed(),
+    ]);
+    setCatalogError(!cats.ok ? cats.error.message : !products.ok ? products.error.message : !videos.ok ? videos.error.message : null);
+    if (cats.ok) setCatalogCategories(cats.data.items);
+    if (products.ok) setCatalogProducts(products.data.items.map(product => ({ ...product, description: null, attributes: {}, images: [] })));
+    if (videos.ok) setCatalogVideos(videos.data.items.map(video => ({
+      ...video, media_kind: 'backend_signed', is_demo_placeholder: false, playback_url: '', product_ids: [],
+    })));
+  }, [configured]);
 
-  const updateCartQty = useCallback((cartItemId: string, qty: number) => {
-    const safeQty = clampCartQuantity(qty);
-    if (safeQty <= 0) {
-      setCartItems((prev) => prev.filter((i) => i.id !== cartItemId));
-      return;
+  useEffect(() => {
+    const start = setTimeout(() => { void reloadCatalog(); }, 0);
+    return () => clearTimeout(start);
+  }, [reloadCatalog]);
+
+  const reloadCommerce = useCallback(async () => {
+    const owner = activeOwnerId;
+    if (!owner) return;
+    const [cart, addressList, orderList, suggestions] = await Promise.all([
+      mobileApi.getCart(), mobileApi.getAddresses(), mobileApi.getOrders(), mobileApi.getRecommendations({ limit: 6 }),
+    ]);
+    if (previousOwnerId.current !== owner) return;
+    if (cart.ok) setCartItems(cart.data.items);
+    if (addressList.ok) setAddresses(addressList.data.items);
+    if (suggestions.ok) setServerRecommendations(suggestions.data);
+    const failure = [cart, addressList, orderList, suggestions].find(result => !result.ok);
+    if (failure && !failure.ok) showToast(failure.error.message, 'error');
+    if (orderList.ok) {
+      const details = await Promise.all(orderList.data.items.map(order => mobileApi.getOrderDetail(order.id)));
+      if (previousOwnerId.current === owner) {
+        setOrders(details.flatMap(result => result.ok ? [result.data] : []));
+        const detailFailure = details.find(result => !result.ok);
+        if (detailFailure && !detailFailure.ok) showToast(detailFailure.error.message, 'error');
+      }
     }
-    setCartItems((prev) =>
-      prev.map((i) => (i.id === cartItemId ? { ...i, quantity: safeQty } : i))
-    );
-  }, []);
+  }, [activeOwnerId, showToast]);
 
-  const removeCartItem = useCallback((cartItemId: string) => {
-    setCartItems((prev) => prev.filter((i) => i.id !== cartItemId));
-  }, []);
+  useEffect(() => {
+    const start = setTimeout(() => { void reloadCommerce(); }, 0);
+    return () => clearTimeout(start);
+  }, [reloadCommerce]);
+  const isSeller = Boolean(profile?.roles.includes('seller'));
+  const reloadSeller = useCallback(async () => {
+    if (!activeOwnerId || !isSeller) return;
+    const [products, videos, incoming] = await Promise.all([mobileApi.getSellerProducts(), mobileApi.getSellerVideos(), mobileApi.getSellerOrders()]);
+    if (previousOwnerId.current !== activeOwnerId) return;
+    if (products.ok) setSellerProducts(products.data.items);
+    if (videos.ok) setSellerVideos(videos.data.items);
+    if (incoming.ok) setSellerOrders(incoming.data.items);
+    const failure = [products, videos, incoming].find(result => !result.ok);
+    if (failure && !failure.ok) showToast(failure.error.message, 'error');
+  }, [activeOwnerId, isSeller, showToast]);
+  useEffect(() => {
+    const start = setTimeout(() => { void reloadSeller(); }, 0);
+    return () => clearTimeout(start);
+  }, [reloadSeller]);
 
-  const addAddress = useCallback(
-    (addr: Omit<Address, 'id'>) => {
-      idSeqRef.current += 1;
-      const next: Address = { ...addr, id: `addr-${Date.now()}-${idSeqRef.current}` };
-      setAddresses((prev) => [next, ...prev]);
-      showToast('Đã lưu địa chỉ giao hàng mới', 'success');
-    },
-    [showToast]
-  );
+  const writeCart = useCallback((productId: string, plan: (items: CartItem[]) => number) => {
+    const owner = activeOwnerId;
+    if (!owner) {
+      showToast('Hãy đăng nhập để cập nhật giỏ hàng.', 'warning');
+      return Promise.resolve(false);
+    }
+    const operation = cartQueue.current.then(async () => {
+      if (previousOwnerId.current !== owner) return false;
+      const cart = await mobileApi.getCart();
+      if (previousOwnerId.current !== owner) return false;
+      if (!cart.ok) { showToast(cart.error.message, 'error'); return false; }
+      const result = await mobileApi.putCart(productId, clampCartQuantity(plan(cart.data.items)));
+      if (previousOwnerId.current !== owner) return false;
+      if (!result.ok) { showToast(result.error.message, 'error'); return false; }
+      setCartItems(result.data.items);
+      return true;
+    });
+    cartQueue.current = operation.catch(() => false);
+    return operation;
+  }, [activeOwnerId, showToast]);
 
-  const updateAddress = useCallback(
-    (id: string, patch: Omit<Address, 'id'>) => {
-      setAddresses((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
-      showToast('Đã cập nhật địa chỉ giao hàng', 'success');
-    },
-    [showToast]
-  );
+  const addToCart = useCallback(async (product: ProductCard, qty = 1) => {
+    if (!product.in_stock) { showToast('Sản phẩm tạm hết hàng.', 'warning'); return false; }
+    const added = await writeCart(product.id, items => (items.find(i => i.product_id === product.id)?.quantity ?? 0) + qty);
+    if (added) showToast('Đã thêm vào giỏ hàng.', 'success');
+    return added;
+  }, [writeCart, showToast]);
+  const updateCartQty = useCallback((id: string, qty: number) => {
+    const item = cartItems.find(i => i.id === id);
+    if (item) void writeCart(item.product_id, () => qty);
+  }, [cartItems, writeCart]);
+  const removeCartItem = useCallback((id: string) => updateCartQty(id, 0), [updateCartQty]);
 
-  const removeAddress = useCallback(
-    (id: string) => {
-      setAddresses((prev) => prev.filter((a) => a.id !== id));
-      showToast('Đã xóa địa chỉ giao hàng', 'info');
-    },
-    [showToast]
-  );
+  const addAddress = useCallback(async (addr: Omit<Address, 'id'>) => {
+    const result = await mobileApi.postAddress(addr);
+    if (previousOwnerId.current !== activeOwnerId) return false;
+    if (!result.ok) { showToast(result.error.message, 'error'); return false; }
+    setAddresses(prev => [result.data, ...prev]);
+    showToast('Đã lưu địa chỉ.', 'success');
+    return true;
+  }, [activeOwnerId, showToast]);
+  const updateAddress = useCallback(async (id: string, patch: Omit<Address, 'id'>) => {
+    const result = await mobileApi.patchAddress(id, patch);
+    if (previousOwnerId.current !== activeOwnerId) return false;
+    if (!result.ok) { showToast(result.error.message, 'error'); return false; }
+    setAddresses(prev => prev.map(a => a.id === id ? result.data : a));
+    return true;
+  }, [activeOwnerId, showToast]);
+  const removeAddress = useCallback(() => {
+    showToast('API hiện hỗ trợ thêm và sửa địa chỉ.', 'info');
+  }, [showToast]);
 
-  const checkoutOwnerScope = `demo:${activeOwnerId ?? 'guest'}`;
+  const checkoutOwnerScope = ('real:' + (activeOwnerId ?? 'guest'));
 
-  const mergedCatalog = useMemo(
-    () => mergeCatalogProducts(MOCK_PRODUCTS, sellerProducts),
-    [sellerProducts]
-  );
-
-  const catalogVideos = useMemo(
-    () => mergeCatalogVideos(MOCK_VIDEOS, sellerVideos),
-    [sellerVideos]
-  );
-
-  const syncedCartItems = useMemo(
-    () => syncCartWithCatalog(cartItems, mergedCatalog),
-    [cartItems, mergedCatalog]
-  );
-
-  const placeSellerCheckout = useCallback(
-    (params: {
-      shopId: string;
-      addressId: string;
-      paymentMethod: PaymentMethod;
-      idempotencyKey?: string;
-    }) => {
-      const key = params.idempotencyKey || generateIdempotencyKey();
-      const addr = addresses.find((a) => a.id === params.addressId) ?? addresses[0];
-      const result = executeSellerScopedCheckout({
-        cartItems: syncedCartItems,
-        shopId: params.shopId,
-        address: addr,
-        paymentMethod: params.paymentMethod,
-        idempotencyKey: key,
-        submittedKeyMap: submittedKeysRef.current,
-        orderIdFactory: () => {
-          idSeqRef.current += 1;
-          return `order-${Date.now().toString().slice(-5)}-${idSeqRef.current}`;
-        },
-      });
-
-      if (!result.ok) {
-        return { ok: false, error: result.error };
-      }
-      if (!result.deduplicated && result.newOrder) {
-        setOrders((prev) => [result.newOrder!, ...prev]);
-        setCartItems(result.nextCartItems);
-      }
-      return { ok: true, orderId: result.orderId };
-    },
-    [syncedCartItems, addresses]
-  );
-
-  const cancelOrder = useCallback(
-    (orderId: string) => {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId && o.status === 'pending' ? { ...o, status: 'cancelled' } : o))
-      );
-      showToast('Đã hủy đơn hàng', 'info');
-    },
-    [showToast]
-  );
+  const cancelOrder = useCallback(async (id: string) => {
+    const result = await mobileApi.cancelOrder(id);
+    if (previousOwnerId.current !== activeOwnerId) return;
+    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    const refreshed = await mobileApi.getOrderDetail(id);
+    if (refreshed.ok && previousOwnerId.current === activeOwnerId) {
+      setOrders(prev => prev.map(o => o.id === id ? refreshed.data : o));
+    }
+    showToast('Đã hủy đơn hàng.', 'success');
+  }, [activeOwnerId, showToast]);
 
   const setConsentGranted = useCallback(
     (val: boolean) => {
@@ -570,7 +570,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       const vid = catalogVideos.find((v) => v.id === params.videoId);
       const productIds = vid?.product_ids ?? [];
       const categoryIds = Array.from(
-        new Set(mergedCatalog.allProducts.filter((p) => productIds.includes(p.id)).map((p) => p.category_id))
+        new Set(catalogProducts.filter((p) => productIds.includes(p.id)).map((p) => p.category_id))
       );
 
       setSignalsMap((prev) => {
@@ -609,7 +609,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [consentGranted, catalogVideos, mergedCatalog.allProducts]
+    [consentGranted, catalogVideos, catalogProducts]
   );
 
   const togglePreferredCategory = useCallback((catId: string) => {
@@ -634,28 +634,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const signals = useMemo(() => Array.from(signalsMap.values()), [signalsMap]);
 
-  const recommendations = useMemo(
-    () =>
-      computeRecommendations({
-        catalog: mergedCatalog.visibleProducts,
-        signals,
-        consentGranted,
-        preferredCategoryIds,
-        budgetLimitVnd,
-        mustHaveRequirements,
-        fairFeed,
-        limit: 6,
-      }),
-    [
-      mergedCatalog.visibleProducts,
-      signals,
-      consentGranted,
-      preferredCategoryIds,
-      budgetLimitVnd,
-      mustHaveRequirements,
-      fairFeed,
-    ]
-  );
+  const recommendations = useMemo<RecommendedProductItem[]>(() => {
+    if (!configured) return computeRecommendations({ catalog: catalogProducts, signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed, limit: 6 });
+    return (serverRecommendations?.items ?? []).map(product => ({
+      product: { ...product, description: null, attributes: {}, images: [] },
+      rawScore: 0, score: 0, reason: 'Gợi ý từ danh mục SmartShop', matchedCategory: '',
+      contributions: [], budgetStatus: 'unset', missingInfo: [],
+    }));
+  }, [configured, serverRecommendations, catalogProducts, signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed]);
 
   const toggleCompareProduct = useCallback(
     (productId: string) => {
@@ -675,128 +661,71 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [savedCompareIds, showToast]
   );
 
-  const applyForSeller = useCallback(() => {
-    if (sellerApplicationStatus === 'pending') {
-      showToast('Bạn đã có đơn đăng ký đang chờ duyệt (APPLICATION_PENDING)', 'warning');
-      return { ok: false, code: 'APPLICATION_PENDING' };
+  const applyForSeller = useCallback(async () => {
+    const result = await mobileApi.applySeller();
+    if (previousOwnerId.current !== activeOwnerId) return;
+    if (!result.ok) {
+      if (result.error.code === 'APPLICATION_PENDING') setSellerApplicationStatus('pending');
+      showToast(result.error.message, 'error');
+      return;
     }
-    setSellerApplicationStatus('pending');
-    showToast('Đã gửi đơn đăng ký Seller (pending) — chờ Admin xét duyệt trên Web', 'success');
-    return { ok: true };
-  }, [sellerApplicationStatus, showToast]);
+    if (result.data.status === 'pending') setSellerApplicationStatus('pending');
+    showToast('Đã gửi đơn đăng ký Người bán.', 'success');
+  }, [activeOwnerId, showToast]);
 
+  const saveSellerProduct = useCallback(async (id: string, patch: Record<string, unknown>) => {
+    const result = await mobileApi.patchSellerProduct(id, patch);
+    if (previousOwnerId.current !== activeOwnerId) return;
+    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    setSellerProducts(prev => prev.map(p => p.id === id ? result.data : p));
+    void reloadCatalog();
+  }, [activeOwnerId, showToast, reloadCatalog]);
   const toggleSellerProductStatus = useCallback((id: string) => {
-    setSellerProducts((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, status: p.status === 'active' ? 'hidden' : 'active' } : p
-      )
-    );
-  }, []);
-
-  const updateSellerProductDetails = useCallback(
-    (id: string, patch: { name: string; priceAmount: string; description: string }) => {
-      const cleanName = patch.name.trim();
-      const priceNum = Number(patch.priceAmount.replace(/[^\d]/g, ''));
-      if (!cleanName || !Number.isFinite(priceNum) || priceNum <= 0) {
-        showToast('Tên sản phẩm hoặc giá VND chưa hợp lệ', 'warning');
-        return;
-      }
-      setSellerProducts((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                name: cleanName,
-                price_amount: String(priceNum),
-                description: patch.description.trim() || p.description,
-              }
-            : p
-        )
-      );
-      showToast('Đã cập nhật thông tin sản phẩm', 'success');
-    },
-    [showToast]
-  );
-
+    const product = sellerProducts.find(p => p.id === id);
+    if (product) void saveSellerProduct(id, { status: product.status === 'active' ? 'hidden' : 'active' });
+  }, [sellerProducts, saveSellerProduct]);
+  const updateSellerProductDetails = useCallback((id: string, patch: { name: string; priceAmount: string; description: string }) => {
+    void saveSellerProduct(id, { name: patch.name.trim(), price_amount: patch.priceAmount, description: patch.description.trim() || null });
+  }, [saveSellerProduct]);
   const updateSellerProductStock = useCallback((id: string, delta: number) => {
-    setSellerProducts((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p;
-        const nextQty = Math.max(0, p.stock_quantity + delta);
-        return { ...p, stock_quantity: nextQty, in_stock: nextQty > 0 };
-      })
-    );
-  }, []);
+    const product = sellerProducts.find(p => p.id === id);
+    if (product) void saveSellerProduct(id, { stock_quantity: Math.max(0, product.stock_quantity + delta), expected_stock_quantity: product.stock_quantity });
+  }, [sellerProducts, saveSellerProduct]);
+  const createSellerDraftProduct = useCallback(async (params: { name: string; priceAmount: string; categoryId: string }) => {
+    const result = await mobileApi.postSellerProduct({ name: params.name.trim(), price_amount: params.priceAmount, category_id: params.categoryId });
+    if (previousOwnerId.current !== activeOwnerId) return;
+    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    setSellerProducts(prev => [result.data, ...prev]);
+    showToast('Đã tạo sản phẩm nháp.', 'success');
+  }, [activeOwnerId, showToast]);
 
-  const createSellerDraftProduct = useCallback(
-    (params: { name: string; priceAmount: string; categoryId: string }) => {
-      const cleanName = params.name.trim();
-      const priceNum = Number(params.priceAmount.replace(/[^\d]/g, ''));
-      if (!cleanName || !Number.isFinite(priceNum) || priceNum <= 0) {
-        showToast('Tên sản phẩm hoặc giá VND chưa hợp lệ', 'warning');
-        return;
-      }
-      idSeqRef.current += 1;
-      const next: SellerProduct = {
-        id: `prod-draft-${Date.now().toString().slice(-4)}-${idSeqRef.current}`,
-        shop_id: 'shop-01',
-        category_id: params.categoryId,
-        name: cleanName,
-        price_amount: String(priceNum),
-        thumbnail_url: null,
-        in_stock: false,
-        stock_quantity: 0,
-        status: 'draft',
-        moderation_hidden: false,
-        description: 'Bản nháp tạo từ Seller Mobile.',
-        attributes: {},
-        images: [],
-      };
-      setSellerProducts((prev) => [next, ...prev]);
-      showToast('Đã tạo bản nháp sản phẩm', 'success');
-    },
-    [showToast]
-  );
-
+  const saveSellerVideo = useCallback(async (id: string, patch: { product_ids?: string[]; is_public?: boolean }) => {
+    const result = await mobileApi.patchSellerVideo(id, patch);
+    if (previousOwnerId.current !== activeOwnerId) return;
+    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    setSellerVideos(prev => prev.map(v => v.id === id ? result.data : v));
+    void reloadCatalog();
+  }, [activeOwnerId, showToast, reloadCatalog]);
   const toggleSellerVideoPublic = useCallback((id: string) => {
-    setSellerVideos((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, is_public: !v.is_public } : v))
-    );
-  }, []);
+    const video = sellerVideos.find(v => v.id === id);
+    if (video) void saveSellerVideo(id, { is_public: !video.is_public });
+  }, [sellerVideos, saveSellerVideo]);
+  const toggleSellerVideoProduct = useCallback((id: string, productId: string) => {
+    const video = sellerVideos.find(v => v.id === id);
+    if (!video) return;
+    const productIds = video.product_ids.includes(productId) ? video.product_ids.filter(p => p !== productId) : [...video.product_ids, productId];
+    void saveSellerVideo(id, { product_ids: productIds });
+  }, [sellerVideos, saveSellerVideo]);
 
-  const toggleSellerVideoProduct = useCallback((videoId: string, productId: string) => {
-    setSellerVideos((prev) =>
-      prev.map((v) => {
-        if (v.id !== videoId) return v;
-        const exists = v.product_ids.includes(productId);
-        return {
-          ...v,
-          product_ids: exists
-            ? v.product_ids.filter((id) => id !== productId)
-            : [...v.product_ids, productId],
-        };
-      })
-    );
-  }, []);
-
-  const advanceSellerOrderStatus = useCallback(
-    (orderId: string) => {
-      const nextStep: Record<string, OrderDetail['status'] | undefined> = {
-        pending: 'confirmed',
-        confirmed: 'shipping',
-        shipping: 'delivered',
-      };
-      setOrders((prev) =>
-        prev.map((o) => {
-          if (o.id !== orderId) return o;
-          const next = nextStep[o.status];
-          return next ? { ...o, status: next } : o;
-        })
-      );
-      showToast('Đã cập nhật trạng thái đơn hàng', 'success');
-    },
-    [showToast]
-  );
+  const advanceSellerOrderStatus = useCallback(async (id: string) => {
+    const current = sellerOrders.find(order => order.id === id)?.status;
+    const next = current === 'pending' ? 'confirmed' : current === 'confirmed' ? 'shipping' : current === 'shipping' ? 'delivered' : null;
+    if (!next) return;
+    const result = await mobileApi.patchSellerOrderStatus(id, next);
+    if (previousOwnerId.current !== activeOwnerId) return;
+    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    setSellerOrders(prev => prev.map(order => order.id === id ? { ...order, status: next } : order));
+  }, [activeOwnerId, sellerOrders, showToast]);
 
   const value: AppStoreValue = {
     authStatus,
@@ -811,7 +740,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     requestPasswordRecovery,
     establishRecoverySession,
     completePasswordReset,
-    cartItems: syncedCartItems,
+    cartItems,
     addToCart,
     updateCartQty,
     removeCartItem,
@@ -821,7 +750,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     removeAddress,
     checkoutOwnerScope,
     orders,
-    placeSellerCheckout,
+    reloadCommerce,
+    reloadSeller,
+    reloadCatalog,
+    catalogError,
+    catalogCategories,
+    sellerOrders,
     cancelOrder,
     consentGranted,
     setConsentGranted,
@@ -841,8 +775,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     savedCompareIds,
     toggleCompareProduct,
     setCompareIds: setSavedCompareIds,
-    catalogProducts: mergedCatalog.visibleProducts,
-    allCatalogProducts: mergedCatalog.allProducts,
+    catalogProducts,
+    allCatalogProducts: catalogProducts,
     catalogVideos,
     sellerApplicationStatus,
     applyForSeller,

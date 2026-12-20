@@ -49,6 +49,13 @@ export interface CheckoutConfirmResponse {
   order_id?: string;
 }
 
+export interface CheckoutConfirmRequest {
+  cart_item_ids: string[];
+  address_id: string;
+  payment_method: PaymentMethod;
+  quote_token: string;
+}
+
 export type RequestFn = <T>(path: string, options?: ApiRequestOptions) => Promise<ApiResult<T>>;
 
 function buildPageQuery(params?: Record<string, string | number | undefined>): string {
@@ -146,12 +153,7 @@ export function createApiEndpoints(request: RequestFn) {
     }) => request<CheckoutQuoteResponse>('/checkout/quote', { method: 'POST', body: payload }),
     confirmCheckout: (
       idempotencyKey: string,
-      payload: {
-        cart_item_ids: string[];
-        address_id: string;
-        payment_method: PaymentMethod;
-        quote_token: string;
-      }
+      payload: CheckoutConfirmRequest
     ) =>
       request<CheckoutConfirmResponse>('/checkout', {
         method: 'POST',

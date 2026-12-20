@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import RequireRole from '@/components/auth/RequireRole';
-import { DEMO_MODE } from '@/lib/mocks';
 
 const NAV_ITEMS = [
   {
@@ -55,7 +54,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
   return (
     <RequireRole access="S">
       <div className="min-h-screen bg-[var(--color-bg)] flex flex-col">
-        {DEMO_MODE && (
+        {(
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center">
             <p className="text-xs text-amber-700 font-medium">
               🏪 Cổng Người Bán · Đã xác thực quyền Seller qua /me

@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { MOCK_ADMIN_USERS, MOCK_SELLER_APPLICATIONS, MOCK_ORDERS } from '@/lib/mocks';
-import { formatDate, orderStatusLabel } from '@/lib/utils';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import type { AdminUserSummary, SellerApplication, OrderSummary, Page } from '@/lib/types';
+import { formatDate } from '@/lib/utils';
 import { Badge } from '@/components/ui';
 
 const STATS = [
   {
     label: 'Người dùng',
-    value: MOCK_ADMIN_USERS.length,
     icon: (
       <svg className="w-6 h-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
@@ -19,7 +19,6 @@ const STATS = [
   },
   {
     label: 'Chờ duyệt Seller',
-    value: MOCK_SELLER_APPLICATIONS.filter((a) => a.status === 'pending').length,
     icon: (
       <svg className="w-6 h-6 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -30,7 +29,6 @@ const STATS = [
   },
   {
     label: 'Đơn hàng',
-    value: MOCK_ORDERS.length,
     icon: (
       <svg className="w-6 h-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
@@ -41,7 +39,6 @@ const STATS = [
   },
   {
     label: 'Đăng ký Seller',
-    value: MOCK_SELLER_APPLICATIONS.length,
     icon: (
       <svg className="w-6 h-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
@@ -60,7 +57,12 @@ function appStatusBadge(status: string) {
 }
 
 export default function AdminDashboard() {
-  const recentApps = MOCK_SELLER_APPLICATIONS.slice(0, 3);
+  const users = useBusinessQuery<Page<AdminUserSummary>>('/admin/users');
+  const apps = useBusinessQuery<Page<SellerApplication>>('/admin/seller-applications');
+  const orders = useBusinessQuery<Page<OrderSummary>>('/admin/orders');
+  const recentApps = apps.data?.items.slice(0, 3) ?? [];
+  const values = [users.data?.items.length, apps.data?.items.filter(item => item.status === 'pending').length, orders.data?.items.length, apps.data?.items.length];
+  const failure = users.error ?? apps.error ?? orders.error;
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -71,7 +73,8 @@ export default function AdminDashboard() {
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {STATS.map((stat) => (
+        {failure && <p role="alert">{failure}</p>}
+        {STATS.map((stat, index) => (
           <Link
             key={stat.label}
             href={stat.href}
@@ -80,7 +83,7 @@ export default function AdminDashboard() {
             <div className={`w-12 h-12 ${stat.color} rounded-xl flex items-center justify-center mb-3`}>
               {stat.icon}
             </div>
-            <p className="text-2xl font-bold text-[var(--color-text)]">{stat.value}</p>
+            <p className="text-2xl font-bold text-[var(--color-text)]">{values[index] ?? '—'}</p>
             <p className="text-sm text-[var(--color-muted)] mt-0.5">{stat.label}</p>
           </Link>
         ))}

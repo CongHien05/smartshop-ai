@@ -1,5 +1,43 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 16D · Checkpoint phát hành · Web ACCEPT · Android PENDING
+
+Lead đã nghiệm thu demo Web. Android chưa nghiệm thu trên thiết bị: Expo Go SDK 58 nhận bundle nhưng dừng trước khi UI hiển thị, crash native `SIGSEGV` tại ART JIT (`libart.so`). Không có xác nhận APK hay native login/playback. Dùng [checkpoint và đề nghị Git](SPRINT-16D-RELEASE-CHECKPOINT.md) cùng [sổ Hosted E2E giữ nguyên](SPRINT-16C-HOSTED-E2E-LEDGER.md).
+
+Giới hạn Gemini còn lại: parser áp AND lên từ khóa cả hai nhánh của câu hỏi “hoặc”. Ca gộp ra `no_match` dù giới hạn dưới 35.000 VND được phân tích đúng; câu hỏi một sản phẩm trả đúng SKU A1, 19.000 VND, còn hàng. Khi trình diễn, hỏi từng sản phẩm riêng.
+
+Trước demo fullstack trực tiếp cần tạo fixture MP4 private mới, liên kết sản phẩm và publish để phát; tạo lại địa chỉ tổng hợp cho buyer chạy checkout mới; dùng sản phẩm dư riêng để kiểm duyệt. Hành trình duyệt Seller live cần ứng viên tổng hợp mới vì ứng viên hiện tại đã được duyệt và phải giữ. Không tạo lại đơn đã nghiệm thu hoặc dữ liệu G7.
+
+## Sprint 16D · Web ACCEPT · Android thiết bị BLOCKED · Cleanup hoàn tất
+
+Lead đã chấp nhận các hành trình Web hoàn thành. Gemini lần đầu HTTP 200 nhưng parser RC áp đồng thời 18 từ khóa của hai lựa chọn và phần mô tả, lọc hết ứng viên dù đã hiểu đúng giới hạn dưới 35.000 VND. Một lượt thử được phép với câu hỏi một sản phẩm trả `answered`, đúng SKU A1, còn hàng, 19.000 VND. Tổng Gemini 2/4. Kết quả đã lọc và request ID nằm trong [sổ Hosted E2E](SPRINT-16C-HOSTED-E2E-LEDGER.md).
+
+Web Admin ẩn đúng A2 và video, Guest nhận 404 cho cả hai. Audit còn nguyên. Sau TTL, đã xóa đúng hai hàng sản phẩm không dùng cùng hai ảnh, một video/liên kết, hai địa chỉ synthetic và ba object. Hậu kiểm xác nhận cả hai đơn Demo COD giữ nguyên trạng thái giao/hủy và snapshot giao hàng, sản phẩm A1/B1 cần cho khóa ngoại cùng ảnh đã giữ, buyer mới đã xác nhận và G7 vẫn active. Video dùng để nghiệm thu đã được dọn.
+
+Android Expo Go SDK 58 nhận bundle. AVD ban đầu báo LOW_MEMORY; khi chạy AVD chỉ đọc 4096 MB, Expo Go vẫn thoát trước khi có UI để kiểm tra, log gốc ghi SIGSEGV trong ART JIT (`libart.so`). Android catalogue, playback và hành trình đăng nhập chưa nghiệm thu trên thiết bị. TUS resume offset khác 0 chưa xác minh. Không build SmartShop APK, redeploy hay push.
+
+## Sprint 16D · Auth Admin và Web E2E · Dừng tại nghiệm thu Gemini
+
+Dùng SDK Auth Admin phía máy chủ với khóa Test qua `apikey`, không gửi khóa mới như Bearer JWT. Probe Admin chỉ đọc đạt. Tạo đúng buyer `s16c-demo-applicant@example.test`, UUID `66c4732a-4f9a-4f93-84cf-9c39b35a3561`, email xác nhận, mật khẩu trong vault DPAPI. Không đổi cấu hình Auth hay vai trò của tài khoản có sẵn. Seller application `25b15318-69f6-497b-82ea-897248da3f2b` được duyệt qua Web và sinh shop `bb84d377-04b6-42b6-95d8-a64ae7bf7426`. RBAC ngoài vai trò trả 403; T010/G7 giữ nguyên.
+
+Tái sử dụng danh mục Sprint 16C. Bốn sản phẩm từ hai shop và bốn ảnh PNG private đạt hậu kiểm Guest. Hai đơn Demo COD qua kiểm replay cùng khóa, từ chối chéo buyer/shop và tồn kho. Đơn giao `1953badb-d369-4cae-b570-2f67d94b9d98` giữ lại; đơn `6bb35ca4-bc74-4d8b-b2fb-6b299341af1b` đã hủy. Recommendation Web trả 4 món còn hàng, strategy `content`. Web BFF/TUS ký tải video `423c8d55-6df3-4c1a-9389-5c23c8e0e341`, finalize và Range 206 đạt, TTL playback 300 giây; resume offset khác 0 chưa thử.
+
+Một câu Gemini qua Web trả HTTP 200 nhưng điều kiện `answered` có kết quả còn hàng dưới 35.000 VND không đạt. Không lưu nội dung phản hồi khi dừng nên chưa phân biệt được tiêu chí con. Đã dừng ghi: video mới còn công khai trong Test, chưa chạy Admin moderation, Android journey hoặc cleanup. Định danh chính xác trong [sổ Hosted E2E](SPRINT-16C-HOSTED-E2E-LEDGER.md). Giữ buyer mới, đơn đã giao và audit trail.
+
+## Sprint 16C · Hosted E2E đã dừng tại Auth Admin 401
+
+Phạm vi đã duyệt một lượt trên Hosted Test `fflaqgakytndxbmrhlkt`. [Sổ fixture đã chốt](SPRINT-16C-HOSTED-E2E-LEDGER.md) ghi ID Shop A/B, tài khoản, hash ảnh/video và giá/tồn/ngân sách. Web BFF Guest catalogue 200, Guest cart 401. Năm tài khoản Test hiện có đăng nhập Web 200 với đúng vai trò. Android Expo Go SDK 58 nhận bundle Android cục bộ, chưa có chấp nhận UI trên thiết bị.
+
+Đã tạo đúng danh mục `16c00000-0000-4000-8000-000000000001`. Auth Admin create cho `s16c-demo-applicant@example.test` trả 401 và dừng lượt ghi theo phạm vi. Hậu kiểm TLS chỉ đọc xác nhận 0 buyer mới, 0 sản phẩm 16C, 0 cart item của hai Buyer, sản phẩm G7 vẫn active. Danh mục mới còn trống. Chưa chạy luồng ứng dụng Seller, kiểm duyệt Admin, checkout/orders, upload video, Gemini hoặc Recommendation trong lượt này. Tiếp tục cần cơ chế Auth Admin được Hosted Test chấp nhận để tạo đúng một buyer synthetic đã duyệt.
+
+## Sprint 16C · Tích hợp Demo cục bộ · Chờ Hosted E2E
+
+Candidate `codex/sprint-16a-candidate`, gốc `3553820d56968b118ba1b40ed0ad290e62343459`. Thay dữ liệu nghiệp vụ giả bằng API thật trên các luồng catalogue, shop, giỏ, địa chỉ, báo giá và đặt đơn, lịch sử/hủy đơn, Seller application, quản lý sản phẩm/tồn kho/đơn/video, playback, Gemini và Recommendation. Web Admin đọc danh sách, duyệt Seller và ẩn nội dung qua API. Theo SRS, quản trị dùng Web. Web và Mobile dùng chung transport TUS ký `/resumable/sign`; Mobile chọn MP4 bằng Expo SDK 58. Web dùng replay body và idempotency key cũ trong session trình duyệt; Mobile giữ attempt và request gốc trong SecureStore. Không thay backend/RBAC, dữ liệu và số đo UCI hoặc cờ Frame2Shop.
+
+Xác minh cục bộ gồm 9/9 test Web (6 Auth/BFF và 3 signed TUS), 9/9 test Mobile (API, checkout, benchmark V6.1), build Web, typecheck Mobile, ESLint Mobile và Web (7 cảnh báo Web cũ). Android bundle xuất thành công; APK và thiết bị chưa nghiệm thu. Không gọi API Hosted trong Sprint 16C. Candidate giữ thay đổi cục bộ chưa commit. Workspace gốc không bị sửa trong Sprint này.
+
+G1–G9 Hosted Test `fflaqgakytndxbmrhlkt` đã được Lead chấp nhận. Cần duyệt tài khoản/hàng/ảnh/MP4 và quyền thực thi G10–G11 theo [đề nghị gộp Hosted E2E](SPRINT-16C-HOSTED-E2E-APPROVAL.md). Chỉ sau đó mới xác nhận checkout/order, upload qua trình duyệt/thiết bị, Gemini và Recommendation với fixture đủ. TUS resume offset khác 0 chưa nghiệm thu Hosted.
+
 ## Sprint 16A · Ứng viên tích hợp cục bộ
 
 Clone riêng nhánh codex/sprint-16a-candidate từ 1a9995488440b4bf989a06619825138fa90da5df. Mốc 77a789f giữ 60 tệp Auth/RBAC đang làm trong worktree T022/T023. Merge hai cha giữ nguyên Mobile V6.1 ca13aee4512536a057a0c3b3ae84eab45bec05ea. Sáu tệp giao nhau đã xử lý, giữ SecureStore, refresh và kiểm vai trò từ /me. Checkout V6.1 giữ trạng thái idempotency mô phỏng theo tài khoản, hủy callback khi rời phiên và xóa trạng thái mua sắm cục bộ khi đổi chủ. Hợp đồng recommendations Mobile dùng ProductCard[] và cờ phiên bản/cá nhân hóa đúng API. Lab dùng số liệu uci352-v1, có Safe Area và nút quay lại 48 × 48, Frame2Shop đang tắt.

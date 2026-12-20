@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import type { VideoCard, ProductCard, Shop } from '@/lib/types';
-import { mockApi } from '@/lib/mocks';
+import { commerceApi } from '@/lib/api/commerce';
 import { formatRelativeTime } from '@/lib/utils';
 import VideoPlayer from './VideoPlayer';
 import VideoActionRail from './VideoActionRail';
@@ -57,7 +57,7 @@ export default function VideoFeedItem({
     if (playbackUrl && expiresAt > now + 15000) return;
 
     let cancelled = false;
-    mockApi
+    commerceApi
       .getVideoPlayback(video.id)
       .then((res) => {
         if (cancelled) return;
@@ -82,7 +82,7 @@ export default function VideoFeedItem({
   useEffect(() => {
     if (!shouldLoad) return;
     let cancelled = false;
-    mockApi.getVideoProducts(video.id).then((res) => {
+    commerceApi.getVideoProducts(video.id).then((res) => {
       if (!cancelled && 'data' in res) {
         setProducts(res.data.items);
       }

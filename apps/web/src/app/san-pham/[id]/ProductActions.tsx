@@ -3,26 +3,33 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import type { ProductDetail } from '@/lib/types';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { addProductToCart } from '@/lib/api/commerce';
 import { useToast } from '@/components/ui/Toast';
 
 export default function ProductActions({ product }: { product: ProductDetail }) {
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
-  const { success, info } = useToast();
+  const { success, error } = useToast();
+  const { status } = useAuth();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const isLoggedIn = status === 'authenticated';
 
-  // In demo mode: simulate add to cart
-  const DEMO_MODE = true;
-  const isLoggedIn = DEMO_MODE; // In real mode: check auth context
-
-  function handleAddToCart() {
-    if (!isLoggedIn) return; // Redirect handled by Link
-    setAdded(true);
-    success(`Đã thêm ${qty} "${product.name}" vào giỏ hàng (Demo)`);
-    setTimeout(() => setAdded(false), 2000);
-  }
-
-  function handleBuyNow() {
-    info('Chức năng mua ngay sẽ được kích hoạt khi tích hợp API.');
+  async function add(buyNow: boolean) {
+    if (!isLoggedIn || busy) return;
+    setBusy(true);
+    try {
+      await addProductToCart(product.id, qty);
+      setAdded(true);
+      success(`Đã thêm ${qty} sản phẩm vào giỏ hàng.`);
+      if (buyNow) router.push(`/thanh-toan?shop=${encodeURIComponent(product.shop_id)}`);
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'Không thể cập nhật giỏ hàng.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -58,7 +65,7 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
         isLoggedIn ? (
           <div className="flex flex-col sm:flex-row gap-3">
             <button
-              onClick={handleAddToCart}
+              onClick={() => void add(false)} disabled={busy}
               className={`flex-1 flex items-center justify-center gap-2 rounded-xl px-5 py-3 font-bold text-sm transition-all duration-150 ${added ? 'bg-green-600 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
             >
               {added ? (
@@ -74,7 +81,7 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
               )}
             </button>
             <button
-              onClick={handleBuyNow}
+              onClick={() => void add(true)} disabled={busy}
               className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 font-bold text-sm text-white hover:bg-indigo-700 transition shadow-sm"
             >
               Mua ngay
@@ -96,10 +103,6 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
         </div>
       )}
 
-      {/* Demo notice */}
-      {DEMO_MODE && (
-        <p className="text-xs text-slate-400 text-center italic">Demo — Thao tác giỏ hàng được mô phỏng</p>
-      )}
     </div>
   );
 }

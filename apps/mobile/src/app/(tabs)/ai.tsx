@@ -14,8 +14,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_CATEGORIES } from '@/lib/mocks/catalog';
-import { buildDemoAiAnswer } from '@/lib/recommendation-engine';
+import { mobileApi } from '@/lib/api/client';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import type { AiAnswer, FairFeedControls } from '@/lib/types';
 import { useAppStore } from '@/features/store/app-store';
@@ -79,6 +78,8 @@ export default function AiShoppingScreen() {
     toggleCompareProduct,
     addToCart,
     catalogProducts,
+    catalogCategories,
+    showToast,
   } = useAppStore();
 
   const [question, setQuestion] = useState('');
@@ -87,11 +88,18 @@ export default function AiShoppingScreen() {
   const [controlsSheetOpen, setControlsSheetOpen] = useState(false);
   const [fairFeedChangeNote, setFairFeedChangeNote] = useState<string | null>(null);
 
-  const handleAsk = (q?: string) => {
+  const [asking, setAsking] = useState(false);
+  const handleAsk = async (q?: string) => {
     const query = (q ?? question).trim();
-    if (!query) return;
+    if (!query || asking) return;
     setQuestion(query);
-    setAnswer(buildDemoAiAnswer(query, budgetLimitVnd, catalogProducts));
+    setAsking(true);
+    setAnswer(null);
+    try {
+      const result = await mobileApi.postAiChat(query);
+      if (result.ok) setAnswer(result.data);
+      else showToast(result.error.message, 'error');
+    } finally { setAsking(false); }
   };
 
   const adjustFairFeed = (key: keyof typeof fairFeed, label: string, delta: number) => {
@@ -123,7 +131,7 @@ export default function AiShoppingScreen() {
             <Text style={styles.subtitle}>
               {consentGranted
                 ? `Cá nhân hóa đang bật · ${signals.length} tín hiệu`
-                : 'Gợi ý minh bạch (Demo) · Không theo dõi ngầm'}
+                : 'Gemini và gợi ý từ danh mục thực'}
             </Text>
           </View>
           <TouchableOpacity
@@ -280,7 +288,7 @@ export default function AiShoppingScreen() {
                     </Text>
                     <View style={styles.recMetaRow}>
                       <Text style={styles.recPrice}>{formatVND(rec.product.price_amount)}</Text>
-                      <StatusBadge label={`${Math.round(rec.score * 100)}% hợp`} tone="indigo" />
+                      {rec.contributions.length > 0 && <StatusBadge label={Math.round(rec.score * 100) + "% hợp"} tone="indigo" />}
                       {hasVisualEvidence ? (
                         <Ionicons name="shield-checkmark" size={14} color={Palette.evidence} />
                       ) : hasCatalogSpec ? (
@@ -499,7 +507,7 @@ export default function AiShoppingScreen() {
 
                 <Text style={[styles.subLabel, { marginTop: 12 }]}>Danh mục quan tâm:</Text>
                 <View style={styles.catWrap}>
-                  {MOCK_CATEGORIES.map((cat) => {
+                  {catalogCategories.map((cat) => {
                     const active = preferredCategoryIds.includes(cat.id);
                     return (
                       <TouchableOpacity

@@ -1,4 +1,9 @@
-import React, { useState } from 'react';
+import * as DocumentPicker from 'expo-document-picker';
+import { File, FileMode } from 'expo-file-system';
+import { fetch as expoFetch } from 'expo/fetch';
+import { uploadSignedVideo } from '../../../../shared/signed-tus';
+import { mobileApi, readMobilePublishableKey, readMobileSupabaseUrl } from '@/lib/api/client';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_CATEGORIES } from '@/lib/mocks/catalog';
+
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import { StatusBadge, AppButton, ProductVisual, EmptyStateView } from '@/components/ui/MobileUI';
@@ -29,7 +34,8 @@ const NEXT_ORDER_LABEL: Record<string, string> = {
 
 export default function SellerMobilePortalScreen() {
   const {
-    orders,
+    sellerOrders,
+    catalogCategories,
     advanceSellerOrderStatus,
     sellerProducts,
     toggleSellerProductStatus,
@@ -40,20 +46,72 @@ export default function SellerMobilePortalScreen() {
     toggleSellerVideoPublic,
     toggleSellerVideoProduct,
     showToast,
+    reloadSeller,
   } = useAppStore();
+
+  const [uploadProduct, setUploadProduct] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const uploadLock = useRef(false);
+
+  async function pickAndUpload() {
+    if (uploadLock.current || !uploadProduct) return;
+    uploadLock.current = true;
+    setUploading(true);
+    try {
+      const selection = await DocumentPicker.getDocumentAsync({ type: 'video/mp4', copyToCacheDirectory: true });
+      if (selection.canceled) return;
+      const asset = selection.assets[0];
+      const file = new File(asset.uri);
+      const size = asset.file?.size ?? file.size;
+      if (asset.mimeType !== 'video/mp4' || !size || size > 50_000_000) throw new Error('Chọn tệp MP4 tối đa 50 MB.');
+      const origin = readMobileSupabaseUrl();
+      const publishableKey = readMobilePublishableKey();
+      if (!origin || !publishableKey) throw new Error('Chưa cấu hình Storage.');
+      const session = await mobileApi.createSellerVideoUploadSession({ content_type: 'video/mp4', size_bytes: size });
+      if (!session.ok) throw new Error(session.error.message);
+      const handle = asset.file ? null : file.open(FileMode.ReadOnly);
+      try {
+        await uploadSignedVideo(session.data.video_id, {
+          size, type: 'video/mp4',
+          async slice(start, end) {
+            if (asset.file) return asset.file.slice(start, end);
+            if (!handle) throw new Error('Không đọc được video.');
+            handle.offset = start;
+            const bytes = await handle.readBytes(end - start);
+            if (bytes.byteLength !== end - start) throw new Error('Không đọc đủ dữ liệu MP4.');
+            return bytes.buffer;
+          },
+        }, session.data.upload, { origin, publishableKey },
+        (input, options) => expoFetch(String(input), options) as unknown as Promise<Response>);
+      } finally { handle?.close(); }
+      const ready = await mobileApi.completeSellerVideo(session.data.video_id);
+      if (!ready.ok) throw new Error(ready.error.message);
+      if (ready.data.upload_status !== 'ready') throw new Error('Video chưa được xác minh.');
+      const linked = await mobileApi.patchSellerVideo(ready.data.id, { product_ids: [uploadProduct] });
+      if (!linked.ok) throw new Error(linked.error.message);
+      showToast('Đã tải video riêng tư và liên kết sản phẩm.', 'success');
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Tải video thất bại.', 'error');
+    } finally {
+      uploadLock.current = false;
+      setUploading(false);
+      void reloadSeller();
+    }
+  }
 
   const [tab, setTab] = useState<SellerTab>('orders');
   const [draftOpen, setDraftOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftPrice, setDraftPrice] = useState('');
-  const [draftCat, setDraftCat] = useState(MOCK_CATEGORIES[0].id);
+  const [draftCat, setDraftCat] = useState('');
+  const ownShopId = sellerProducts[0]?.shop_id ?? sellerOrders[0]?.shop_id;
 
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editPrice, setEditPrice] = useState('');
   const [editDesc, setEditDesc] = useState('');
 
-  const shopOrders = orders.filter((o) => o.shop_id === 'shop-01');
+  const shopOrders = sellerOrders;
   const activeCount = sellerProducts.filter((p) => p.status === 'active').length;
   const estRevenue = shopOrders
     .filter((o) => o.status !== 'cancelled')
@@ -67,7 +125,7 @@ export default function SellerMobilePortalScreen() {
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Kênh Người bán (Seller)</Text>
-        <TouchableOpacity onPress={() => router.push('/shop/shop-01')} style={styles.iconBtn}>
+        <TouchableOpacity disabled={!ownShopId} onPress={() => ownShopId && router.push({ pathname: '/shop/[id]', params: { id: ownShopId } })} style={styles.iconBtn}>
           <Ionicons name="storefront-outline" size={18} color={Palette.primary} />
         </TouchableOpacity>
       </View>
@@ -92,7 +150,7 @@ export default function SellerMobilePortalScreen() {
 
           <View style={styles.kpiRow}>
             <View style={styles.kpiBox}>
-              <Text style={styles.kpiLabel}>Doanh thu Demo</Text>
+              <Text style={styles.kpiLabel}>Tổng đơn đang hiển thị</Text>
               <Text style={styles.kpiVal}>{formatVND(estRevenue)}</Text>
             </View>
             <View style={styles.kpiDivider} />
@@ -149,7 +207,7 @@ export default function SellerMobilePortalScreen() {
               return (
                 <View key={order.id} style={[styles.card, Shadows.card]}>
                   <TouchableOpacity
-                    onPress={() => router.push(`/orders/${order.id}`)}
+                    onPress={() => router.push({ pathname: '/orders/[id]', params: { id: order.id, seller: '1' } })}
                     style={styles.rowBetween}
                   >
                     <Text style={styles.prodName}>Đơn #{order.id} · Chi tiết →</Text>
@@ -165,7 +223,7 @@ export default function SellerMobilePortalScreen() {
                     />
                   </TouchableOpacity>
                   <Text style={styles.meta}>
-                    {order.items.map((i) => `${i.quantity}x ${i.product_name}`).join(', ')}
+                    {order.id.slice(-8).toUpperCase()}
                   </Text>
                   <Text style={styles.price}>{formatVND(order.total_amount)}</Text>
                   {nextLabel && (
@@ -186,7 +244,7 @@ export default function SellerMobilePortalScreen() {
         {tab === 'products' && (
           <>
             <AppButton
-              title={draftOpen ? 'Đóng form tạo nháp' : '+ Tạo bản nháp sản phẩm (Demo)'}
+              title={draftOpen ? 'Đóng form tạo nháp' : '+ Tạo bản nháp sản phẩm'}
               variant="secondary"
               size="sm"
               icon={draftOpen ? 'close-outline' : 'add-circle-outline'}
@@ -212,7 +270,7 @@ export default function SellerMobilePortalScreen() {
                   style={styles.input}
                 />
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {MOCK_CATEGORIES.map((c) => (
+                  {catalogCategories.map((c) => (
                     <TouchableOpacity
                       key={c.id}
                       onPress={() => setDraftCat(c.id)}
@@ -278,7 +336,7 @@ export default function SellerMobilePortalScreen() {
                 </View>
 
                 <View style={[styles.rowBetween, styles.stockStrip]}>
-                  <Text style={styles.stockLabel}>Tồn kho Demo: {p.stock_quantity} sản phẩm</Text>
+                  <Text style={styles.stockLabel}>Tồn kho: {p.stock_quantity} sản phẩm</Text>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TouchableOpacity
                       onPress={() => updateSellerProductStock(p.id, -1)}
@@ -366,6 +424,19 @@ export default function SellerMobilePortalScreen() {
         )}
 
         {/* Tab 3: Videos & Product Linking */}
+        {tab === 'videos' && (
+          <View>
+            <Text style={styles.subLabel}>Sản phẩm liên kết với video MP4</Text>
+            {sellerProducts.filter(product => product.status === 'active' && product.in_stock).map(product => (
+              <TouchableOpacity key={product.id} disabled={uploading} onPress={() => setUploadProduct(product.id)}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+                accessibilityRole="button" accessibilityState={{ selected: uploadProduct === product.id }}>
+                <Text>{uploadProduct === product.id ? '✓ ' : ''}{product.name}</Text>
+              </TouchableOpacity>
+            ))}
+            <AppButton title="Chọn và tải MP4" loading={uploading} disabled={uploading || !uploadProduct} onPress={() => void pickAndUpload()} />
+          </View>
+        )}
         {tab === 'videos' && (
           <>
             {sellerVideos.map((v) => (

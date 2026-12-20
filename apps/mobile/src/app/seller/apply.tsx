@@ -62,7 +62,7 @@ export default function SellerApplyScreen() {
             {sellerApplicationStatus === 'pending' ? (
               <StatusBadge label="Đang chờ Admin xét duyệt (pending)" tone="warning" icon="time-outline" />
             ) : isSeller ? (
-              <StatusBadge label="Tài khoản Demo đã có quyền Seller" tone="success" icon="checkmark-circle" />
+              <StatusBadge label="Tài khoản đã có quyền Người bán" tone="success" icon="checkmark-circle" />
             ) : (
               <StatusBadge label="Chưa gửi đơn đăng ký" tone="neutral" />
             )}
@@ -75,7 +75,7 @@ export default function SellerApplyScreen() {
             title={
               sellerApplicationStatus === 'pending'
                 ? 'Đã gửi yêu cầu (Chờ duyệt)'
-                : 'Gửi yêu cầu đăng ký Seller (Demo)'
+                : 'Gửi đơn đăng ký Người bán'
             }
             variant="dark"
             disabled={sellerApplicationStatus === 'pending'}

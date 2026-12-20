@@ -8,6 +8,7 @@
 // ============================================================
 
 import type { CartItem, PaymentMethod } from '../types';
+import type { CheckoutConfirmRequest } from '../api/endpoints';
 
 export type CheckoutMachineState =
   | 'review'
@@ -24,6 +25,7 @@ export type CheckoutFailureAction =
   | 'none';
 
 export interface PendingCheckoutAttempt {
+  request?: CheckoutConfirmRequest;
   ownerScope: string;
   shopId: string;
   payloadDigest: string;

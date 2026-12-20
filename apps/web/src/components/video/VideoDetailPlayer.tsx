@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { mockApi } from '@/lib/mocks';
+import { commerceApi } from '@/lib/api/commerce';
 import VideoPlayer from './VideoPlayer';
 
 export default function VideoDetailPlayer({ videoId }: { videoId: string }) {
@@ -10,7 +10,7 @@ export default function VideoDetailPlayer({ videoId }: { videoId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    mockApi
+    commerceApi
       .getVideoPlayback(videoId)
       .then((res) => {
         if (cancelled) return;

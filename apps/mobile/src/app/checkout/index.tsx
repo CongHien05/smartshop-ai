@@ -13,7 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { mobileApi } from '@/lib/api/client';
+import type { CheckoutConfirmRequest } from '@/lib/api/endpoints';
 import { useAppStore } from '@/features/store/app-store';
 import type { PaymentMethod } from '@/lib/types';
 import { formatVND, generateIdempotencyKey } from '@/lib/utils';
@@ -31,15 +32,6 @@ import {
   type PendingCheckoutAttempt,
 } from '@/lib/commerce/checkout-machine';
 import { deleteSecureValue, getSecureValue, saveSecureValue } from '@/lib/api/secure-storage';
-
-type DemoOutcomeMode =
-  | 'succeeded'
-  | 'processing_202'
-  | 'timeout_503'
-  | 'price_changed'
-  | 'quote_expired'
-  | 'stock_conflict'
-  | 'key_expired_410';
 
 const SECURE_STORAGE_ADAPTER: KeyValueStorageAdapter = {
   save: saveSecureValue,
@@ -63,14 +55,14 @@ function CheckoutContent() {
     addresses,
     addAddress,
     checkoutOwnerScope,
-    placeSellerCheckout,
+    reloadCommerce,
     showToast,
   } = useAppStore();
 
   const targetShopId = shopId ?? cartItems[0]?.shop_id ?? '';
-  const shop = MOCK_SHOPS.find((s) => s.id === targetShopId);
+
   const items = useMemo(
-    () => cartItems.filter((i) => i.shop_id === targetShopId && i.product),
+    () => cartItems.filter((i) => i.shop_id === targetShopId && i.availability === 'available' && i.product),
     [cartItems, targetShopId]
   );
 
@@ -80,11 +72,12 @@ function CheckoutContent() {
     : (addresses[0]?.id ?? '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('demo_cod');
   const [quoteVersion, setQuoteVersion] = useState(1);
-  const [demoOutcome, setDemoOutcome] = useState<DemoOutcomeMode>('succeeded');
+  const [quote, setQuote] = useState<{ digest: string; request: CheckoutConfirmRequest; total: string; expiry: number } | null>(null);
+  const [quoting, setQuoting] = useState(false);
   const [attempt, setAttempt] = useState<PendingCheckoutAttempt | null>(null);
   const submittingLockRef = useRef(false);
   const activeRef = useRef(false);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
 
   const [showAddAddr, setShowAddAddr] = useState(false);
   const [newName, setNewName] = useState('');
@@ -109,7 +102,7 @@ function CheckoutContent() {
     activeRef.current = true;
     return () => {
       activeRef.current = false;
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+
     };
   }, []);
 
@@ -130,7 +123,7 @@ function CheckoutContent() {
   const isProcessingUnknown = attempt?.state === 'processing_unknown';
   const payloadLocked = isSubmitting || isProcessingUnknown;
 
-  const handleSaveAddress = () => {
+  const handleSaveAddress = async () => {
     if (payloadLocked) {
       showToast('Hãy hoàn tất hoặc làm mới giao dịch đang chờ trước khi đổi địa chỉ.', 'warning');
       return;
@@ -139,11 +132,12 @@ function CheckoutContent() {
       showToast('Vui lòng nhập đầy đủ tên, SĐT (≥ 9 số) và địa chỉ chi tiết', 'warning');
       return;
     }
-    addAddress({
+    const saved = await addAddress({
       recipient_name: newName.trim(),
       recipient_phone: newPhone.trim(),
       address_text: newText.trim(),
     });
+    if (!saved) return;
     setShowAddAddr(false);
     setNewName('');
     setNewPhone('');
@@ -151,152 +145,75 @@ function CheckoutContent() {
   };
 
   const handleRefreshQuote = async () => {
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-    submittingLockRef.current = false;
-    setQuoteVersion((v) => v + 1);
-    setDemoOutcome('succeeded');
-    if (targetShopId) {
-      await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
-    }
+    if (submittingLockRef.current || attempt?.state === 'processing_unknown') return;
+    setQuoteVersion(v => v + 1);
+    setQuote(null);
+    if (targetShopId) await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
     setAttempt(null);
-    showToast('Đã làm mới báo giá và mã giao dịch (Demo)', 'info');
   };
 
+  useEffect(() => {
+    if (!quote) return;
+    const timer = setTimeout(() => setQuote(current => current === quote ? null : current), Math.max(0, quote.expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [quote]);
+
+  const liveQuote = quote?.digest === payloadDigest ? quote : null;
   const handleConfirm = async () => {
-    if (submittingLockRef.current) {
-      showToast('Đang xử lý đơn hàng, vui lòng chờ...', 'warning');
+    if (submittingLockRef.current) return;
+    const retry = attempt?.state === 'processing_unknown' ? attempt : null;
+    if (retry && !retry.request) {
+      showToast('Không tìm thấy nội dung giao dịch cũ. Kiểm tra Đơn hàng trước khi tiếp tục.', 'error');
       return;
     }
-
-    const start = beginCheckoutAttempt({
-      currentAttempt: attempt,
-      ownerScope: checkoutOwnerScope,
-      shopId: targetShopId,
-      payloadDigest,
-      quoteVersion,
-      idempotencyFactory: generateIdempotencyKey,
-    });
-
-    if (!start.allowed) {
-      showToast(start.message, 'warning');
-      return;
-    }
-
+    if (!retry && (!targetShopId || !effectiveAddrId || !items.length)) return;
     submittingLockRef.current = true;
-    setAttempt(start.attempt);
     try {
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, start.attempt);
-    } catch {
-      setAttempt(null);
-      submittingLockRef.current = false;
-      showToast('Không thể lưu trạng thái đặt hàng trên thiết bị.', 'error');
-      return;
-    }
-    if (!activeRef.current) return;
-
-    if (demoOutcome === 'quote_expired' || demoOutcome === 'price_changed' || demoOutcome === 'stock_conflict' || demoOutcome === 'key_expired_410') {
-      const outcomeMap = {
-        quote_expired: { ok: false, status: 409, errorCode: 'QUOTE_EXPIRED' },
-        price_changed: { ok: false, status: 409, errorCode: 'PRICE_CHANGED' },
-        stock_conflict: { ok: false, status: 409, errorCode: 'INSUFFICIENT_STOCK' },
-        key_expired_410: { ok: false, status: 410, errorCode: 'IDEMPOTENCY_KEY_EXPIRED' },
-      }[demoOutcome];
-      const next = resolveCheckoutOutcome(start.attempt, outcomeMap);
-      setAttempt(next);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
-      submittingLockRef.current = false;
-      return;
-    }
-
-    if (demoOutcome === 'timeout_503') {
-      const next = resolveCheckoutOutcome(start.attempt, {
-        ok: false,
-        status: 503,
-        errorCode: 'CHECKOUT_OUTCOME_UNKNOWN',
-        retryAfterSeconds: 3,
-      });
-      setAttempt(next);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
-      submittingLockRef.current = false;
-      showToast('Chuyển trạng thái Chưa rõ kết quả (503) — giữ nguyên mã khi thử lại', 'warning');
-      return;
-    }
-
-    if (demoOutcome === 'processing_202') {
-      const waiting = resolveCheckoutOutcome(start.attempt, {
-        ok: false,
-        status: 202,
-        errorCode: 'PROCESSING',
-        retryAfterSeconds: 2,
-      });
-      setAttempt(waiting);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, waiting);
-      submittingLockRef.current = false;
-
-      retryTimerRef.current = setTimeout(async () => {
+      if (!retry && (!liveQuote || liveQuote.expiry <= Date.now())) {
+        setQuoting(true);
+        const input = { cart_item_ids: items.map(i => i.id), address_id: effectiveAddrId, payment_method: paymentMethod };
+        const result = await mobileApi.quoteCheckout(input);
         if (!activeRef.current) return;
-        const res = placeSellerCheckout({
-          shopId: targetShopId,
-          addressId: effectiveAddrId,
-          paymentMethod,
-          idempotencyKey: waiting.idempotencyKey,
-        });
-        if (res.ok && res.orderId) {
-          const done = resolveCheckoutOutcome(waiting, {
-            ok: true,
-            status: 201,
-            orderId: res.orderId,
-          });
-          setAttempt(done);
-          await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
-          showToast('Giao dịch 202 hoàn tất sau retry giữ nguyên Idempotency-Key!', 'success');
-          router.replace(`/orders/${res.orderId}`);
-        } else {
-          const fail = resolveCheckoutOutcome(waiting, {
-            ok: false,
-            status: 409,
-            errorCode: 'INSUFFICIENT_STOCK',
-            errorMessage: res.error,
-          });
-          setAttempt(fail);
-        }
-      }, 1500);
-      return;
-    }
-
-    const res = placeSellerCheckout({
-      shopId: targetShopId,
-      addressId: effectiveAddrId,
-      paymentMethod,
-      idempotencyKey: start.attempt.idempotencyKey,
-    });
-    if (!res.ok || !res.orderId) {
-      const fail = resolveCheckoutOutcome(start.attempt, {
-        ok: false,
-        status: 409,
-        errorCode: 'INSUFFICIENT_STOCK',
-        errorMessage: res.error,
+        if (!result.ok) { showToast(result.error.message, 'error'); return; }
+        if (result.data.shop_id !== targetShopId) { showToast('Báo giá không khớp cửa hàng.', 'error'); return; }
+        setQuote({ request: { ...input, quote_token: result.data.quote_token }, digest: payloadDigest, total: result.data.total_amount, expiry: Date.parse(result.data.expires_at) });
+        return;
+      }
+      const start = beginCheckoutAttempt({
+        currentAttempt: attempt, ownerScope: checkoutOwnerScope, shopId: targetShopId,
+        payloadDigest: retry?.payloadDigest ?? payloadDigest, quoteVersion, idempotencyFactory: generateIdempotencyKey,
       });
-      setAttempt(fail);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, fail);
+      if (!start.allowed) { showToast(start.message, 'warning'); return; }
+      const request = retry?.request ?? liveQuote?.request;
+      if (!request) return;
+      const submission = { ...start.attempt, request };
+      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, submission);
+      if (!activeRef.current) return;
+      setAttempt(submission);
+      const result = await mobileApi.confirmCheckout(submission.idempotencyKey, request);
+      const next = resolveCheckoutOutcome(submission, result.ok
+        ? result.data.state === 'succeeded' && result.data.order_id
+          ? { ok: true, status: result.status, orderId: result.data.order_id }
+          : { ok: false, status: 202, retryAfterSeconds: result.retryAfterSec }
+        : { ok: false, status: result.status, errorCode: result.error.code, errorMessage: result.error.message, retryAfterSeconds: result.retryAfterSec });
+      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
+      if (!activeRef.current) return;
+      setAttempt(next);
+      if (next.state === 'succeeded' && next.orderId) {
+        await reloadCommerce();
+        if (!activeRef.current) return;
+        await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
+        showToast('Đã tạo đơn hàng.', 'success');
+        router.replace('/orders/' + next.orderId);
+      } else if (next.state === 'failed') {
+        setQuote(null);
+      }
+    } catch {
+      if (activeRef.current) showToast('Không thể lưu trạng thái đặt hàng trên thiết bị.', 'error');
+    } finally {
       submittingLockRef.current = false;
-      showToast(res.error ?? 'Không thể đặt hàng', 'error');
-      return;
+      if (activeRef.current) setQuoting(false);
     }
-
-    const done = resolveCheckoutOutcome(start.attempt, {
-      ok: true,
-      status: 201,
-      orderId: res.orderId,
-    });
-    setAttempt(done);
-    await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
-    submittingLockRef.current = false;
-    showToast('Đã tạo đơn hàng Demo thành công!', 'success');
-    router.replace(`/orders/${res.orderId}`);
   };
 
   const stateBadgeLabel =
@@ -353,9 +270,9 @@ function CheckoutContent() {
                   <StatusBadge label="1 SELLER / 1 ĐƠN" tone="indigo" icon="shield-checkmark" />
                   <StatusBadge label={stateBadgeLabel} tone={stateBadgeTone} />
                 </View>
-                <Text style={styles.heroShop}>{shop?.name ?? targetShopId}</Text>
+                <Text style={styles.heroShop}>{targetShopId}</Text>
                 <Text style={styles.heroSub}>
-                  Chế độ Demo (mô phỏng API v1.0) — không phát sinh giao dịch tiền thật.
+                  Đơn được ghi vào hệ thống thử nghiệm. Không thu tiền thật.
                 </Text>
                 <View style={styles.keyChip}>
                   <Ionicons name="shield-outline" size={12} color="#A5B4FC" />
@@ -384,7 +301,6 @@ function CheckoutContent() {
                         size="sm"
                         variant="dark"
                         onPress={() => {
-                          setDemoOutcome('succeeded');
                           void handleConfirm();
                         }}
                         style={{ flex: 1 }}
@@ -543,53 +459,16 @@ function CheckoutContent() {
                 </View>
               </View>
 
-              {/* Demo API Contract Simulator */}
-              <View style={[styles.card, Shadows.card]}>
-                <View style={styles.rowTitle}>
-                  <Ionicons name="flask-outline" size={17} color={Palette.primary} />
-                  <Text style={styles.cardTitle}>Mô phỏng phản hồi API v1.0 (QA)</Text>
-                </View>
-                <View style={styles.outcomeRow}>
-                  {(
-                    [
-                      { id: 'succeeded', label: '201 Thành công' },
-                      { id: 'processing_202', label: '202 Retry-After' },
-                      { id: 'timeout_503', label: '503 Outcome Unknown' },
-                      { id: 'price_changed', label: '409 PRICE_CHANGED' },
-                      { id: 'quote_expired', label: '409 QUOTE_EXPIRED' },
-                      { id: 'stock_conflict', label: '409 STOCK' },
-                      { id: 'key_expired_410', label: '410 KEY_EXPIRED' },
-                    ] as const
-                  ).map((opt) => (
-                    <TouchableOpacity
-                      key={opt.id}
-                      onPress={() => setDemoOutcome(opt.id)}
-                      style={[
-                        styles.outcomeChip,
-                        demoOutcome === opt.id && styles.outcomeChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.outcomeText,
-                          demoOutcome === opt.id && { color: Palette.white },
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
+
             </>
           )}
         </ScrollView>
 
-        {items.length > 0 && (
+        {(items.length > 0 || isProcessingUnknown) && (
           <View style={[styles.bottomBar, Shadows.floating]}>
             <View style={{ flexShrink: 0 }}>
-              <Text style={styles.totalLabel}>Tổng ước tính (Demo)</Text>
-              <Text style={styles.totalVal}>{formatVND(totalAmount)}</Text>
+              <Text style={styles.totalLabel}>{liveQuote ? 'Tổng báo giá' : 'Tổng ước tính'}</Text>
+              <Text style={styles.totalVal}>{formatVND(liveQuote?.total ?? totalAmount)}</Text>
             </View>
             <AppButton
               title={
@@ -597,11 +476,11 @@ function CheckoutContent() {
                   ? 'Đang gửi...'
                   : isProcessingUnknown
                   ? 'Thử lại giữ mã cũ'
-                  : 'Xác nhận đặt đơn'
+                  : liveQuote ? 'Xác nhận đặt đơn' : 'Lấy báo giá'
               }
               variant="dark"
-              loading={isSubmitting}
-              disabled={isSubmitting}
+              loading={isSubmitting || quoting}
+              disabled={isSubmitting || quoting || (!isProcessingUnknown && !effectiveAddrId)}
               icon="checkmark-circle-outline"
               onPress={() => void handleConfirm()}
               style={{ flex: 1 }}

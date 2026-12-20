@@ -3,7 +3,7 @@
 import React, { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { mockApi } from '@/lib/mocks';
+import { commerceApi } from '@/lib/api/commerce';
 import type { ProductCard, VideoCard } from '@/lib/types';
 import { getEvidenceForVideo, type VideoEvidenceMarker } from '@/lib/v3-fixtures';
 import { formatDate, formatDuration, formatVND } from '@/lib/utils';
@@ -38,7 +38,7 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
 
   useEffect(() => {
     let cancelled = false;
-    mockApi
+    commerceApi
       .getVideoPlayback(video.id)
       .then((res) => {
         if (cancelled) return;

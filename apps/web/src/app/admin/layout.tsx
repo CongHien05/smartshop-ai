@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import RequireRole from '@/components/auth/RequireRole';
-import { DEMO_MODE } from '@/lib/mocks';
 
 const NAV_ITEMS = [
   {
@@ -64,7 +63,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <RequireRole access="A">
       <div className="min-h-screen bg-slate-50 flex flex-col">
-        {DEMO_MODE && (
+        {(
           <div className="bg-purple-900 px-4 py-2 text-center">
             <p className="text-xs text-purple-200 font-medium">
               🛡️ Cổng Quản Trị · Đã xác thực quyền Admin qua /me

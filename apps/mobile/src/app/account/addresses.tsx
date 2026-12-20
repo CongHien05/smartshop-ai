@@ -48,7 +48,7 @@ export default function AddressesScreen() {
     setFormOpen(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (name.trim().length < 2 || phone.trim().length < 9 || addressText.trim().length < 6) {
       showToast('Vui lòng nhập đầy đủ tên, số điện thoại (≥ 9 số) và địa chỉ.', 'warning');
       return;
@@ -59,9 +59,9 @@ export default function AddressesScreen() {
       address_text: addressText.trim(),
     };
     if (editingId) {
-      updateAddress(editingId, payload);
+      if (!(await updateAddress(editingId, payload))) return;
     } else {
-      addAddress(payload);
+      if (!(await addAddress(payload))) return;
     }
     setName('');
     setPhone('');
