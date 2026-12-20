@@ -5,7 +5,6 @@ import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import ProductPhoto from '@/components/noel/ProductPhoto';
-import { MOCK_PRODUCTS } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
 import { useWebNoel } from '@/components/providers/WebNoelProvider';
 import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
@@ -13,6 +12,8 @@ import { useToast } from '@/components/ui/Toast';
 
 export default function WishlistPage() {
   const {
+    isDemoMode,
+    activeGiftCatalog,
     wishlistIds,
     lastRemovedWishlistId,
     toggleWishlist,
@@ -25,9 +26,9 @@ export default function WishlistPage() {
   const savedProducts = useMemo(
     () =>
       wishlistIds
-        .map((id) => MOCK_PRODUCTS.find((p) => p.id === id))
-        .filter((p): p is (typeof MOCK_PRODUCTS)[number] => Boolean(p)),
-    [wishlistIds]
+        .map((id) => activeGiftCatalog.find((p) => p.id === id))
+        .filter((p): p is (typeof activeGiftCatalog)[number] => Boolean(p)),
+    [wishlistIds, activeGiftCatalog]
   );
 
   return (
@@ -50,6 +51,12 @@ export default function WishlistPage() {
             Tìm thêm quà →
           </Link>
         </div>
+
+        {!isDemoMode && activeGiftCatalog.length === 0 && (
+          <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            Chế độ Real API: Danh sách đã lưu không tự hiển thị dữ liệu Demo khi chưa có dữ liệu sản phẩm từ Backend.
+          </div>
+        )}
 
         {lastRemovedWishlistId && (
           <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm">

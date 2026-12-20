@@ -137,7 +137,8 @@ test('V6.3-Contract & Video Resume guardrails: POST /checkout returns 200 and Vi
   const surfaceSrc = fs.readFileSync(path.join(SRC_ROOT, 'components', 'video', 'VideoPlayerSurface.tsx'), 'utf8');
   assert.ok(surfaceSrc.includes('pendingRestoreSecRef'), 'VideoPlayerSurface must snapshot saved resume sec before 0s ticks');
   assert.ok(
-    surfaceSrc.includes('if (!isActiveRef.current || !restoredPositionRef.current) return;'),
+    surfaceSrc.includes('if (!isActiveRef.current) return;') &&
+      surfaceSrc.includes('if (!restoredPositionRef.current)'),
     'VideoPlayerSurface must ignore inactive & pre-restore timeUpdate ticks'
   );
 

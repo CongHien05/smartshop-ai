@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -14,8 +14,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import * as Sharing from 'expo-sharing';
 import { useAppStore } from '@/features/store/app-store';
 import { useNoel } from '@/lib/noel/noel-store';
+import { triggerLightHaptic, triggerWarningHaptic } from '@/lib/noel/native-persistence';
 import {
   CARD_GREETING_SUGGESTIONS,
   CARD_LIMITS,
@@ -47,7 +50,6 @@ function wrapCanvasText(
         current = candidate;
       } else {
         if (current) lines.push(current);
-        // Break overly long unbroken tokens safely
         if (ctx.measureText(word).width > maxWidth) {
           let chunk = '';
           for (const ch of Array.from(word)) {
@@ -90,16 +92,13 @@ async function renderCardPngDataUrlOnWeb(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Không khởi tạo được Canvas 2D');
 
-  // Background fill
   ctx.fillStyle = params.template.bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle decorative inset frame
   ctx.strokeStyle = params.template.border;
   ctx.lineWidth = 4;
   ctx.strokeRect(48, 48, W - 96, H - 96);
 
-  // Optional internal holiday gift artwork at bottom-right (same-origin asset only)
   if (params.template.useNoelArt) {
     const resolvedUri =
       typeof NOEL_HERO_ASSET === 'object' && NOEL_HERO_ASSET && 'uri' in NOEL_HERO_ASSET
@@ -128,25 +127,25 @@ async function renderCardPngDataUrlOnWeb(params: {
         ctx.fillRect(48, H - artH - 80, W - 96, 220);
         ctx.restore();
       } catch {
-        // Artwork optional: text card still exports cleanly even if image fails
+        // Optional illustration
       }
     }
   }
 
-  // Top star emblem
   ctx.fillStyle = params.template.headingColor;
   ctx.font = '44px Lora, Georgia, serif';
   ctx.textAlign = 'center';
   ctx.fillText('✦', W / 2, 165);
 
-  // Recipient heading
-  const recipientLine = params.recipient.trim() ? `Gửi ${params.recipient.trim()},` : 'Gửi người thương,';
+  const recipientLine = params.recipient.trim()
+    ? `Gửi ${params.recipient.trim()},`
+    : 'Gửi người thương,';
   ctx.fillStyle = params.template.headingColor;
   ctx.font = 'italic 78px Lora, Georgia, serif';
   ctx.fillText(recipientLine, W / 2, 290, W - 160);
 
-  // Message body (adaptive font size for long notes)
-  const msg = params.message.trim() || 'Chúc một mùa Giáng sinh an lành và thật nhiều niềm vui.';
+  const msg =
+    params.message.trim() || 'Chúc một mùa Giáng sinh an lành và thật nhiều niềm vui.';
   const bodyFontSize = countGraphemes(msg) > 110 ? 40 : 48;
   ctx.fillStyle = params.template.bodyColor;
   ctx.font = `${bodyFontSize}px Inter, system-ui, sans-serif`;
@@ -157,7 +156,6 @@ async function renderCardPngDataUrlOnWeb(params: {
     y += bodyFontSize * 1.48;
   }
 
-  // Signature bottom-left
   ctx.textAlign = 'left';
   ctx.fillStyle = params.template.signatureColor;
   ctx.globalAlpha = 0.82;
@@ -175,15 +173,36 @@ export default function DigitalCardScreen() {
   const {
     palette,
     isNoel,
+    effectiveReducedMotion,
     giftBox,
     cardDraft,
     updateCardDraft,
     applyCardSuggestion,
   } = useNoel();
 
+  const cardCaptureRef = useRef<React.ComponentRef<typeof View>>(null);
   const [previewPng, setPreviewPng] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [sharingSupported, setSharingSupported] = useState<boolean>(Platform.OS !== 'web');
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      return;
+    }
+    let active = true;
+    Sharing.isAvailableAsync()
+      .then((avail) => {
+        if (active) setSharingSupported(Boolean(avail));
+      })
+      .catch(() => {
+        if (active) setSharingSupported(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const visibleTemplates = isNoel
     ? CARD_TEMPLATES
@@ -192,25 +211,66 @@ export default function DigitalCardScreen() {
   const activeTemplate =
     CARD_TEMPLATES.find((t) => t.id === cardDraft.templateId) ?? CARD_TEMPLATES[0];
 
-  const suggestions = CARD_GREETING_SUGGESTIONS[giftBox.recipient] ?? CARD_GREETING_SUGGESTIONS.friends;
+  const suggestions =
+    CARD_GREETING_SUGGESTIONS[giftBox.recipient] ?? CARD_GREETING_SUGGESTIONS.friends;
+
+  const buildGreetingPlainText = () =>
+    `Gửi ${cardDraft.recipient.trim() || 'bạn'},\n${cardDraft.message.trim() || 'Chúc một mùa Giáng sinh an lành.'}\nThương mến, ${cardDraft.signature.trim() || 'SmartShop AI'}`;
 
   const handleCopyText = async () => {
-    const fullText = `Gửi ${cardDraft.recipient || 'bạn'},\n${cardDraft.message}\nThương mến, ${cardDraft.signature || 'SmartShop AI'}`;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      try {
+    const fullText = buildGreetingPlainText();
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(fullText);
-        showToast('Đã sao chép lời chúc vào bộ nhớ tạm', 'success');
+      } else {
+        await Clipboard.setStringAsync(fullText);
+      }
+      triggerLightHaptic(effectiveReducedMotion);
+      showToast('Đã sao chép lời chúc vào bộ nhớ tạm', 'success');
+    } catch {
+      triggerWarningHaptic(effectiveReducedMotion);
+      showToast(
+        'Thiết bị không cho phép ghi bộ nhớ tạm tự động. Bạn có thể chọn và chép thủ công lời nhắn.',
+        'warning'
+      );
+    }
+  };
+
+  const handleShareNativeUri = async (fileUri: string) => {
+    try {
+      const available = await Sharing.isAvailableAsync();
+      if (!available) {
+        setSharingSupported(false);
+        showToast(
+          'Ảnh PNG (1080×1350) đã tạo trong khung xem trước, nhưng thiết bị không hỗ trợ bảng chia sẻ hệ thống.',
+          'info'
+        );
         return;
-      } catch {
-        // fall through
+      }
+      await Sharing.shareAsync(fileUri, {
+        mimeType: 'image/png',
+        dialogTitle: 'Lưu hoặc chia sẻ thiệp Giáng sinh (1080×1350)',
+        UTI: 'public.png',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/cancel|dismiss/i.test(msg)) {
+        showToast('Bạn đã đóng hộp thoại chia sẻ thiệp.', 'info');
+      } else {
+        triggerWarningHaptic(effectiveReducedMotion);
+        showToast(
+          'Không thể mở bảng chia sẻ hệ thống. Bạn có thể xem trước hoặc dùng "Sao chép lời chúc".',
+          'warning'
+        );
       }
     }
-    showToast('Đã chuẩn bị lời chúc để bạn tự sao chép', 'info');
   };
 
   const handleExportCard = async () => {
     if (exporting) return;
     setExporting(true);
+    setExportError(null);
+
     try {
       if (Platform.OS === 'web') {
         const dataUrl = await renderCardPngDataUrlOnWeb({
@@ -222,7 +282,6 @@ export default function DigitalCardScreen() {
         setPreviewPng(dataUrl);
         setPreviewOpen(true);
 
-        // Trigger local PNG download (1080x1350)
         const link = document.createElement('a');
         link.href = dataUrl;
         link.download = 'thiep-giang-sinh-smartshop.png';
@@ -231,18 +290,49 @@ export default function DigitalCardScreen() {
         document.body.removeChild(link);
         showToast('Đã tạo & tải thiệp PNG (1080×1350) về thiết bị', 'success');
       } else {
+        // Real Native Android/iOS PNG capture at 1080x1350 via react-native-view-shot
+        if (!cardCaptureRef.current) {
+          throw new Error('Khung thiệp chưa sẵn sàng để chụp.');
+        }
+        const { captureRef } = await import('react-native-view-shot');
+        const capturedUri = await captureRef(cardCaptureRef as Parameters<typeof captureRef>[0], {
+          format: 'png',
+          quality: 1,
+          width: 1080,
+          height: 1350,
+          result: 'tmpfile',
+        });
+        if (!capturedUri) {
+          throw new Error('Không nhận được đường dẫn ảnh PNG sau khi xuất.');
+        }
+        setPreviewPng(capturedUri);
         setPreviewOpen(true);
-        showToast(
-          'Xuất file PNG trực tiếp trên Native chưa kiểm chứng — bạn có thể xem trước hoặc sao chép lời chúc.',
-          'info'
-        );
+        triggerLightHaptic(effectiveReducedMotion);
+        await handleShareNativeUri(capturedUri);
       }
-    } catch {
-      showToast('Không xuất được ảnh PNG trên môi trường này. Bạn có thể dùng "Sao chép lời chúc".', 'warning');
+    } catch (err) {
+      const reason =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Không xuất được ảnh PNG trên thiết bị này.';
+      setExportError(reason);
+      triggerWarningHaptic(effectiveReducedMotion);
+      showToast(
+        'Xuất ảnh PNG thất bại. Bạn có thể thử lại hoặc dùng nút "Sao chép".',
+        'warning'
+      );
     } finally {
       setExporting(false);
     }
   };
+
+  const primaryActionLabel = exporting
+    ? 'Đang xuất PNG...'
+    : Platform.OS === 'web'
+      ? 'Lưu thiệp PNG'
+      : sharingSupported
+        ? 'Xuất & Chia sẻ PNG'
+        : 'Tạo ảnh PNG xem trước';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.page }]} edges={['top', 'bottom']}>
@@ -272,8 +362,10 @@ export default function DigitalCardScreen() {
         </View>
 
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {/* Live Luxury Card Preview (matching mobile.webp right frame) */}
+          {/* Live Luxury 4:5 Card Surface (also captured natively at 1080×1350 via react-native-view-shot!) */}
           <View
+            ref={cardCaptureRef}
+            collapsable={false}
             style={[
               styles.cardCanvas,
               {
@@ -313,7 +405,10 @@ export default function DigitalCardScreen() {
                 <Text style={[styles.cardSigLabel, { color: activeTemplate.signatureColor }]}>
                   Thương mến,
                 </Text>
-                <Text style={[styles.cardSigName, { color: activeTemplate.signatureColor }]} numberOfLines={1}>
+                <Text
+                  style={[styles.cardSigName, { color: activeTemplate.signatureColor }]}
+                  numberOfLines={1}
+                >
                   {cardDraft.signature.trim() || 'Một người bạn'}
                 </Text>
               </View>
@@ -348,7 +443,10 @@ export default function DigitalCardScreen() {
                   <Text
                     style={[
                       styles.swatchLabel,
-                      { color: active ? palette.ink : palette.muted, fontWeight: active ? '800' : '600' },
+                      {
+                        color: active ? palette.ink : palette.muted,
+                        fontWeight: active ? '800' : '600',
+                      },
                     ]}
                   >
                     {tpl.label}
@@ -432,13 +530,22 @@ export default function DigitalCardScreen() {
             />
           </View>
 
+          {exportError ? (
+            <View style={[styles.errorCard, { backgroundColor: palette.savedBg, borderColor: palette.saved }]}>
+              <Ionicons name="alert-circle-outline" size={17} color={palette.saved} />
+              <Text style={[styles.errorText, { color: palette.saved }]}>
+                Lỗi xuất thiệp: {exportError}
+              </Text>
+            </View>
+          ) : null}
+
           <Text style={[styles.privacyNote, { color: palette.muted }]}>
-            Thiệp lưu trên thiết bị của bạn. Bạn có thể tự chia sẻ sau khi tải về. Nội dung thiệp không gửi lên máy chủ hay lưu vào đơn hàng.
+            Thiệp chỉ tạo cục bộ trên thiết bị (1080×1350 PNG), không lưu vĩnh viễn bản nháp riêng tư và không gửi nội dung lên máy chủ hay đơn hàng.
           </Text>
 
           <View style={styles.actionsRow}>
             <TouchableOpacity
-              onPress={handleCopyText}
+              onPress={() => void handleCopyText()}
               accessibilityRole="button"
               style={[styles.copyBtn, { backgroundColor: palette.surface, borderColor: palette.line }]}
             >
@@ -446,21 +553,30 @@ export default function DigitalCardScreen() {
               <Text style={[styles.copyBtnText, { color: palette.primary }]}>Sao chép</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={handleExportCard}
+              onPress={() => void handleExportCard()}
               disabled={exporting}
               accessibilityRole="button"
               style={[styles.saveBtn, { backgroundColor: palette.primary }]}
             >
-              <Ionicons name="download-outline" size={18} color={palette.onPrimary} />
+              <Ionicons
+                name={Platform.OS === 'web' ? 'download-outline' : 'share-outline'}
+                size={18}
+                color={palette.onPrimary}
+              />
               <Text style={[styles.saveBtnText, { color: palette.onPrimary }]}>
-                {exporting ? 'Đang xuất PNG...' : 'Lưu thiệp'}
+                {primaryActionLabel}
               </Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
 
         {/* Exported PNG Preview Modal */}
-        <Modal visible={previewOpen} transparent animationType="fade" onRequestClose={() => setPreviewOpen(false)}>
+        <Modal
+          visible={previewOpen}
+          transparent
+          animationType={effectiveReducedMotion ? 'none' : 'fade'}
+          onRequestClose={() => setPreviewOpen(false)}
+        >
           <View style={styles.modalBackdrop}>
             <View style={[styles.modalCard, { backgroundColor: palette.surface, borderColor: palette.line }]}>
               <View style={styles.labelRow}>
@@ -471,6 +587,7 @@ export default function DigitalCardScreen() {
                   onPress={() => setPreviewOpen(false)}
                   accessibilityRole="button"
                   accessibilityLabel="Đóng xem trước thiệp"
+                  style={styles.closeIconHit}
                 >
                   <Ionicons name="close" size={22} color={palette.ink} />
                 </TouchableOpacity>
@@ -493,17 +610,26 @@ export default function DigitalCardScreen() {
               )}
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <TouchableOpacity
-                  onPress={handleCopyText}
+                  onPress={() => void handleCopyText()}
                   style={[styles.copyBtn, { flex: 1, borderColor: palette.line }]}
                 >
                   <Text style={[styles.copyBtnText, { color: palette.primary }]}>Sao chép lời chúc</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={() => setPreviewOpen(false)}
-                  style={[styles.saveBtn, { flex: 1, backgroundColor: palette.primary }]}
-                >
-                  <Text style={[styles.saveBtnText, { color: palette.onPrimary }]}>Xong</Text>
-                </TouchableOpacity>
+                {Platform.OS !== 'web' && previewPng && sharingSupported ? (
+                  <TouchableOpacity
+                    onPress={() => void handleShareNativeUri(previewPng)}
+                    style={[styles.saveBtn, { flex: 1, backgroundColor: palette.primary }]}
+                  >
+                    <Text style={[styles.saveBtnText, { color: palette.onPrimary }]}>Chia sẻ lại</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    onPress={() => setPreviewOpen(false)}
+                    style={[styles.saveBtn, { flex: 1, backgroundColor: palette.primary }]}
+                  >
+                    <Text style={[styles.saveBtnText, { color: palette.onPrimary }]}>Xong</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           </View>
@@ -544,12 +670,14 @@ const styles = StyleSheet.create({
     borderRadius: Radius.xxl,
     borderWidth: 1,
     padding: 12,
-    minHeight: 360,
+    aspectRatio: 4 / 5,
+    width: '100%',
+    maxWidth: 380,
+    alignSelf: 'center',
     overflow: 'hidden',
   },
   cardInnerBorder: {
     flex: 1,
-    minHeight: 336,
     borderRadius: Radius.xl,
     borderWidth: 1,
     padding: 20,
@@ -562,7 +690,7 @@ const styles = StyleSheet.create({
     right: -14,
     bottom: -10,
     width: '92%',
-    height: 175,
+    height: 185,
     opacity: 0.9,
   },
   cardArtFade: {
@@ -570,7 +698,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: 0,
-    height: 215,
+    height: 225,
     opacity: 0.88,
   },
   cardTextStage: {
@@ -601,7 +729,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 14,
   },
-  swatchItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40 },
+  swatchItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   swatchRing: { padding: 3, borderRadius: Radius.pill, borderWidth: 2 },
   swatchDot: { width: 22, height: 22, borderRadius: Radius.pill, borderWidth: 1 },
   swatchLabel: { fontSize: 13 },
@@ -610,9 +738,11 @@ const styles = StyleSheet.create({
   counterText: { fontSize: 11, fontWeight: '600' },
   suggestPill: {
     width: 230,
+    minHeight: 44,
     borderRadius: Radius.lg,
     borderWidth: 1,
     padding: 10,
+    justifyContent: 'center',
   },
   suggestText: { fontSize: 12, lineHeight: 17 },
   twoColInputs: { flexDirection: 'row', gap: 10 },
@@ -631,6 +761,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlignVertical: 'top',
   },
+  errorCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: 12,
+  },
+  errorText: { flex: 1, fontSize: 12, fontWeight: '600', lineHeight: 17 },
   privacyNote: { fontSize: 12, lineHeight: 18 },
   actionsRow: { flexDirection: 'row', gap: 10 },
   copyBtn: {
@@ -655,6 +794,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   saveBtnText: { fontSize: 15, fontWeight: '800' },
+  closeIconHit: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.62)',

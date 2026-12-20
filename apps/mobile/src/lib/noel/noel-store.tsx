@@ -1,15 +1,20 @@
 // ============================================================
-// NOEL SEASONAL THEME, WISHLIST, GIFT BOX & PRIVATE CARD STORE
+// NOEL SEASONAL THEME, WISHLIST, GIFT BOX, RECENTLY VIEWED & PRIVATE CARD STORE
 // - Strictly decoupled from high-frequency video playback ticks
-// - Hydration-safe SSR: never reads window/localStorage/Date during render
-// - Namespaced local persistence with automatic logout/account-switch hygiene
-// - Card draft kept strictly in memory (never logged or sent to API/URL)
+// - Hydration-safe SSR: never reads window/localStorage/SecureStore/Date during render
+// - Native persistent storage via expo-secure-store (sanitized keys) + Web localStorage
+// - Hydration gate prevents overwriting saved preferences before async restore completes
+// - Strict Demo vs Real mode separation via isRealModeConfigured() (no hardcoded 'demo')
+// - Price snapshot discipline: changing product B never confirms a pending price change on A
+// - Card draft kept strictly in memory (never logged, persisted, or uploaded)
 // ============================================================
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { useAppStore } from '@/features/store/app-store';
+import { isRealModeConfigured } from '@/lib/api/routing';
 import { parseVndInteger } from '@/lib/commerce/cart-logic';
+import type { ProductDetail } from '@/lib/types';
 import {
   INITIAL_SSR_THEME,
   getSeasonalPalette,
@@ -21,8 +26,6 @@ import {
 import {
   CARD_GREETING_SUGGESTIONS,
   CARD_LIMITS,
-  buildGiftBoxStorageKey,
-  buildWishlistStorageKey,
   parseStoredIdList,
   sliceGraphemes,
   suggestGiftBox,
@@ -31,8 +34,26 @@ import {
   type GiftInterestId,
   type GiftRecipientId,
 } from './gift-engine';
-
-const THEME_STORAGE_KEY = 'smartshop:season_theme:v1';
+import {
+  buildScopedGiftBoxKey,
+  buildScopedRecentlyViewedKey,
+  buildScopedWishlistKey,
+  buildThemeStorageKey,
+  parseStoredGiftBoxPayload,
+  parseStoredThemePreference,
+  pushRecentlyViewedId,
+  type StoredGiftBoxPayload,
+} from './noel-storage';
+import {
+  crossPlatformPersistence,
+  triggerLightHaptic,
+  triggerWarningHaptic,
+} from './native-persistence';
+import {
+  executeGiftBoxBatchAdd,
+  updatePriceSnapshotPreservingExisting,
+  type GiftBoxBatchAddResult,
+} from './gift-batch-add';
 
 export interface GiftBoxState {
   title: string;
@@ -60,7 +81,7 @@ const DEFAULT_CARD_DRAFT: GiftCardDraft = {
   userEditedMessage: false,
 };
 
-const DEFAULT_GIFT_BOX: GiftBoxState = {
+const DEMO_DEFAULT_GIFT_BOX: GiftBoxState = {
   title: 'Cho người mê nhạc',
   recipient: 'friends',
   interests: ['music'],
@@ -70,30 +91,26 @@ const DEFAULT_GIFT_BOX: GiftBoxState = {
   recentlySwappedOut: [],
 };
 
-function readLocalPref(key: string): { ok: boolean; value: string | null } {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    try {
-      return { ok: true, value: window.localStorage.getItem(key) };
-    } catch {
-      return { ok: false, value: null };
-    }
-  }
-  return { ok: false, value: null };
-}
+const EMPTY_REAL_GIFT_BOX: GiftBoxState = {
+  title: 'Hộp quà của bạn',
+  recipient: 'friends',
+  interests: ['explore'],
+  budgetVnd: null,
+  productIds: [],
+  priceSnapshot: {},
+  recentlySwappedOut: [],
+};
 
-function writeLocalPref(key: string, value: string): boolean {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(key, value);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
+function defaultGiftBoxForMode(mode: 'demo' | 'real'): GiftBoxState {
+  return mode === 'demo' ? DEMO_DEFAULT_GIFT_BOX : EMPTY_REAL_GIFT_BOX;
 }
 
 interface NoelStoreValue {
+  appMode: 'demo' | 'real';
+  isDemoMode: boolean;
+  hydrated: boolean;
+  activeGiftCatalog: ProductDetail[];
+
   themeMode: SeasonThemeMode;
   activeTheme: ResolvedTheme;
   isNoel: boolean;
@@ -113,6 +130,11 @@ interface NoelStoreValue {
   undoLastWishlistRemoval: () => void;
   lastRemovedWishlistId: string | null;
 
+  // Recently Viewed (max 10, unique, clearable, scoped by mode + account)
+  recentlyViewedIds: string[];
+  recordRecentlyViewed: (productId: string) => void;
+  clearRecentlyViewed: () => void;
+
   // Gift Box Builder (separate from Cart!)
   giftBox: GiftBoxState;
   canUndoGiftBox: boolean;
@@ -128,6 +150,7 @@ interface NoelStoreValue {
   swapGiftBoxItem: (productId: string) => { ok: boolean; message: string };
   undoGiftBox: () => void;
   acknowledgeGiftBoxPriceSync: () => void;
+  addGiftBoxItemsToCart: (onlyProductIds?: string[]) => GiftBoxBatchAddResult;
 
   // Private In-Memory Digital Card Draft
   cardDraft: GiftCardDraft;
@@ -139,70 +162,65 @@ interface NoelStoreValue {
 const NoelContext = createContext<NoelStoreValue | null>(null);
 
 export function NoelProvider({ children }: { children: React.ReactNode }) {
-  const { profile, catalogProducts, showToast } = useAppStore();
+  const { profile, catalogProducts, addToCart, showToast } = useAppStore();
   const userScope = profile?.id ?? 'guest';
-  const appMode: 'demo' | 'real' = 'demo';
+  // True source of app mode — NEVER hardcoded 'demo'
+  const appMode: 'demo' | 'real' = isRealModeConfigured() ? 'real' : 'demo';
+  const isDemoMode = appMode === 'demo';
+  // Real Mode NEVER silently falls back to Demo MOCK_PRODUCTS for Gift Finder / Gift Box!
+  const activeGiftCatalog = useMemo<ProductDetail[]>(
+    () => (isDemoMode ? catalogProducts : []),
+    [isDemoMode, catalogProducts]
+  );
 
-  // Hydration-safe initial state (identical on SSR & Client initial hydration!)
+  // Hydration-safe initial state (identical on SSR & Client initial render!)
+  const [hydrated, setHydrated] = useState(false);
   const [themeMode, setThemeModeState] = useState<SeasonThemeMode>('auto');
   const [activeTheme, setActiveTheme] = useState<ResolvedTheme>(INITIAL_SSR_THEME);
   const [festiveEffects, setFestiveEffectsState] = useState<boolean>(true);
   const [osReducedMotion, setOsReducedMotion] = useState<boolean>(false);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
-  const [wishlistIds, setWishlistIds] = useState<string[]>(['prod-05']);
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => (isDemoMode ? ['prod-05'] : []));
   const [lastRemovedWishlistId, setLastRemovedWishlistId] = useState<string | null>(null);
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>([]);
 
-  const [giftBox, setGiftBox] = useState<GiftBoxState>(DEFAULT_GIFT_BOX);
+  const [giftBox, setGiftBox] = useState<GiftBoxState>(() => defaultGiftBoxForMode(appMode));
   const [giftBoxUndoStack, setGiftBoxUndoStack] = useState<GiftBoxState[]>([]);
 
-  // Card draft stays strictly in memory, wiped on account change
+  // Card draft stays strictly in memory, wiped on account/mode change
   const [cardDraft, setCardDraft] = useState<GiftCardDraft>(DEFAULT_CARD_DRAFT);
-  const prevScopeRef = useRef(userScope);
 
-  // Sync theme preference & OS reduced motion strictly AFTER hydration
+  const scopeKey = `${appMode}:${userScope}`;
+  const prevScopeRef = useRef(scopeKey);
+  const hydratedThemeRef = useRef(false);
+  const hydratedScopeRef = useRef<string | null>(null);
+  const scopeLoadSeqRef = useRef(0);
+  const addBoxLockRef = useRef(false);
+
+  const effectiveReducedMotion = osReducedMotion || !festiveEffects;
+
+  // 1. Hydrate theme preference & OS reduced motion asynchronously AFTER mount
   useEffect(() => {
     let active = true;
-    const stored = readLocalPref(THEME_STORAGE_KEY);
-    let nextMode: SeasonThemeMode = 'auto';
-    let nextEffects = true;
-    if (stored.value) {
-      try {
-        const parsed = JSON.parse(stored.value) as {
-          mode?: SeasonThemeMode;
-          festiveEffects?: boolean;
-        };
-        if (parsed.mode === 'auto' || parsed.mode === 'classic' || parsed.mode === 'noel') {
-          nextMode = parsed.mode;
-        }
-        if (typeof parsed.festiveEffects === 'boolean') {
-          nextEffects = parsed.festiveEffects;
-        }
-      } catch {
-        // Corrupt storage fallback
-      }
-    }
 
-    const webMatchesReduce =
-      Platform.OS === 'web' && typeof window !== 'undefined' && Boolean(window.matchMedia)
-        ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        : null;
-
-    queueMicrotask(() => {
+    void crossPlatformPersistence.getItem(buildThemeStorageKey()).then((stored) => {
       if (!active) return;
-      if (!stored.ok && Platform.OS === 'web') {
-        setStorageNotice('Chỉ lưu trong phiên này (bộ nhớ trình duyệt bị hạn chế).');
+      hydratedThemeRef.current = true;
+      if (!stored.ok) {
+        setStorageNotice('Chỉ lưu trong phiên này (bộ nhớ cục bộ bị hạn chế).');
       }
-      setThemeModeState(nextMode);
-      setFestiveEffectsState(nextEffects);
-      setActiveTheme(resolveSeasonalTheme(nextMode, new Date().toISOString()));
-      if (webMatchesReduce !== null) {
-        setOsReducedMotion(webMatchesReduce);
-      }
+      const parsed = parseStoredThemePreference(stored.value);
+      setThemeModeState(parsed.mode);
+      setFestiveEffectsState(parsed.festiveEffects);
+      setActiveTheme(resolveSeasonalTheme(parsed.mode, new Date().toISOString()));
     });
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
       const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      queueMicrotask(() => {
+        if (active) setOsReducedMotion(mq.matches);
+      });
       const listener = (e: MediaQueryListEvent) => setOsReducedMotion(e.matches);
       mq.addEventListener?.('change', listener);
       return () => {
@@ -225,47 +243,60 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Re-hydrate namespaced wishlist & gift box whenever userScope changes; wipe private card draft on account switch
+  // 2. Async scoped hydration for Wishlist, Gift Box & Recently Viewed with stale-read protection
   useEffect(() => {
     let active = true;
-    const scopeChanged = prevScopeRef.current !== userScope;
+    const reqSeq = ++scopeLoadSeqRef.current;
+    const scopeChanged = prevScopeRef.current !== scopeKey;
     if (scopeChanged) {
-      prevScopeRef.current = userScope;
+      prevScopeRef.current = scopeKey;
+      hydratedScopeRef.current = null;
     }
 
-    const wKey = buildWishlistStorageKey(appMode, userScope);
-    const wStored = readLocalPref(wKey);
-    const nextWishlist =
-      wStored.value !== null
-        ? parseStoredIdList(wStored.value)
-        : userScope === 'guest'
-        ? ['prod-05']
-        : [];
+    const wKey = buildScopedWishlistKey(appMode, userScope);
+    const bKey = buildScopedGiftBoxKey(appMode, userScope);
+    const rKey = buildScopedRecentlyViewedKey(appMode, userScope);
+    const fallbackBox = defaultGiftBoxForMode(appMode);
 
-    const bKey = buildGiftBoxStorageKey(appMode, userScope);
-    const bStored = readLocalPref(bKey);
-    let nextBox: GiftBoxState = DEFAULT_GIFT_BOX;
-    if (bStored.value) {
-      try {
-        const parsed = JSON.parse(bStored.value) as Partial<GiftBoxState>;
-        if (Array.isArray(parsed.productIds)) {
-          nextBox = {
-            ...DEFAULT_GIFT_BOX,
-            ...parsed,
-            productIds: parsed.productIds
-              .filter((id): id is string => typeof id === 'string')
-              .slice(0, 3),
-            priceSnapshot: parsed.priceSnapshot ?? {},
+    void Promise.all([
+      crossPlatformPersistence.getItem(wKey),
+      crossPlatformPersistence.getItem(bKey),
+      crossPlatformPersistence.getItem(rKey),
+    ]).then(([wStored, bStored, rStored]) => {
+      if (!active || scopeLoadSeqRef.current !== reqSeq) return;
+
+      if (!wStored.ok || !bStored.ok || !rStored.ok) {
+        setStorageNotice('Một phần bộ nhớ cục bộ bị hạn chế — dữ liệu chỉ lưu trong phiên này.');
+      }
+
+      const nextWishlist =
+        wStored.value !== null
+          ? parseStoredIdList(wStored.value)
+          : isDemoMode && userScope === 'guest'
+            ? ['prod-05']
+            : [];
+
+      const parsedBoxPayload = parseStoredGiftBoxPayload(bStored.value, {
+        title: fallbackBox.title,
+        recipient: fallbackBox.recipient,
+        interests: fallbackBox.interests,
+        budgetVnd: fallbackBox.budgetVnd,
+        productIds: fallbackBox.productIds,
+        priceSnapshot: fallbackBox.priceSnapshot,
+      });
+
+      // Real Mode safety: never hydrate leftover Demo product IDs in Real Mode
+      const nextBox: GiftBoxState = isDemoMode
+        ? { ...parsedBoxPayload, recentlySwappedOut: [] }
+        : {
+            ...parsedBoxPayload,
+            productIds: parsedBoxPayload.productIds.filter((id) => !id.startsWith('prod-')),
             recentlySwappedOut: [],
           };
-        }
-      } catch {
-        // Corrupt gift box JSON ignored safely
-      }
-    }
 
-    queueMicrotask(() => {
-      if (!active) return;
+      const nextRecent =
+        rStored.value !== null ? parseStoredIdList(rStored.value, 10) : [];
+
       if (scopeChanged) {
         setCardDraft(DEFAULT_CARD_DRAFT);
         setLastRemovedWishlistId(null);
@@ -273,50 +304,98 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       }
       setWishlistIds(nextWishlist);
       setGiftBox(nextBox);
+      setRecentlyViewedIds((prev) => {
+        const merged = scopeChanged
+          ? nextRecent
+          : Array.from(new Set([...prev, ...nextRecent])).slice(0, 10);
+        if (!scopeChanged && prev.length > 0) {
+          void crossPlatformPersistence.setItem(rKey, JSON.stringify(merged));
+        }
+        return merged;
+      });
+      hydratedScopeRef.current = scopeKey;
+      setHydrated(true);
     });
 
     return () => {
       active = false;
     };
-  }, [appMode, userScope]);
+  }, [appMode, isDemoMode, scopeKey, userScope]);
 
   const persistTheme = useCallback((mode: SeasonThemeMode, effects: boolean) => {
-    const ok = writeLocalPref(THEME_STORAGE_KEY, JSON.stringify({ mode, festiveEffects: effects }));
-    if (!ok && Platform.OS === 'web') {
-      setStorageNotice('Chỉ lưu trong phiên này.');
-    }
+    if (!hydratedThemeRef.current) return;
+    void crossPlatformPersistence
+      .setItem(buildThemeStorageKey(), JSON.stringify({ mode, festiveEffects: effects }))
+      .then((ok) => {
+        if (!ok) setStorageNotice('Chỉ lưu giao diện trong phiên này.');
+      });
   }, []);
+
+  const persistGiftBox = useCallback(
+    (box: GiftBoxState) => {
+      if (hydratedScopeRef.current !== scopeKey) return;
+      const payload: StoredGiftBoxPayload = {
+        title: box.title,
+        recipient: box.recipient,
+        interests: box.interests,
+        budgetVnd: box.budgetVnd,
+        productIds: box.productIds,
+        priceSnapshot: box.priceSnapshot,
+      };
+      void crossPlatformPersistence.setItem(
+        buildScopedGiftBoxKey(appMode, userScope),
+        JSON.stringify(payload)
+      );
+    },
+    [appMode, scopeKey, userScope]
+  );
+
+  const persistWishlist = useCallback(
+    (ids: string[]) => {
+      if (hydratedScopeRef.current !== scopeKey) return;
+      void crossPlatformPersistence
+        .setItem(buildScopedWishlistKey(appMode, userScope), JSON.stringify(ids))
+        .then((ok) => {
+          if (!ok) setStorageNotice('Danh sách đã lưu chỉ giữ trong phiên này.');
+        });
+    },
+    [appMode, scopeKey, userScope]
+  );
+
+  const persistRecentlyViewed = useCallback(
+    (ids: string[]) => {
+      if (hydratedScopeRef.current !== scopeKey) return;
+      void crossPlatformPersistence.setItem(
+        buildScopedRecentlyViewedKey(appMode, userScope),
+        JSON.stringify(ids)
+      );
+    },
+    [appMode, scopeKey, userScope]
+  );
 
   const setThemeMode = useCallback(
     (mode: SeasonThemeMode) => {
+      hydratedThemeRef.current = true;
       setThemeModeState(mode);
       const resolved = resolveSeasonalTheme(mode, new Date().toISOString());
       setActiveTheme(resolved);
       persistTheme(mode, festiveEffects);
+      triggerLightHaptic(effectiveReducedMotion);
       const label =
         mode === 'noel' ? 'Giáng sinh' : mode === 'classic' ? 'Giao diện thường' : 'Tự động theo mùa';
       showToast(`Đã chuyển giao diện: ${label}`, 'info');
     },
-    [festiveEffects, persistTheme, showToast]
+    [effectiveReducedMotion, festiveEffects, persistTheme, showToast]
   );
 
   const setFestiveEffects = useCallback(
     (enabled: boolean) => {
+      hydratedThemeRef.current = true;
       setFestiveEffectsState(enabled);
       persistTheme(themeMode, enabled);
       showToast(enabled ? 'Đã bật hiệu ứng lễ hội nhẹ' : 'Đã tắt hiệu ứng lễ hội', 'info');
     },
     [persistTheme, showToast, themeMode]
-  );
-
-  const persistWishlist = useCallback(
-    (ids: string[]) => {
-      const ok = writeLocalPref(buildWishlistStorageKey(appMode, userScope), JSON.stringify(ids));
-      if (!ok && Platform.OS === 'web') {
-        setStorageNotice('Danh sách đã lưu chỉ giữ trong phiên này.');
-      }
-    },
-    [appMode, userScope]
   );
 
   const isWishlisted = useCallback(
@@ -342,6 +421,7 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
         persistWishlist(next);
         return next;
       });
+      triggerLightHaptic(effectiveReducedMotion);
       showToast(
         added
           ? `Đã lưu ${productName ?? 'sản phẩm'} vào Đã lưu`
@@ -350,7 +430,7 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       );
       return added;
     },
-    [persistWishlist, showToast]
+    [effectiveReducedMotion, persistWishlist, showToast]
   );
 
   const undoLastWishlistRemoval = useCallback(() => {
@@ -363,19 +443,41 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
     setLastRemovedWishlistId(null);
+    triggerLightHaptic(effectiveReducedMotion);
     showToast('Đã hoàn tác lưu sản phẩm', 'success');
-  }, [lastRemovedWishlistId, persistWishlist, showToast]);
+  }, [effectiveReducedMotion, lastRemovedWishlistId, persistWishlist, showToast]);
 
-  const buildPriceSnapshot = useCallback(
+  const recordRecentlyViewed = useCallback(
+    (productId: string) => {
+      if (!productId || !productId.trim()) return;
+      setRecentlyViewedIds((prev) => {
+        const next = pushRecentlyViewedId(prev, productId, 10);
+        if (next.length === prev.length && next[0] === prev[0]) return prev;
+        persistRecentlyViewed(next);
+        return next;
+      });
+    },
+    [persistRecentlyViewed]
+  );
+
+  const clearRecentlyViewed = useCallback(() => {
+    setRecentlyViewedIds([]);
+    if (hydratedScopeRef.current === scopeKey) {
+      void crossPlatformPersistence.removeItem(buildScopedRecentlyViewedKey(appMode, userScope));
+    }
+    showToast('Đã xóa lịch sử sản phẩm vừa xem', 'info');
+  }, [appMode, scopeKey, showToast, userScope]);
+
+  const buildFreshPriceSnapshot = useCallback(
     (ids: string[]) => {
       const snap: Record<string, number> = {};
       for (const id of ids) {
-        const p = catalogProducts.find((x) => x.id === id);
+        const p = activeGiftCatalog.find((x) => x.id === id);
         if (p) snap[id] = parseVndInteger(p.price_amount);
       }
       return snap;
     },
-    [catalogProducts]
+    [activeGiftCatalog]
   );
 
   const updateGiftBoxWithUndo = useCallback(
@@ -384,11 +486,11 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
         const next = updater(prev);
         if (next === prev) return prev;
         setGiftBoxUndoStack((stack) => [prev, ...stack].slice(0, 8));
-        writeLocalPref(buildGiftBoxStorageKey(appMode, userScope), JSON.stringify(next));
+        persistGiftBox(next);
         return next;
       });
     },
-    [appMode, userScope]
+    [persistGiftBox]
   );
 
   const applyGiftFinderSelection = useCallback(
@@ -398,8 +500,12 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       budgetVnd: number | null;
       productIds?: string[];
     }) => {
+      if (!isDemoMode && activeGiftCatalog.length === 0) {
+        showToast('Chế độ Real API chưa có danh mục thật cho tính năng ghép hộp quà.', 'warning');
+        return;
+      }
       const suggestion = suggestGiftBox({
-        products: catalogProducts,
+        products: activeGiftCatalog,
         interests: params.interests,
         budgetVnd: params.budgetVnd,
       });
@@ -413,11 +519,11 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
         interests: params.interests.length > 0 ? params.interests : ['explore'],
         budgetVnd: params.budgetVnd,
         productIds: chosenIds,
-        priceSnapshot: buildPriceSnapshot(chosenIds),
+        priceSnapshot: buildFreshPriceSnapshot(chosenIds),
         recentlySwappedOut: [],
       }));
     },
-    [buildPriceSnapshot, catalogProducts, updateGiftBoxWithUndo]
+    [activeGiftCatalog, buildFreshPriceSnapshot, isDemoMode, showToast, updateGiftBoxWithUndo]
   );
 
   const setGiftBoxBudget = useCallback(
@@ -432,8 +538,13 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
 
   const addProductToGiftBox = useCallback(
     (productId: string) => {
-      const prod = catalogProducts.find((p) => p.id === productId);
+      if (!isDemoMode && activeGiftCatalog.length === 0) {
+        showToast('Chế độ Real API chưa hỗ trợ thêm sản phẩm Demo vào Hộp quà.', 'warning');
+        return { ok: false, message: 'Chưa có danh mục Real API.' };
+      }
+      const prod = activeGiftCatalog.find((p) => p.id === productId);
       if (!prod || !prod.in_stock) {
+        triggerWarningHaptic(effectiveReducedMotion);
         showToast('Sản phẩm tạm hết hàng hoặc không khả dụng.', 'warning');
         return { ok: false, message: 'Sản phẩm tạm hết hàng.' };
       }
@@ -442,36 +553,56 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, message: 'Đã có trong Hộp quà.' };
       }
       if (giftBox.productIds.length >= 3) {
+        triggerWarningHaptic(effectiveReducedMotion);
         showToast('Hộp quà chứa tối đa 3 món khác nhau. Hãy đổi hoặc bỏ bớt 1 món.', 'warning');
         return { ok: false, message: 'Hộp quà tối đa 3 món.' };
       }
+      // Preserve existing price snapshots for untouched items in the box!
       updateGiftBoxWithUndo((prev) => {
         const nextIds = [...prev.productIds, productId];
         return {
           ...prev,
           productIds: nextIds,
-          priceSnapshot: buildPriceSnapshot(nextIds),
+          priceSnapshot: updatePriceSnapshotPreservingExisting({
+            prevSnapshot: prev.priceSnapshot,
+            nextProductIds: nextIds,
+            catalogProducts: activeGiftCatalog,
+          }),
         };
       });
+      triggerLightHaptic(effectiveReducedMotion);
       showToast(`Đã thêm ${prod.name} vào Hộp quà`, 'success');
       return { ok: true, message: `Đã thêm ${prod.name} vào Hộp quà.` };
     },
-    [buildPriceSnapshot, catalogProducts, giftBox.productIds, showToast, updateGiftBoxWithUndo]
+    [
+      activeGiftCatalog,
+      effectiveReducedMotion,
+      giftBox.productIds,
+      isDemoMode,
+      showToast,
+      updateGiftBoxWithUndo,
+    ]
   );
 
   const removeFromGiftBox = useCallback(
     (productId: string) => {
+      // Preserve existing price snapshots for remaining items!
       updateGiftBoxWithUndo((prev) => {
         const nextIds = prev.productIds.filter((id) => id !== productId);
         return {
           ...prev,
           productIds: nextIds,
-          priceSnapshot: buildPriceSnapshot(nextIds),
+          priceSnapshot: updatePriceSnapshotPreservingExisting({
+            prevSnapshot: prev.priceSnapshot,
+            nextProductIds: nextIds,
+            catalogProducts: activeGiftCatalog,
+          }),
         };
       });
+      triggerLightHaptic(effectiveReducedMotion);
       showToast('Đã bỏ 1 món khỏi Hộp quà (bấm Hoàn tác nếu cần)', 'info');
     },
-    [buildPriceSnapshot, showToast, updateGiftBoxWithUndo]
+    [activeGiftCatalog, effectiveReducedMotion, showToast, updateGiftBoxWithUndo]
   );
 
   const swapGiftBoxItem = useCallback(
@@ -479,25 +610,32 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       const res = swapOneGiftBoxItem({
         currentIds: giftBox.productIds,
         replaceId: productId,
-        products: catalogProducts,
+        products: activeGiftCatalog,
         interests: giftBox.interests,
         budgetVnd: giftBox.budgetVnd,
         recentlyRejectedIds: giftBox.recentlySwappedOut,
       });
       if (!res.ok) {
+        triggerWarningHaptic(effectiveReducedMotion);
         showToast(res.reason, 'warning');
         return { ok: false, message: res.reason };
       }
+      // CRITICAL: Preserve existing price snapshots for UNCHANGED items in the box!
       updateGiftBoxWithUndo((prev) => ({
         ...prev,
         productIds: res.nextIds,
-        priceSnapshot: buildPriceSnapshot(res.nextIds),
+        priceSnapshot: updatePriceSnapshotPreservingExisting({
+          prevSnapshot: prev.priceSnapshot,
+          nextProductIds: res.nextIds,
+          catalogProducts: activeGiftCatalog,
+        }),
         recentlySwappedOut: [...prev.recentlySwappedOut, productId].slice(-6),
       }));
+      triggerLightHaptic(effectiveReducedMotion);
       showToast(res.reason, 'success');
       return { ok: true, message: res.reason };
     },
-    [buildPriceSnapshot, catalogProducts, giftBox, showToast, updateGiftBoxWithUndo]
+    [activeGiftCatalog, effectiveReducedMotion, giftBox, showToast, updateGiftBoxWithUndo]
   );
 
   const undoGiftBox = useCallback(() => {
@@ -505,22 +643,52 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       if (stack.length === 0) return stack;
       const [latest, ...rest] = stack;
       setGiftBox(latest);
-      writeLocalPref(buildGiftBoxStorageKey(appMode, userScope), JSON.stringify(latest));
+      persistGiftBox(latest);
+      triggerLightHaptic(effectiveReducedMotion);
       showToast('Đã hoàn tác thay đổi Hộp quà', 'info');
       return rest;
     });
-  }, [appMode, showToast, userScope]);
+  }, [effectiveReducedMotion, persistGiftBox, showToast]);
 
   const acknowledgeGiftBoxPriceSync = useCallback(() => {
     setGiftBox((prev) => {
       const next = {
         ...prev,
-        priceSnapshot: buildPriceSnapshot(prev.productIds),
+        priceSnapshot: buildFreshPriceSnapshot(prev.productIds),
       };
-      writeLocalPref(buildGiftBoxStorageKey(appMode, userScope), JSON.stringify(next));
+      persistGiftBox(next);
       return next;
     });
-  }, [appMode, buildPriceSnapshot, userScope]);
+  }, [buildFreshPriceSnapshot, persistGiftBox]);
+
+  const addGiftBoxItemsToCart = useCallback(
+    (onlyProductIds?: string[]): GiftBoxBatchAddResult => {
+      if (addBoxLockRef.current) {
+        return { status: 'empty', succeeded: [], failed: [] };
+      }
+      const boxProducts = giftBox.productIds
+        .map((id) => activeGiftCatalog.find((p) => p.id === id))
+        .filter((p): p is ProductDetail => Boolean(p));
+
+      addBoxLockRef.current = true;
+      const batch = executeGiftBoxBatchAdd({
+        items: boxProducts,
+        onlyProductIds,
+        addItemFn: (prod, qty) => addToCart(prod, qty),
+      });
+      setTimeout(() => {
+        addBoxLockRef.current = false;
+      }, 350);
+
+      if (batch.status === 'all_succeeded') {
+        triggerLightHaptic(effectiveReducedMotion);
+      } else if (batch.failed.length > 0) {
+        triggerWarningHaptic(effectiveReducedMotion);
+      }
+      return batch;
+    },
+    [activeGiftCatalog, addToCart, effectiveReducedMotion, giftBox.productIds]
+  );
 
   const updateCardDraft = useCallback((patch: Partial<GiftCardDraft>) => {
     setCardDraft((prev) => ({
@@ -554,10 +722,13 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const palette = useMemo(() => getSeasonalPalette(activeTheme), [activeTheme]);
-  const effectiveReducedMotion = osReducedMotion || !festiveEffects;
 
   const value = useMemo<NoelStoreValue>(
     () => ({
+      appMode,
+      isDemoMode,
+      hydrated,
+      activeGiftCatalog,
       themeMode,
       activeTheme,
       isNoel: activeTheme === 'noel',
@@ -573,6 +744,9 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       toggleWishlist,
       undoLastWishlistRemoval,
       lastRemovedWishlistId,
+      recentlyViewedIds,
+      recordRecentlyViewed,
+      clearRecentlyViewed,
       giftBox,
       canUndoGiftBox: giftBoxUndoStack.length > 0,
       applyGiftFinderSelection,
@@ -582,12 +756,17 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       swapGiftBoxItem,
       undoGiftBox,
       acknowledgeGiftBoxPriceSync,
+      addGiftBoxItemsToCart,
       cardDraft,
       updateCardDraft,
       applyCardSuggestion,
       resetCardDraft,
     }),
     [
+      appMode,
+      isDemoMode,
+      hydrated,
+      activeGiftCatalog,
       themeMode,
       activeTheme,
       palette,
@@ -602,6 +781,9 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       toggleWishlist,
       undoLastWishlistRemoval,
       lastRemovedWishlistId,
+      recentlyViewedIds,
+      recordRecentlyViewed,
+      clearRecentlyViewed,
       giftBox,
       giftBoxUndoStack.length,
       applyGiftFinderSelection,
@@ -611,6 +793,7 @@ export function NoelProvider({ children }: { children: React.ReactNode }) {
       swapGiftBoxItem,
       undoGiftBox,
       acknowledgeGiftBoxPriceSync,
+      addGiftBoxItemsToCart,
       cardDraft,
       updateCardDraft,
       applyCardSuggestion,

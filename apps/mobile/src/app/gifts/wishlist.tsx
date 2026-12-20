@@ -11,8 +11,10 @@ import { formatVND } from '@/lib/utils';
 import { Radius, Shadows, Spacing } from '@/theme/tokens';
 
 export default function WishlistScreen() {
-  const { catalogProducts, addToCart } = useAppStore();
+  const { addToCart } = useAppStore();
   const {
+    isDemoMode,
+    activeGiftCatalog,
     palette,
     wishlistIds,
     toggleWishlist,
@@ -23,7 +25,7 @@ export default function WishlistScreen() {
   } = useNoel();
 
   const savedProducts = wishlistIds
-    .map((id) => catalogProducts.find((p) => p.id === id))
+    .map((id) => activeGiftCatalog.find((p) => p.id === id))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
 
   return (
@@ -49,6 +51,12 @@ export default function WishlistScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        {!isDemoMode && activeGiftCatalog.length === 0 ? (
+          <Text style={[styles.noteText, { color: palette.saved }]}>
+            Chế độ Real API: Chưa có dữ liệu sản phẩm thật từ Backend cho danh sách đã lưu (không dùng danh mục Demo).
+          </Text>
+        ) : null}
+
         {lastRemovedWishlistId && (
           <View style={[styles.undoBar, { backgroundColor: palette.heroSurface }]}>
             <Text style={{ color: palette.heroInk, fontSize: 13, flex: 1 }}>

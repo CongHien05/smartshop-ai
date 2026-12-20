@@ -28,15 +28,16 @@ import type {
 // DEMO MODE FLAG
 // ============================================================
 
-// Public, royalty-free sample MP4 streams for Demo Mode only.
-// In Real Mode, playback URLs come from GET /api/v1/videos/{id}/playback.
+// Authorized local CC0 fastStart H.264/AAC sample MP4 for Demo Mode only.
+// In Real Mode, playback URLs come strictly from GET /api/v1/videos/{id}/playback.
+const DEMO_LOCAL_VIDEO_URL = '/videos/demo-cc0-fallback.mp4';
 const DEMO_VIDEO_URLS: Record<string, string> = {
-  'vid-01': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-  'vid-02': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-  'vid-03': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
-  'vid-04': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4',
-  'vid-05': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4',
-  'vid-06': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+  'vid-01': DEMO_LOCAL_VIDEO_URL,
+  'vid-02': DEMO_LOCAL_VIDEO_URL,
+  'vid-03': DEMO_LOCAL_VIDEO_URL,
+  'vid-04': DEMO_LOCAL_VIDEO_URL,
+  'vid-05': DEMO_LOCAL_VIDEO_URL,
+  'vid-06': DEMO_LOCAL_VIDEO_URL,
 };
 
 export const DEMO_MODE = !process.env.NEXT_PUBLIC_SUPABASE_URL;

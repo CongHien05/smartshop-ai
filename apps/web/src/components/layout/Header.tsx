@@ -367,8 +367,8 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-[var(--color-bg)]/95 backdrop-blur">
-      <div className="mx-auto max-w-7xl px-3 sm:px-4 lg:px-8">
-        <div className="flex items-center gap-2 sm:gap-4 py-3 sm:py-3.5">
+      <div className="mx-auto max-w-7xl px-3 sm:px-4 lg:px-6 xl:px-8">
+        <div className="flex items-center gap-2 xl:gap-4 py-3 sm:py-3.5 min-w-0">
           {/* Brand */}
           <Link href="/" className="flex items-center gap-2 shrink-0 min-w-0" aria-label="SmartShop AI — Trang chủ">
             <LogoMark isNoel={isNoel} />
@@ -383,10 +383,10 @@ export default function Header() {
           </Link>
 
           {/* Primary Nav Links (clean editorial density matching web.webp) */}
-          <nav className="hidden lg:flex items-center gap-1 ml-2" aria-label="Điều hướng chính">
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 ml-1 xl:ml-2 shrink-0" aria-label="Điều hướng chính">
             <Link
               href="/san-pham"
-              className={`px-3 py-2 text-sm font-medium rounded-full transition ${
+              className={`px-2.5 xl:px-3 py-2 text-sm font-medium rounded-full whitespace-nowrap transition ${
                 pathname.startsWith('/san-pham')
                   ? 'text-[var(--color-primary)] bg-[var(--color-primary-light)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-black/5'
@@ -396,7 +396,7 @@ export default function Header() {
             </Link>
             <Link
               href="/video"
-              className={`px-3 py-2 text-sm font-medium rounded-full transition ${
+              className={`px-2.5 xl:px-3 py-2 text-sm font-medium rounded-full whitespace-nowrap transition ${
                 pathname.startsWith('/video')
                   ? 'text-[var(--color-primary)] bg-[var(--color-primary-light)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-black/5'
@@ -406,7 +406,7 @@ export default function Header() {
             </Link>
             <Link
               href="/qua-tang/hop-qua"
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-full transition ${
+              className={`inline-flex items-center gap-1 px-2.5 xl:px-3 py-2 text-sm font-medium rounded-full whitespace-nowrap transition ${
                 pathname.startsWith('/qua-tang')
                   ? 'text-[var(--color-primary)] bg-[var(--color-primary-light)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-black/5'
@@ -421,7 +421,7 @@ export default function Header() {
             </Link>
             <Link
               href="/so-sanh"
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-full transition ${
+              className={`inline-flex items-center gap-1 px-2.5 xl:px-3 py-2 text-sm font-medium rounded-full whitespace-nowrap transition ${
                 pathname.startsWith('/so-sanh')
                   ? 'text-[var(--color-primary)] bg-[var(--color-primary-light)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-black/5'
@@ -437,14 +437,14 @@ export default function Header() {
           </nav>
 
           {/* Search Pill + Ask AI */}
-          <div className="hidden md:flex flex-1 max-w-md ml-auto">
+          <div className="hidden md:flex min-w-0 flex-1 max-w-xs xl:max-w-md ml-auto">
             <Suspense fallback={<div className="h-10 w-full rounded-full bg-black/5" />}>
-              <SearchBar className="w-full" isNoel={isNoel} />
+              <SearchBar className="w-full min-w-0" isNoel={isNoel} />
             </Suspense>
           </div>
 
           {/* Right Action Icons */}
-          <div className="flex items-center gap-0.5 sm:gap-1.5 ml-auto md:ml-2 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1 xl:gap-1.5 ml-auto md:ml-1 xl:ml-2 shrink-0">
             <Link
               href="/qua-tang/da-luu"
               aria-label={`Đã lưu (${wishlistIds.length} sản phẩm)`}
