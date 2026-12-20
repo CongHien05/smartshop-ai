@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
+import ProductPhoto from '@/components/noel/ProductPhoto';
 import { MOCK_SHOPS } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
 import { parseVndInteger } from '@/lib/commerce-store';
@@ -45,6 +46,10 @@ export default function CartPage() {
 
   const selectedShopIds = Array.from(new Set(selectedItems.map((i) => i.shop_id)));
   const selectedTotal = selectedItems.reduce(
+    (sum, i) => sum + parseVndInteger(i.product?.price_amount) * i.quantity,
+    0
+  );
+  const cartTotalAll = cartItems.reduce(
     (sum, i) => sum + parseVndInteger(i.product?.price_amount) * i.quantity,
     0
   );
@@ -228,14 +233,13 @@ export default function CartPage() {
                             />
                           </div>
 
-                          <div
-                            className="w-16 h-16 rounded-xl bg-gradient-to-br from-indigo-50 to-slate-100 flex items-center justify-center shrink-0"
-                            aria-hidden="true"
-                          >
-                            <span className="text-2xl font-black text-indigo-200">
-                              {item.product?.name.charAt(0) ?? '?'}
-                            </span>
-                          </div>
+                          <ProductPhoto
+                            productId={item.product_id}
+                            productName={item.product?.name ?? item.product_id}
+                            imageUrl={item.product?.thumbnail_url ?? null}
+                            className="w-16 h-16 rounded-xl shrink-0"
+                            imgClassName="p-1.5"
+                          />
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-start justify-between gap-2">
@@ -318,6 +322,15 @@ export default function CartPage() {
           <div>
             <div className="sticky top-24 rounded-2xl border border-slate-100 bg-white p-5 space-y-4">
               <h2 className="font-bold text-slate-900">Tóm tắt thanh toán</h2>
+
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs border border-slate-100">
+                <span className="text-slate-600">
+                  Tổng giỏ hàng ({cartItems.length} dòng · {totalCartQty} SP)
+                </span>
+                <span className="font-extrabold text-slate-900">
+                  {formatVND(String(cartTotalAll))}
+                </span>
+              </div>
 
               {selectedItems.length === 0 ? (
                 <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">

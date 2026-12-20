@@ -6,9 +6,10 @@ import { useRouter } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import ProductPhoto from '@/components/noel/ProductPhoto';
-import { MOCK_PRODUCTS } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
 import { useWebNoel } from '@/components/providers/WebNoelProvider';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
+import { useToast } from '@/components/ui/Toast';
 import {
   GIFT_BUDGET_PRESETS,
   GIFT_INTERESTS,
@@ -21,10 +22,15 @@ import {
   type GiftRecipientId,
   type GiftRecommendationItem,
 } from '@/lib/noel/gift-engine';
+import { buildGiftComparisonEntries } from '@/lib/noel/gift-batch-add';
 
 export default function GiftFinderPage() {
   const router = useRouter();
+  const { compareIds, toggleCompareId, setCompareIds } = useWebCommerce();
+  const { info, warning } = useToast();
   const {
+    isDemoMode,
+    activeGiftCatalog,
     isNoel,
     effectiveReducedMotion,
     isWishlisted,
@@ -60,23 +66,59 @@ export default function GiftFinderPage() {
   const finderResult = useMemo(
     () =>
       findGiftRecommendations({
-        products: MOCK_PRODUCTS,
+        products: activeGiftCatalog,
         interests,
         budgetVnd: effectiveBudget,
         limit: 3,
       }),
-    [interests, effectiveBudget]
+    [activeGiftCatalog, interests, effectiveBudget]
   );
 
   const boxSuggestion = useMemo(
     () =>
       suggestGiftBox({
-        products: MOCK_PRODUCTS,
+        products: activeGiftCatalog,
         interests,
         budgetVnd: effectiveBudget,
       }),
-    [interests, effectiveBudget]
+    [activeGiftCatalog, interests, effectiveBudget]
   );
+
+  const compareEntries = useMemo(() => {
+    const selected = compareIds
+      .map((id) => activeGiftCatalog.find((p) => p.id === id))
+      .filter((p): p is (typeof activeGiftCatalog)[number] => Boolean(p))
+      .slice(0, 3);
+    if (selected.length >= 2) {
+      return buildGiftComparisonEntries({
+        products: selected,
+        interests,
+        budgetVnd: effectiveBudget,
+      });
+    }
+    return buildGiftComparisonEntries({
+      products: finderResult.items.map((i) => i.product),
+      interests,
+      budgetVnd: effectiveBudget,
+    });
+  }, [activeGiftCatalog, compareIds, effectiveBudget, finderResult.items, interests]);
+
+  function handleToggleCompare(productId: string, name: string) {
+    const res = toggleCompareId(productId);
+    if (res.limitReached) {
+      warning('Tối đa 4 sản phẩm trong danh sách So sánh.');
+    } else {
+      info(res.added ? `Đã thêm "${name}" vào So sánh.` : `Đã bỏ "${name}" khỏi So sánh.`);
+    }
+  }
+
+  function handleOpenFullCompare() {
+    const ids = compareEntries.map((e) => e.product.id).slice(0, 3);
+    if (ids.length >= 2) {
+      setCompareIds(ids);
+    }
+    router.push('/so-sanh');
+  }
 
   function toggleInterest(id: GiftInterestId) {
     setInterests((prev) =>
@@ -515,13 +557,24 @@ export default function GiftFinderPage() {
                           </p>
                         </div>
 
-                        <div className="mt-4 flex items-center gap-2">
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => addProductToGiftBox(product.id)}
                             className="flex-1 rounded-full bg-[var(--color-primary)] px-3 py-2 text-xs font-semibold text-white hover:opacity-95 transition"
                           >
                             + Hộp quà
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCompare(product.id, product.name)}
+                            className={`rounded-full border px-3 py-2 text-xs font-semibold transition ${
+                              compareIds.includes(product.id)
+                                ? 'border-[#5045AE] bg-[#EFEEFA] text-[#5045AE]'
+                                : 'border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]'
+                            }`}
+                          >
+                            {compareIds.includes(product.id) ? '✓ So sánh' : 'So sánh'}
                           </button>
                           <button
                             type="button"
@@ -541,6 +594,104 @@ export default function GiftFinderPage() {
                   );
                 })}
               </div>
+            )}
+
+            {/* Real Mode Honest Notice */}
+            {!isDemoMode && activeGiftCatalog.length === 0 && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs text-amber-900">
+                Chế độ Real API chưa nhận được danh mục sản phẩm thật cho tính năng chọn quà. Hệ thống không dùng dữ liệu Demo để gợi ý hay mua hàng.
+              </div>
+            )}
+
+            {/* Gift Comparison Panel (up to 3 products, real catalog attributes only) */}
+            {compareEntries.length >= 2 && (
+              <section
+                aria-labelledby="gift-compare-heading"
+                className="rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3
+                      id="gift-compare-heading"
+                      className="font-display text-xl font-normal text-[var(--color-text)]"
+                    >
+                      So sánh nhanh ({compareEntries.length} món quà)
+                    </h3>
+                    <p className="text-xs text-[var(--color-muted)] mt-0.5">
+                      Đối chiếu giá, thông số catalog thật, tình trạng kho và độ khớp ngân sách — không dùng chỉ số giả.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenFullCompare}
+                    className="rounded-full border border-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary)] hover:bg-[var(--color-primary-light)] transition"
+                  >
+                    Mở bảng so sánh đầy đủ →
+                  </button>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {compareEntries.map((entry) => (
+                    <div
+                      key={entry.product.id}
+                      className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 space-y-2.5"
+                    >
+                      <div className="flex items-center gap-3">
+                        <ProductPhoto
+                          productId={entry.product.id}
+                          productName={entry.product.name}
+                          imageUrl={entry.product.thumbnail_url}
+                          className="w-14 h-14 rounded-xl shrink-0"
+                          imgClassName="p-1.5"
+                        />
+                        <div className="min-w-0">
+                          <Link
+                            href={`/san-pham/${entry.product.id}`}
+                            className="text-xs font-bold text-[var(--color-text)] line-clamp-2 hover:text-[var(--color-primary)]"
+                          >
+                            {entry.product.name}
+                          </Link>
+                          <p className="text-sm font-extrabold text-[var(--color-primary)] mt-0.5">
+                            {formatVND(entry.product.price_amount)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                            entry.budgetFitStatus === 'over'
+                              ? 'bg-[#FBECEE] text-[#A52638]'
+                              : 'bg-[var(--color-primary-light)] text-[var(--color-primary)]'
+                          }`}
+                        >
+                          {entry.budgetFitLabel}
+                        </span>
+                        <span className="rounded-full bg-white border border-[var(--color-border)] px-2 py-0.5 text-[var(--color-muted)]">
+                          {entry.product.in_stock ? 'Còn hàng' : 'Hết hàng'}
+                        </span>
+                      </div>
+
+                      {entry.specEntries.length > 0 && (
+                        <dl className="space-y-1 text-[11px] text-[var(--color-muted)] border-t border-[var(--color-border)] pt-2">
+                          {entry.specEntries.map((sp) => (
+                            <div key={sp.key} className="flex justify-between gap-2">
+                              <dt className="capitalize shrink-0">{sp.key}:</dt>
+                              <dd className="font-medium text-[var(--color-text)] text-right truncate">
+                                {sp.value}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+
+                      <p className="text-[11px] font-medium text-[var(--color-text-secondary)] border-t border-[var(--color-border)] pt-2">
+                        {entry.reason}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
             )}
 
             {/* Surprise Gift Section (Non-repeating cycle, zero fake voucher/auto-add) */}

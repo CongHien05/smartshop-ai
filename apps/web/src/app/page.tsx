@@ -45,15 +45,25 @@ function ProductCardTile({ product }: { product: (typeof MOCK_PRODUCT_CARDS)[0] 
     }
   }
 
+  const [heartAnimated, setHeartAnimated] = useState(false);
+
+  function handleHeartClick() {
+    toggleWishlist(product.id, product.name);
+    setHeartAnimated(true);
+    setTimeout(() => setHeartAnimated(false), 240);
+  }
+
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
       {/* Sibling top-right wishlist button — never nested inside Link */}
       <button
         type="button"
-        onClick={() => toggleWishlist(product.id, product.name)}
+        onClick={handleHeartClick}
         aria-label={saved ? `Bỏ lưu ${product.name}` : `Lưu ${product.name}`}
         aria-pressed={saved}
         className={`absolute top-2.5 right-2.5 z-10 flex h-9 w-9 items-center justify-center rounded-full border transition active:scale-95 ${
+          heartAnimated ? 'heart-pop' : ''
+        } ${
           saved
             ? 'border-[var(--color-saved)]/25 bg-[var(--color-saved-bg)] text-[var(--color-saved)]'
             : 'border-black/5 bg-white/90 text-[var(--color-muted)] hover:text-[var(--color-saved)]'
@@ -220,8 +230,14 @@ function EditorialHero({ isNoel, reducedMotion }: { isNoel: boolean; reducedMoti
 }
 
 export default function HomePage() {
-  const { isNoel, effectiveReducedMotion, lastRemovedWishlistId, undoLastWishlistRemoval } =
-    useWebNoel();
+  const {
+    isNoel,
+    effectiveReducedMotion,
+    lastRemovedWishlistId,
+    undoLastWishlistRemoval,
+    recentlyViewedIds,
+    clearRecentlyViewed,
+  } = useWebNoel();
 
   const [budgetId, setBudgetId] = useState<(typeof BUDGET_CHIPS)[number]['id']>('all');
   const [categoryId, setCategoryId] = useState('');
@@ -474,6 +490,63 @@ export default function HomePage() {
               </p>
             )}
           </section>
+
+          {/* Recently Viewed Section (max 10, unique, clearable, scoped by mode + account) */}
+          {recentlyViewedIds.length > 0 && (() => {
+            const recentList = recentlyViewedIds
+              .map((rid) => MOCK_PRODUCT_CARDS.find((p) => p.id === rid))
+              .filter((p): p is (typeof MOCK_PRODUCT_CARDS)[number] => Boolean(p));
+            if (recentList.length === 0) return null;
+            return (
+              <section aria-labelledby="recent-heading" className="pt-1">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div>
+                    <h2
+                      id="recent-heading"
+                      className="font-display text-2xl font-normal text-[var(--color-text)]"
+                    >
+                      Sản phẩm vừa xem ({recentList.length})
+                    </h2>
+                    <p className="text-xs text-[var(--color-muted)] mt-0.5">
+                      Lưu cục bộ tối đa 10 sản phẩm theo tài khoản hiện tại.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearRecentlyViewed}
+                    className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--color-muted)] hover:text-red-600 transition"
+                  >
+                    Xóa lịch sử
+                  </button>
+                </div>
+                <div className="flex gap-3 overflow-x-auto pb-2">
+                  {recentList.map((item) => (
+                    <Link
+                      key={item.id}
+                      href={`/san-pham/${item.id}`}
+                      className="group flex items-center gap-3 shrink-0 w-64 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-2xs hover:border-[var(--color-primary)]/40 transition"
+                    >
+                      <ProductPhoto
+                        productId={item.id}
+                        productName={item.name}
+                        imageUrl={item.thumbnail_url}
+                        className="w-14 h-14 rounded-xl shrink-0"
+                        imgClassName="p-1.5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[var(--color-text)] line-clamp-2 group-hover:text-[var(--color-primary)]">
+                          {item.name}
+                        </p>
+                        <p className="mt-1 text-xs font-bold text-[var(--color-primary)]">
+                          {formatVND(item.price_amount)}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Video Shopping Strip */}
           <section aria-labelledby="video-preview-heading" className="pt-2">

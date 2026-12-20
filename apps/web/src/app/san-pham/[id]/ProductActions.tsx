@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ProductDetail } from '@/lib/types';
@@ -26,7 +26,13 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
     compareIds,
     toggleCompareId,
   } = useWebCommerce();
-  const { isWishlisted, toggleWishlist, addProductToGiftBox } = useWebNoel();
+  const { isWishlisted, toggleWishlist, addProductToGiftBox, recordRecentlyViewed } = useWebNoel();
+
+  useEffect(() => {
+    if (product?.id) {
+      recordRecentlyViewed(product.id);
+    }
+  }, [product?.id, recordRecentlyViewed]);
 
   const isLoggedIn = DEMO_MODE;
   const existingCartItem = cartItems.find((i) => i.product_id === product.id);

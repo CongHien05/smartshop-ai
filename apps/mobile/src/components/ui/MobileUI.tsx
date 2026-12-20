@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Animated,
   View,
   Text,
   Image,
@@ -12,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { LAYOUT_MAX_WIDTH, type LayoutContainerKind } from '@/lib/ui/responsive';
+import { isRealModeConfigured } from '@/lib/api/routing';
 import { resolveProductImageSource } from '@/lib/noel/demo-media';
 import { useNoel } from '@/lib/noel/noel-store';
 import { formatVND } from '@/lib/utils';
@@ -173,7 +175,7 @@ export function ProductVisual({
   productId,
   categoryId,
   imageUrl,
-  isDemoMode = true,
+  isDemoMode,
   size = 54,
   iconSize = 26,
   borderRadius = Radius.md,
@@ -188,7 +190,12 @@ export function ProductVisual({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const spec = getProductVisualSpec(productId, categoryId);
-  const resolved = resolveProductImageSource({ productId, imageUrl, isDemoMode });
+  const effectiveIsDemo = isDemoMode ?? !isRealModeConfigured();
+  const resolved = resolveProductImageSource({
+    productId,
+    imageUrl,
+    isDemoMode: effectiveIsDemo,
+  });
 
   if (resolved.source && !imgFailed) {
     return (
@@ -502,7 +509,7 @@ export function ProductCardView({
   onQuickAdd,
   widthStyle,
   thumbHeight,
-  isDemoMode = true,
+  isDemoMode,
 }: {
   product: ProductCard;
   categoryName?: string;
@@ -515,18 +522,37 @@ export function ProductCardView({
   isDemoMode?: boolean;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const { palette, isNoel, isWishlisted, toggleWishlist } = useNoel();
+  const [heartScale] = useState(() => new Animated.Value(1));
+  const {
+    isDemoMode: storeIsDemoMode,
+    palette,
+    isNoel,
+    effectiveReducedMotion,
+    isWishlisted,
+    toggleWishlist,
+  } = useNoel();
+  const effectiveIsDemo = isDemoMode ?? storeIsDemoMode;
   const spec = getProductVisualSpec(product.id, product.category_id);
   const resolvedImg = resolveProductImageSource({
     productId: product.id,
     imageUrl: product.thumbnail_url,
-    isDemoMode,
+    isDemoMode: effectiveIsDemo,
   });
   const saved = isWishlisted(product.id);
   const thumbSizeStyle: ViewStyle =
     typeof thumbHeight === 'number' && thumbHeight > 0
       ? { height: thumbHeight, maxHeight: 196 }
       : { height: 156, maxHeight: 196 };
+
+  const handleHeartPress = () => {
+    toggleWishlist(product.id, product.name);
+    if (!effectiveReducedMotion) {
+      Animated.sequence([
+        Animated.timing(heartScale, { toValue: 1.24, duration: 95, useNativeDriver: false }),
+        Animated.timing(heartScale, { toValue: 1, duration: 110, useNativeDriver: false }),
+      ]).start();
+    }
+  };
 
   return (
     <View
@@ -609,7 +635,7 @@ export function ProductCardView({
         </TouchableOpacity>
 
         <TouchableOpacity
-          onPress={() => toggleWishlist(product.id, product.name)}
+          onPress={handleHeartPress}
           activeOpacity={0.85}
           hitSlop={4}
           accessibilityRole="button"
@@ -625,11 +651,13 @@ export function ProductCardView({
             },
           ]}
         >
-          <Ionicons
-            name={saved ? 'heart' : 'heart-outline'}
-            size={18}
-            color={saved ? palette.saved : palette.primary}
-          />
+          <Animated.View style={{ transform: [{ scale: heartScale }] }}>
+            <Ionicons
+              name={saved ? 'heart' : 'heart-outline'}
+              size={18}
+              color={saved ? palette.saved : palette.primary}
+            />
+          </Animated.View>
         </TouchableOpacity>
       </View>
 
@@ -762,12 +790,42 @@ export function EmptyStateView({
 }
 
 export function DemoBanner() {
+  if (isRealModeConfigured()) return null;
   return (
     <View style={styles.demoBanner}>
       <View style={styles.demoDot} />
       <Text style={styles.demoBannerText}>Chế độ Demo · Dữ liệu mô phỏng cục bộ</Text>
       <View style={styles.demoTagMini}>
-        <Text style={styles.demoTagMiniText}>V6.2</Text>
+        <Text style={styles.demoTagMiniText}>V7.1</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Content-sized skeleton placeholder matching ProductCardView geometry cleanly. */
+export function ProductCardSkeleton({
+  widthStyle,
+  thumbHeight = 156,
+}: {
+  widthStyle?: ViewStyle;
+  thumbHeight?: number;
+}) {
+  return (
+    <View
+      style={[
+        styles.productCard,
+        { backgroundColor: '#FFFFFF', borderColor: '#E2DED4' },
+        widthStyle,
+      ]}
+    >
+      <View style={{ height: thumbHeight, backgroundColor: '#EFECE5', width: '100%' }} />
+      <View style={{ padding: 12, gap: 8 }}>
+        <View style={{ height: 14, width: '88%', borderRadius: 6, backgroundColor: '#EFECE5' }} />
+        <View style={{ height: 14, width: '62%', borderRadius: 6, backgroundColor: '#EFECE5' }} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+          <View style={{ height: 16, width: 78, borderRadius: 6, backgroundColor: '#E5E1D8' }} />
+          <View style={{ height: 34, width: 34, borderRadius: 99, backgroundColor: '#E5E1D8' }} />
+        </View>
       </View>
     </View>
   );

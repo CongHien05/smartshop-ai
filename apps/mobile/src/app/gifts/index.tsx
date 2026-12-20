@@ -27,6 +27,7 @@ import {
   type GiftRecipientId,
   type GiftRecommendationItem,
 } from '@/lib/noel/gift-engine';
+import { buildGiftComparisonEntries } from '@/lib/noel/gift-batch-add';
 import { NOEL_MOTION_MS } from '@/lib/noel/theme-season';
 import { ProductVisual } from '@/components/ui/MobileUI';
 import { LAYOUT_MAX_WIDTH } from '@/lib/ui/responsive';
@@ -34,8 +35,10 @@ import { formatVND } from '@/lib/utils';
 import { Radius, Shadows, Spacing } from '@/theme/tokens';
 
 export default function GiftFinderScreen() {
-  const { catalogProducts } = useAppStore();
+  const { savedCompareIds, toggleCompareProduct, setCompareIds, showToast } = useAppStore();
   const {
+    isDemoMode,
+    activeGiftCatalog,
     palette,
     isNoel,
     effectiveReducedMotion,
@@ -73,23 +76,62 @@ export default function GiftFinderScreen() {
   const finderResult = useMemo(
     () =>
       findGiftRecommendations({
-        products: catalogProducts,
+        products: activeGiftCatalog,
         interests,
         budgetVnd: effectiveBudget,
         limit: 3,
       }),
-    [catalogProducts, interests, effectiveBudget]
+    [activeGiftCatalog, interests, effectiveBudget]
   );
 
   const boxSuggestion = useMemo(
     () =>
       suggestGiftBox({
-        products: catalogProducts,
+        products: activeGiftCatalog,
         interests,
         budgetVnd: effectiveBudget,
       }),
-    [catalogProducts, interests, effectiveBudget]
+    [activeGiftCatalog, interests, effectiveBudget]
   );
+
+  const giftCompareEntries = useMemo(() => {
+    const selectedFromCatalog = savedCompareIds
+      .map((id) => activeGiftCatalog.find((p) => p.id === id))
+      .filter((p): p is (typeof activeGiftCatalog)[number] => Boolean(p))
+      .slice(0, 3);
+    if (selectedFromCatalog.length >= 2) {
+      return buildGiftComparisonEntries({
+        products: selectedFromCatalog,
+        interests,
+        budgetVnd: effectiveBudget,
+      });
+    }
+    return buildGiftComparisonEntries({
+      products: finderResult.items.map((i) => i.product),
+      interests,
+      budgetVnd: effectiveBudget,
+    });
+  }, [activeGiftCatalog, effectiveBudget, finderResult.items, interests, savedCompareIds]);
+
+  const handleToggleGiftCompare = (productId: string, name: string) => {
+    const res = toggleCompareProduct(productId);
+    if (res.limitReached) {
+      showToast('Tối đa 4 sản phẩm trong danh sách So sánh.', 'warning');
+    } else {
+      showToast(
+        res.added ? `Đã chọn "${name}" để so sánh` : `Đã bỏ "${name}" khỏi so sánh`,
+        'info'
+      );
+    }
+  };
+
+  const handleOpenFullCompare = () => {
+    const ids = giftCompareEntries.map((e) => e.product.id).slice(0, 3);
+    if (ids.length >= 2) {
+      setCompareIds(ids);
+    }
+    router.push('/research/compare');
+  };
 
   const toggleInterest = (id: GiftInterestId) => {
     setInterests((prev) =>
@@ -145,7 +187,7 @@ export default function GiftFinderScreen() {
       Animated.timing(revealAnim, {
         toValue: 1,
         duration: NOEL_MOTION_MS.giftOpen,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }).start();
     }
   };
@@ -471,6 +513,7 @@ export default function GiftFinderScreen() {
                 <View style={{ gap: 12 }}>
                   {finderResult.items.map((item) => {
                     const saved = isWishlisted(item.product.id);
+                    const inCompare = savedCompareIds.includes(item.product.id);
                     return (
                       <View
                         key={item.product.id}
@@ -484,6 +527,7 @@ export default function GiftFinderScreen() {
                           productId={item.product.id}
                           categoryId={item.product.category_id}
                           imageUrl={item.product.thumbnail_url}
+                          isDemoMode={isDemoMode}
                           size={72}
                           borderRadius={Radius.md}
                         />
@@ -506,6 +550,27 @@ export default function GiftFinderScreen() {
                               <Ionicons name="gift-outline" size={14} color={palette.onPrimary} />
                               <Text style={[styles.smallPrimaryText, { color: palette.onPrimary }]}>
                                 Ghép hộp
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => handleToggleGiftCompare(item.product.id, item.product.name)}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: inCompare }}
+                              style={[
+                                styles.smallOutlineBtn,
+                                {
+                                  borderColor: inCompare ? palette.ai : palette.line,
+                                  backgroundColor: inCompare ? palette.aiBg : palette.surface,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.smallOutlineText,
+                                  { color: inCompare ? palette.ai : palette.ink },
+                                ]}
+                              >
+                                {inCompare ? '✓ So sánh' : 'So sánh'}
                               </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
@@ -532,6 +597,87 @@ export default function GiftFinderScreen() {
                       </View>
                     );
                   })}
+                </View>
+              )}
+
+              {/* Gift Comparison Card (up to 3 items, real catalog attributes only, reuses Compare system) */}
+              {giftCompareEntries.length >= 2 && (
+                <View
+                  style={[
+                    styles.compareCard,
+                    { backgroundColor: palette.surface, borderColor: palette.line },
+                    Shadows.card,
+                  ]}
+                >
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.surpriseTitle, { color: palette.ink }]}>
+                        So sánh nhanh ({giftCompareEntries.length} món)
+                      </Text>
+                      <Text style={[styles.surpriseSub, { color: palette.muted }]}>
+                        Đối chiếu giá, thông số catalog thật và độ phù hợp ngân sách — không dùng chỉ số giả.
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={handleOpenFullCompare}
+                      accessibilityRole="button"
+                      style={[styles.smallOutlineBtn, { borderColor: palette.primary }]}
+                    >
+                      <Text style={[styles.smallOutlineText, { color: palette.primary }]}>
+                        Bảng đầy đủ →
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                    {giftCompareEntries.map((entry) => (
+                      <View
+                        key={entry.product.id}
+                        style={[styles.compareCol, { backgroundColor: palette.page, borderColor: palette.line }]}
+                      >
+                        <ProductVisual
+                          productId={entry.product.id}
+                          categoryId={entry.product.category_id}
+                          imageUrl={entry.product.thumbnail_url}
+                          isDemoMode={isDemoMode}
+                          size={56}
+                          borderRadius={Radius.md}
+                        />
+                        <Text style={[styles.compareColTitle, { color: palette.ink }]} numberOfLines={2}>
+                          {entry.product.name}
+                        </Text>
+                        <Text style={[styles.compareColPrice, { color: palette.primary }]}>
+                          {formatVND(entry.product.price_amount)}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.compareBadgeText,
+                            {
+                              color:
+                                entry.budgetFitStatus === 'over' ? palette.saved : palette.primary,
+                            },
+                          ]}
+                        >
+                          {entry.budgetFitLabel}
+                        </Text>
+                        <Text style={[styles.compareSpecLine, { color: palette.muted }]}>
+                          Tình trạng: {entry.product.in_stock ? 'Còn hàng' : 'Hết hàng'}
+                        </Text>
+                        {entry.specEntries.slice(0, 3).map((sp) => (
+                          <Text
+                            key={sp.key}
+                            style={[styles.compareSpecLine, { color: palette.muted }]}
+                            numberOfLines={1}
+                          >
+                            • {sp.key}: {sp.value}
+                          </Text>
+                        ))}
+                        <Text style={[styles.compareReasonLine, { color: palette.ink }]} numberOfLines={2}>
+                          {entry.reason}
+                        </Text>
+                      </View>
+                    ))}
+                  </ScrollView>
                 </View>
               )}
 
@@ -816,13 +962,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 38,
-    paddingHorizontal: 13,
+    minHeight: 44,
+    paddingHorizontal: 14,
     borderRadius: Radius.pill,
   },
   smallPrimaryText: { fontSize: 12, fontWeight: '800' },
   smallOutlineBtn: {
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: 13,
     borderRadius: Radius.pill,
     borderWidth: 1,
@@ -831,13 +977,31 @@ const styles = StyleSheet.create({
   },
   smallOutlineText: { fontSize: 12, fontWeight: '700' },
   heartPill: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  compareCard: {
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    padding: 16,
+    gap: 12,
+  },
+  compareCol: {
+    width: 190,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: 12,
+    gap: 5,
+  },
+  compareColTitle: { fontSize: 13, fontWeight: '700', lineHeight: 17 },
+  compareColPrice: { fontSize: 14, fontWeight: '900' },
+  compareBadgeText: { fontSize: 11, fontWeight: '700' },
+  compareSpecLine: { fontSize: 11, lineHeight: 16 },
+  compareReasonLine: { fontSize: 11, fontWeight: '600', lineHeight: 16, marginTop: 2 },
   surpriseBox: {
     borderRadius: Radius.xl,
     borderWidth: 1,

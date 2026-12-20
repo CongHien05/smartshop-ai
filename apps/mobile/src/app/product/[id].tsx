@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -82,13 +82,25 @@ export default function ProductDetailScreen() {
     cartItems,
     showToast,
   } = useAppStore();
-  const { palette, isWishlisted, toggleWishlist, addProductToGiftBox } = useNoel();
+  const {
+    palette,
+    isWishlisted,
+    toggleWishlist,
+    addProductToGiftBox,
+    recordRecentlyViewed,
+  } = useNoel();
   const [qty, setQty] = useState(1);
   const [buyNowConflictOpen, setBuyNowConflictOpen] = useState(false);
   const [buyNowBusy, setBuyNowBusy] = useState(false);
   const buyNowLockRef = useRef(false);
 
   const product = allCatalogProducts.find((p) => p.id === id);
+
+  useEffect(() => {
+    if (product?.id) {
+      recordRecentlyViewed(product.id);
+    }
+  }, [product?.id, recordRecentlyViewed]);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const existingCartItem = product
     ? cartItems.find((i) => i.product_id === product.id)

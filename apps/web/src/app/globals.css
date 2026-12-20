@@ -273,6 +273,16 @@ body {
   animation: giftReveal var(--duration-gift) var(--ease-default) forwards;
 }
 
+@keyframes heartPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+.heart-pop {
+  animation: heartPop 200ms var(--ease-spring);
+}
+
 .demo-banner {
   background: linear-gradient(90deg, #4F46E5, #7C3AED);
   color: white;

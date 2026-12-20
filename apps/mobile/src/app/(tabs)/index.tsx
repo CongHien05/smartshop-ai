@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -60,12 +61,15 @@ export default function HomeScreen() {
     resetHomeFilterState,
   } = useAppStore();
   const {
+    isDemoMode,
     palette,
     isNoel,
     effectiveReducedMotion,
     wishlistIds,
     lastRemovedWishlistId,
     undoLastWishlistRemoval,
+    recentlyViewedIds,
+    clearRecentlyViewed,
     giftBox,
   } = useNoel();
 
@@ -123,12 +127,12 @@ export default function HomeScreen() {
       Animated.timing(sparkleOpacity, {
         toValue: 0.45,
         duration: Math.round(NOEL_MOTION_MS.heroSparkle / 2),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }),
       Animated.timing(sparkleOpacity, {
         toValue: 1,
         duration: Math.round(NOEL_MOTION_MS.heroSparkle / 2),
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== 'web',
       }),
     ]);
     anim.start();
@@ -928,6 +932,61 @@ export default function HomeScreen() {
               );
             })}
           </ScrollView>
+
+          {/* Recently Viewed Strip (max 10, unique, clearable, scoped by mode + account) */}
+          {recentlyViewedIds.length > 0 && (() => {
+            const recentProducts = recentlyViewedIds
+              .map((rid) => catalogProducts.find((p) => p.id === rid))
+              .filter((p): p is (typeof catalogProducts)[number] => Boolean(p));
+            if (recentProducts.length === 0) return null;
+            return (
+              <>
+                <SectionHeader
+                  title={`Sản phẩm vừa xem (${recentProducts.length})`}
+                  subtitle="Lưu cục bộ theo tài khoản hiện tại"
+                  actionLabel="Xóa lịch sử"
+                  onAction={clearRecentlyViewed}
+                />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.recStrip}
+                >
+                  {recentProducts.map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      activeOpacity={0.88}
+                      onPress={() => router.push(`/product/${item.id}`)}
+                      style={[
+                        styles.recCard,
+                        { backgroundColor: palette.surface, borderColor: palette.line },
+                        Shadows.card,
+                      ]}
+                    >
+                      <View style={styles.recTopRow}>
+                        <ProductVisual
+                          productId={item.id}
+                          categoryId={item.category_id}
+                          imageUrl={item.thumbnail_url}
+                          isDemoMode={isDemoMode}
+                          size={46}
+                          borderRadius={Radius.md}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.recName, { color: palette.ink }]} numberOfLines={2}>
+                            {item.name}
+                          </Text>
+                          <Text style={[styles.recPrice, { color: palette.primary }]}>
+                            {formatVND(item.price_amount)}
+                          </Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </>
+            );
+          })()}
 
           {/* Explainable Personalized Strip */}
           <SectionHeader

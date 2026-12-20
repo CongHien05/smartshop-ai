@@ -18,6 +18,10 @@ import {
   evaluateGiftBoxMetrics,
   validateBudgetVndInput,
 } from '@/lib/noel/gift-engine';
+import {
+  groupGiftBoxItemsBySeller,
+  type GiftBoxBatchAddResult,
+} from '@/lib/noel/gift-batch-add';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { ProductVisual } from '@/components/ui/MobileUI';
 import { LAYOUT_MAX_WIDTH } from '@/lib/ui/responsive';
@@ -25,8 +29,10 @@ import { formatVND } from '@/lib/utils';
 import { Radius, Shadows, Spacing } from '@/theme/tokens';
 
 export default function GiftBoxBuilderScreen() {
-  const { catalogProducts, cartItems, addToCart, showToast } = useAppStore();
+  const { cartItems, showToast } = useAppStore();
   const {
+    isDemoMode,
+    activeGiftCatalog,
     palette,
     isNoel,
     giftBox,
@@ -36,6 +42,7 @@ export default function GiftBoxBuilderScreen() {
     swapGiftBoxItem,
     undoGiftBox,
     acknowledgeGiftBoxPriceSync,
+    addGiftBoxItemsToCart,
     toggleWishlist,
     isWishlisted,
   } = useNoel();
@@ -45,8 +52,7 @@ export default function GiftBoxBuilderScreen() {
   const [budgetErr, setBudgetErr] = useState<string | null>(null);
   const [confirmOverBudget, setConfirmOverBudget] = useState(false);
   const [confirmPriceChange, setConfirmPriceChange] = useState(false);
-  const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
-  const [failedAddIds, setFailedAddIds] = useState<string[]>([]);
+  const [batchResult, setBatchResult] = useState<GiftBoxBatchAddResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
 
@@ -54,21 +60,30 @@ export default function GiftBoxBuilderScreen() {
     () =>
       evaluateGiftBoxMetrics({
         productIds: giftBox.productIds,
-        products: catalogProducts,
+        products: activeGiftCatalog,
         budgetVnd: giftBox.budgetVnd,
         priceSnapshot: giftBox.priceSnapshot,
       }),
-    [giftBox.productIds, catalogProducts, giftBox.budgetVnd, giftBox.priceSnapshot]
+    [giftBox.productIds, activeGiftCatalog, giftBox.budgetVnd, giftBox.priceSnapshot]
+  );
+
+  const sellerGroups = useMemo(
+    () =>
+      groupGiftBoxItemsBySeller({
+        items: metrics.items,
+        resolveShopName: (shopId) =>
+          MOCK_SHOPS.find((s) => s.id === shopId)?.name ?? shopId,
+      }),
+    [metrics.items]
   );
 
   const shopLabel = useMemo(() => {
-    if (metrics.shopIds.length === 0) return 'Chưa có sản phẩm trong hộp';
-    if (metrics.sameShop) {
-      const s = MOCK_SHOPS.find((x) => x.id === metrics.shopIds[0]);
-      return `${metrics.items.length} món từ ${s?.name ?? metrics.shopIds[0]}`;
+    if (sellerGroups.length === 0) return 'Chưa có sản phẩm trong hộp';
+    if (sellerGroups.length === 1) {
+      return `${metrics.items.length} món từ ${sellerGroups[0].shopName}`;
     }
-    return `${metrics.items.length} món từ ${metrics.shopIds.length} cửa hàng (nhóm riêng theo cửa hàng khi thanh toán)`;
-  }, [metrics.items.length, metrics.sameShop, metrics.shopIds]);
+    return `${metrics.items.length} món từ ${sellerGroups.length} cửa hàng (nhóm riêng theo cửa hàng khi thanh toán)`;
+  }, [metrics.items.length, sellerGroups]);
 
   const progressRatio =
     giftBox.budgetVnd && giftBox.budgetVnd > 0
@@ -87,16 +102,26 @@ export default function GiftBoxBuilderScreen() {
     setConfirmOverBudget(false);
   };
 
+  const handleSwapProduct = (targetId: string) => {
+    swapGiftBoxItem(targetId);
+    setConfirmOverBudget(false);
+    setBatchResult(null);
+  };
+
   const handleSwapLast = () => {
     const targetId = metrics.items[metrics.items.length - 1]?.id ?? giftBox.productIds[0];
     if (!targetId) return;
-    swapGiftBoxItem(targetId);
-    setConfirmOverBudget(false);
-    setBatchFeedback(null);
+    handleSwapProduct(targetId);
   };
 
   const handleAddBoxToCart = (onlyIds?: string[]) => {
     if (submitLockRef.current || submitting) return;
+
+    if (!isDemoMode && activeGiftCatalog.length === 0) {
+      showToast('Chế độ Real API chưa có danh mục thật để thêm hộp quà.', 'warning');
+      return;
+    }
+
     const targets = onlyIds
       ? metrics.items.filter((p) => onlyIds.includes(p.id))
       : metrics.items;
@@ -106,12 +131,12 @@ export default function GiftBoxBuilderScreen() {
       return;
     }
 
-    if (metrics.priceChangedIds.length > 0 && !confirmPriceChange) {
+    if (!onlyIds && metrics.priceChangedIds.length > 0 && !confirmPriceChange) {
       setConfirmPriceChange(true);
       return;
     }
 
-    if (metrics.isOverBudget && !confirmOverBudget) {
+    if (!onlyIds && metrics.isOverBudget && !confirmOverBudget) {
       setConfirmOverBudget(true);
       return;
     }
@@ -120,36 +145,13 @@ export default function GiftBoxBuilderScreen() {
     setSubmitting(true);
     setConfirmOverBudget(false);
     setConfirmPriceChange(false);
-    acknowledgeGiftBoxPriceSync();
 
-    const succeeded: string[] = [];
-    const failed: { id: string; name: string; reason: string }[] = [];
-
-    for (const prod of targets) {
-      const existingQty = cartItems.find((ci) => ci.product_id === prod.id)?.quantity ?? 0;
-      if (existingQty >= 10) {
-        failed.push({ id: prod.id, name: prod.name, reason: 'Đã đạt trần 10 sản phẩm trong giỏ' });
-        continue;
-      }
-      if (!prod.in_stock) {
-        failed.push({ id: prod.id, name: prod.name, reason: 'Sản phẩm tạm hết hàng' });
-        continue;
-      }
-      addToCart(prod, 1);
-      succeeded.push(prod.name);
+    if (!onlyIds && metrics.priceChangedIds.length > 0) {
+      acknowledgeGiftBoxPriceSync();
     }
 
-    if (failed.length > 0) {
-      setFailedAddIds(failed.map((f) => f.id));
-      setBatchFeedback(
-        `Đã thêm ${succeeded.length} món. Không thể thêm ${failed.length} món: ${failed.map((f) => `${f.name} (${f.reason})`).join('; ')}.`
-      );
-    } else {
-      setFailedAddIds([]);
-      setBatchFeedback(
-        `Đã thêm ${succeeded.length} món vào giỏ hàng hiện tại (${metrics.sameShop ? 'cùng cửa hàng, có thể đặt chung' : 'sẽ nhóm riêng theo từng cửa hàng'}).`
-      );
-    }
+    const res = addGiftBoxItemsToCart(onlyIds);
+    setBatchResult(res);
 
     setTimeout(() => {
       submitLockRef.current = false;
@@ -179,7 +181,10 @@ export default function GiftBoxBuilderScreen() {
           <Text style={[styles.topTitle, { color: palette.ink }]}>Hộp quà</Text>
           {canUndoGiftBox ? (
             <TouchableOpacity
-              onPress={undoGiftBox}
+              onPress={() => {
+                undoGiftBox();
+                setBatchResult(null);
+              }}
               accessibilityRole="button"
               accessibilityLabel="Hoàn tác thay đổi hộp quà"
               style={[styles.undoPill, { backgroundColor: palette.surface, borderColor: palette.line }]}
@@ -200,16 +205,28 @@ export default function GiftBoxBuilderScreen() {
         </View>
 
         <ScrollView contentContainerStyle={styles.content}>
+          {/* Real Mode Honest Notice */}
+          {!isDemoMode && activeGiftCatalog.length === 0 && (
+            <View style={[styles.alertCard, { backgroundColor: palette.warmBannerBg, borderColor: palette.warmBannerBorder }]}>
+              <Ionicons name="cloud-offline-outline" size={18} color={palette.ink} />
+              <Text style={[styles.alertText, { color: palette.ink }]}>
+                Chế độ Real API chưa có danh mục sản phẩm thật cho Hộp quà. Hệ thống không dùng dữ liệu Demo để mua hàng.
+              </Text>
+            </View>
+          )}
+
           {/* Editorial Title & Shop Scope */}
           <View style={{ gap: 4 }}>
             <Text style={[styles.editorialTitle, { color: palette.ink }]}>{giftBox.title}</Text>
             <Text style={[styles.subCaption, { color: palette.muted }]}>{shopLabel}</Text>
           </View>
 
-          {/* Deep Pine Budget Card (matching mobile.webp middle frame) */}
+          {/* Smart Gift Preview + Deep Pine Budget Card */}
           <View style={[styles.budgetCard, { backgroundColor: palette.heroSurface }, Shadows.card]}>
             <View style={styles.rowBetween}>
-              <Text style={[styles.budgetLabel, { color: palette.heroGold }]}>Ngân sách của bạn</Text>
+              <Text style={[styles.budgetLabel, { color: palette.heroGold }]}>
+                Xem nhanh hộp quà ({metrics.items.length} món)
+              </Text>
               <TouchableOpacity
                 onPress={() => {
                   setBudgetInput(giftBox.budgetVnd ? String(giftBox.budgetVnd) : '');
@@ -224,16 +241,60 @@ export default function GiftBoxBuilderScreen() {
               </TouchableOpacity>
             </View>
 
-            <View style={styles.budgetNumbersRow}>
-              <Text style={[styles.budgetSpent, { color: palette.heroInk }]}>
-                {formatVND(metrics.totalVnd)}
-              </Text>
-              {giftBox.budgetVnd !== null && (
-                <Text style={[styles.budgetCap, { color: 'rgba(255,251,242,0.72)' }]}>
-                  {' '}/ {formatVND(giftBox.budgetVnd)}
+            {/* Layered stacked product studio preview */}
+            {metrics.items.length > 0 && (
+              <View style={styles.previewStackRow}>
+                <View style={styles.layeredThumbs}>
+                  {metrics.items.slice(0, 3).map((prod, idx) => (
+                    <View
+                      key={prod.id}
+                      style={[
+                        styles.layeredThumbFrame,
+                        idx > 0 && { marginLeft: -14 },
+                        { zIndex: 3 - idx },
+                      ]}
+                    >
+                      <ProductVisual
+                        productId={prod.id}
+                        categoryId={prod.category_id}
+                        imageUrl={prod.thumbnail_url}
+                        isDemoMode={isDemoMode}
+                        size={52}
+                        borderRadius={Radius.md}
+                      />
+                    </View>
+                  ))}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.budgetNumbersRow}>
+                    <Text style={[styles.budgetSpent, { color: palette.heroInk }]}>
+                      {formatVND(metrics.totalVnd)}
+                    </Text>
+                    {giftBox.budgetVnd !== null && (
+                      <Text style={[styles.budgetCap, { color: 'rgba(255,251,242,0.72)' }]}>
+                        {' '}/ {formatVND(giftBox.budgetVnd)}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={styles.previewShopMini}>
+                    {sellerGroups.length} cửa hàng · {metrics.items.length} sản phẩm còn hàng
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {metrics.items.length === 0 && (
+              <View style={styles.budgetNumbersRow}>
+                <Text style={[styles.budgetSpent, { color: palette.heroInk }]}>
+                  {formatVND(0)}
                 </Text>
-              )}
-            </View>
+                {giftBox.budgetVnd !== null && (
+                  <Text style={[styles.budgetCap, { color: 'rgba(255,251,242,0.72)' }]}>
+                    {' '}/ {formatVND(giftBox.budgetVnd)}
+                  </Text>
+                )}
+              </View>
+            )}
 
             {giftBox.budgetVnd !== null && (
               <>
@@ -298,14 +359,86 @@ export default function GiftBoxBuilderScreen() {
             <View style={[styles.alertCard, { backgroundColor: palette.warmBannerBg, borderColor: palette.warmBannerBorder }]}>
               <Ionicons name="pricetag-outline" size={18} color={palette.ink} />
               <Text style={[styles.alertText, { color: palette.ink }]}>
-                Giá sản phẩm vừa được người bán cập nhật. Vui lòng xem lại tổng tiền trước khi thêm vào giỏ.
+                Giá sản phẩm vừa được người bán cập nhật. Đổi món khác không tự xác nhận giá mới — vui lòng bấm xác nhận khi thêm vào giỏ.
               </Text>
             </View>
           )}
 
-          {/* Box items list */}
-          <View style={[styles.itemsCard, { backgroundColor: palette.surface, borderColor: palette.line }, Shadows.card]}>
-            {metrics.items.length === 0 ? (
+          {/* Structured Partial / Full Batch Add Result Panel (shown immediately above item list) */}
+          {batchResult && batchResult.status !== 'empty' && (
+            <View
+              style={[
+                styles.feedbackCard,
+                {
+                  backgroundColor:
+                    batchResult.status === 'all_succeeded' ? palette.primaryLight : palette.warmBannerBg,
+                  borderColor:
+                    batchResult.status === 'all_succeeded' ? palette.primary : palette.saved,
+                },
+              ]}
+            >
+              <Text style={[styles.feedbackHeading, { color: palette.ink }]}>
+                {batchResult.status === 'all_succeeded'
+                  ? `Đã thêm thành công ${batchResult.succeeded.length} món vào giỏ hàng`
+                  : batchResult.status === 'partial'
+                    ? `Thành công một phần (${batchResult.succeeded.length} thành công · ${batchResult.failed.length} chưa thêm được)`
+                    : `Không thể thêm ${batchResult.failed.length} món vào giỏ hàng`}
+              </Text>
+
+              {batchResult.succeeded.length > 0 && (
+                <View style={{ gap: 2, marginTop: 6 }}>
+                  <Text style={[styles.feedbackSubLabel, { color: palette.primary }]}>
+                    Đã thêm thành công:
+                  </Text>
+                  {batchResult.succeeded.map((s) => (
+                    <Text key={s.productId} style={[styles.feedbackLine, { color: palette.ink }]}>
+                      • {s.name} (+{s.addedQty}, hiện có {s.nextQty} trong giỏ)
+                    </Text>
+                  ))}
+                </View>
+              )}
+
+              {batchResult.failed.length > 0 && (
+                <View style={{ gap: 2, marginTop: 6 }}>
+                  <Text style={[styles.feedbackSubLabel, { color: palette.saved }]}>
+                    Chưa thể thêm:
+                  </Text>
+                  {batchResult.failed.map((f) => (
+                    <Text key={f.productId} style={[styles.feedbackLine, { color: palette.saved }]}>
+                      • {f.name}: {f.reasonMessage}
+                    </Text>
+                  ))}
+                </View>
+              )}
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
+                {batchResult.failed.length > 0 && (
+                  <TouchableOpacity
+                    onPress={() =>
+                      handleAddBoxToCart(batchResult.failed.map((f) => f.productId))
+                    }
+                    style={[styles.confirmSmallBtn, { backgroundColor: palette.primary }]}
+                  >
+                    <Text style={{ color: palette.onPrimary, fontWeight: '800', fontSize: 12 }}>
+                      Thử lại {batchResult.failed.length} món chưa thêm
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={() => router.push('/(tabs)/cart')}
+                  style={[styles.cancelSmallBtn, { borderColor: palette.primary, backgroundColor: palette.surface }]}
+                >
+                  <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                    Mở Giỏ hàng →
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* Seller-grouped box items list */}
+          {metrics.items.length === 0 ? (
+            <View style={[styles.itemsCard, { backgroundColor: palette.surface, borderColor: palette.line }, Shadows.card]}>
               <View style={styles.emptyBox}>
                 <Text style={[styles.emptyBoxTitle, { color: palette.ink }]}>Hộp quà đang trống</Text>
                 <Text style={[styles.emptyBoxSub, { color: palette.muted }]}>
@@ -320,67 +453,96 @@ export default function GiftBoxBuilderScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
-            ) : (
-              <>
-                {metrics.items.map((prod, idx) => {
-                  const inCartQty = cartItems.find((ci) => ci.product_id === prod.id)?.quantity ?? 0;
-                  return (
-                    <View
-                      key={prod.id}
-                      style={[
-                        styles.itemRow,
-                        idx > 0 && { borderTopWidth: 1, borderTopColor: palette.line },
-                      ]}
-                    >
-                      <TouchableOpacity
-                        onPress={() => router.push(`/product/${prod.id}`)}
-                        style={styles.itemMainTap}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Xem chi tiết ${prod.name}`}
-                      >
-                        <ProductVisual
-                          productId={prod.id}
-                          categoryId={prod.category_id}
-                          imageUrl={prod.thumbnail_url}
-                          size={60}
-                          borderRadius={Radius.md}
-                        />
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Text style={[styles.itemName, { color: palette.ink }]} numberOfLines={2}>
-                            {prod.name}
-                          </Text>
-                          <Text style={[styles.itemPrice, { color: palette.primary }]}>
-                            {formatVND(prod.price_amount)}
-                          </Text>
-                          {inCartQty > 0 ? (
-                            <Text style={[styles.inCartHint, { color: palette.muted }]}>
-                              Đang có {inCartQty} trong giỏ → sau khi thêm sẽ thành {Math.min(10, inCartQty + 1)}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => removeFromGiftBox(prod.id)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Bỏ ${prod.name} khỏi hộp quà`}
-                        style={styles.removeCircleBtn}
-                      >
-                        <Ionicons name="remove-circle-outline" size={24} color={palette.muted} />
-                      </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={{ gap: 12 }}>
+              {sellerGroups.map((group) => (
+                <View
+                  key={group.shopId}
+                  style={[styles.itemsCard, { backgroundColor: palette.surface, borderColor: palette.line }, Shadows.card]}
+                >
+                  <View style={[styles.shopGroupHeader, { backgroundColor: palette.surfaceTint, borderBottomColor: palette.line }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                      <Ionicons name="storefront-outline" size={15} color={palette.primary} />
+                      <Text style={[styles.shopGroupTitle, { color: palette.ink }]} numberOfLines={1}>
+                        {group.shopName} ({group.items.length} món)
+                      </Text>
                     </View>
-                  );
-                })}
-                <View style={[styles.shopFootRow, { borderTopColor: palette.line }]}>
-                  <Ionicons name="storefront-outline" size={15} color={palette.muted} />
-                  <Text style={[styles.shopFootText, { color: palette.muted }]}>
-                    {metrics.sameShop
-                      ? 'Cùng cửa hàng, có thể đặt chung trong một đơn'
-                      : 'Nhiều cửa hàng — thanh toán tách riêng theo từng cửa hàng'}
-                  </Text>
+                    <Text style={[styles.shopGroupSub, { color: palette.primary }]}>
+                      {formatVND(group.subtotalVnd)}
+                    </Text>
+                  </View>
+
+                  {group.items.map((prod, idx) => {
+                    const inCartQty = cartItems.find((ci) => ci.product_id === prod.id)?.quantity ?? 0;
+                    const priceChanged = metrics.priceChangedIds.includes(prod.id);
+                    return (
+                      <View
+                        key={prod.id}
+                        style={[
+                          styles.itemRow,
+                          idx > 0 && { borderTopWidth: 1, borderTopColor: palette.line },
+                        ]}
+                      >
+                        <TouchableOpacity
+                          onPress={() => router.push(`/product/${prod.id}`)}
+                          style={styles.itemMainTap}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Xem chi tiết ${prod.name}`}
+                        >
+                          <ProductVisual
+                            productId={prod.id}
+                            categoryId={prod.category_id}
+                            imageUrl={prod.thumbnail_url}
+                            isDemoMode={isDemoMode}
+                            size={60}
+                            borderRadius={Radius.md}
+                          />
+                          <View style={{ flex: 1, gap: 3 }}>
+                            <Text style={[styles.itemName, { color: palette.ink }]} numberOfLines={2}>
+                              {prod.name}
+                            </Text>
+                            <Text style={[styles.itemPrice, { color: palette.primary }]}>
+                              {formatVND(prod.price_amount)}
+                              {priceChanged ? ' · Giá mới' : ''}
+                            </Text>
+                            {inCartQty > 0 ? (
+                              <Text style={[styles.inCartHint, { color: inCartQty >= 10 ? palette.saved : palette.muted }]}>
+                                {inCartQty >= 10
+                                  ? 'Đã đạt trần 10/10 trong giỏ'
+                                  : `Đang có ${inCartQty}/10 trong giỏ`}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </TouchableOpacity>
+                        <View style={styles.itemRightActions}>
+                          <TouchableOpacity
+                            onPress={() => handleSwapProduct(prod.id)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Đổi ${prod.name}`}
+                            style={[styles.miniActionBtn, { borderColor: palette.line }]}
+                          >
+                            <Ionicons name="swap-horizontal" size={16} color={palette.primary} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => {
+                              removeFromGiftBox(prod.id);
+                              setBatchResult(null);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Bỏ ${prod.name} khỏi hộp quà`}
+                            style={styles.removeCircleBtn}
+                          >
+                            <Ionicons name="remove-circle-outline" size={22} color={palette.muted} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
                 </View>
-              </>
-            )}
-          </View>
+              ))}
+            </View>
+          )}
 
           {/* Swap one item button */}
           {metrics.items.length > 0 && (
@@ -394,7 +556,7 @@ export default function GiftBoxBuilderScreen() {
             </TouchableOpacity>
           )}
 
-          {/* Warm Gift Card Entry (matching mobile.webp middle frame) */}
+          {/* Warm Gift Card Entry */}
           <TouchableOpacity
             onPress={() => router.push('/gifts/card')}
             accessibilityRole="button"
@@ -451,31 +613,6 @@ export default function GiftBoxBuilderScreen() {
               </View>
             </View>
           )}
-
-          {/* Batch add result feedback */}
-          {batchFeedback && (
-            <View style={[styles.feedbackCard, { backgroundColor: palette.primaryLight, borderColor: palette.line }]}>
-              <Text style={[styles.feedbackText, { color: palette.ink }]}>{batchFeedback}</Text>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
-                <TouchableOpacity
-                  onPress={() => router.push('/(tabs)/cart')}
-                  style={[styles.confirmSmallBtn, { backgroundColor: palette.primary }]}
-                >
-                  <Text style={{ color: palette.onPrimary, fontWeight: '800', fontSize: 12 }}>Mở Giỏ hàng →</Text>
-                </TouchableOpacity>
-                {failedAddIds.length > 0 && (
-                  <TouchableOpacity
-                    onPress={() => handleAddBoxToCart(failedAddIds)}
-                    style={[styles.cancelSmallBtn, { borderColor: palette.primary }]}
-                  >
-                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
-                      Thử lại phần lỗi ({failedAddIds.length})
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          )}
         </ScrollView>
 
         {/* Bottom Sticky Bar */}
@@ -519,9 +656,7 @@ export default function GiftBoxBuilderScreen() {
                 { color: metrics.items.length > 0 ? palette.onPrimary : palette.muted },
               ]}
             >
-              {submitting
-                ? 'Đang thêm...'
-                : `Thêm ${metrics.items.length} món vào giỏ`}
+              {submitting ? 'Đang thêm...' : `Thêm ${metrics.items.length} món vào giỏ`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -553,8 +688,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 38,
-    paddingHorizontal: 12,
+    minHeight: 44,
+    paddingHorizontal: 14,
     borderRadius: Radius.pill,
     borderWidth: 1,
   },
@@ -572,10 +707,19 @@ const styles = StyleSheet.create({
   budgetCard: { borderRadius: Radius.xl, padding: 18, gap: 10 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   budgetLabel: { fontSize: 13, fontWeight: '700' },
-  pencilBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  pencilBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
+  previewStackRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  layeredThumbs: { flexDirection: 'row', alignItems: 'center' },
+  layeredThumbFrame: {
+    borderRadius: Radius.md,
+    borderWidth: 2,
+    borderColor: '#FFFBF2',
+    overflow: 'hidden',
+  },
+  previewShopMini: { fontSize: 12, color: 'rgba(255,251,242,0.75)', marginTop: 2 },
   budgetNumbersRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' },
-  budgetSpent: { fontSize: 26, fontWeight: '900' },
-  budgetCap: { fontSize: 15, fontWeight: '600' },
+  budgetSpent: { fontSize: 24, fontWeight: '900' },
+  budgetCap: { fontSize: 14, fontWeight: '600' },
   barTrack: {
     height: 6,
     borderRadius: Radius.pill,
@@ -587,16 +731,16 @@ const styles = StyleSheet.create({
   inlineBudgetEdit: { flexDirection: 'row', gap: 8, marginTop: 6 },
   inlineBudgetInput: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
+    borderColor: 'rgba(255,251,242,0.28)',
     paddingHorizontal: 12,
     color: '#FFFBF2',
     fontSize: 14,
   },
   inlineSaveBtn: {
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 16,
     borderRadius: Radius.md,
     alignItems: 'center',
@@ -614,12 +758,23 @@ const styles = StyleSheet.create({
   },
   alertText: { flex: 1, fontSize: 12, fontWeight: '600', lineHeight: 17 },
   itemsCard: { borderRadius: Radius.xl, borderWidth: 1, overflow: 'hidden' },
+  shopGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  shopGroupTitle: { fontSize: 12, fontWeight: '800' },
+  shopGroupSub: { fontSize: 12, fontWeight: '800' },
   emptyBox: { padding: 24, alignItems: 'center', gap: 8 },
   emptyBoxTitle: { fontSize: 16, fontWeight: '800' },
   emptyBoxSub: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
   emptyCta: {
     marginTop: 6,
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 18,
     borderRadius: Radius.pill,
     alignItems: 'center',
@@ -635,16 +790,16 @@ const styles = StyleSheet.create({
   itemName: { fontSize: 14, fontWeight: '700', lineHeight: 19 },
   itemPrice: { fontSize: 15, fontWeight: '900' },
   inCartHint: { fontSize: 11, fontWeight: '600' },
-  removeCircleBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  shopFootRow: {
-    flexDirection: 'row',
+  itemRightActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  miniActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderTopWidth: 1,
+    justifyContent: 'center',
   },
-  shopFootText: { flex: 1, fontSize: 12, fontWeight: '600' },
+  removeCircleBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   swapRowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -674,7 +829,7 @@ const styles = StyleSheet.create({
   confirmBox: { borderRadius: Radius.xl, borderWidth: 1.5, padding: 14, gap: 10 },
   confirmTitle: { fontSize: 13, fontWeight: '700', lineHeight: 19 },
   cancelSmallBtn: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: Radius.pill,
     borderWidth: 1,
@@ -682,14 +837,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   confirmSmallBtn: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 16,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  feedbackCard: { borderRadius: Radius.xl, borderWidth: 1, padding: 14 },
-  feedbackText: { fontSize: 13, fontWeight: '600', lineHeight: 19 },
+  feedbackCard: { borderRadius: Radius.xl, borderWidth: 1.5, padding: 14 },
+  feedbackHeading: { fontSize: 13, fontWeight: '800', lineHeight: 19 },
+  feedbackSubLabel: { fontSize: 12, fontWeight: '800' },
+  feedbackLine: { fontSize: 12, lineHeight: 18 },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
