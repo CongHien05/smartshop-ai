@@ -23,25 +23,29 @@ test('All 5 primary tabs exist and TabLayout prevents icon clipping', () => {
   assert.ok(layoutSrc.includes('tabBarIconStyle'), 'Must configure explicit tabBarIconStyle box');
   assert.ok(layoutSrc.includes('tabBarHideOnKeyboard: true'), 'Must hide tab bar on keyboard input');
   assert.ok(layoutSrc.includes("'Trợ lý AI'"), 'Concise Vietnamese AI tab label avoids 375px truncation');
+  assert.ok(layoutSrc.includes('getAdaptiveTabLabel'), 'Must support adaptive tab labels on small/scaled screens');
 
   const rootLayoutSrc = fs.readFileSync(path.join(APP_ROOT, '_layout.tsx'), 'utf8');
   assert.ok(rootLayoutSrc.includes('useFonts'), 'RootLayout must await Ionicons font before hiding splash');
   assert.ok(rootLayoutSrc.includes('Ionicons.font'), 'RootLayout must preload Ionicons.font');
 });
 
-test('Video player configures Android textureView, fallback asset, KeyboardAvoidingView and disables clipped FlatList', () => {
+test('Video player modular architecture configures Android textureView, fallback asset, KeyboardAvoidingView and bounded FlatList', () => {
   const videoFeedSrc = fs.readFileSync(path.join(APP_ROOT, '(tabs)', 'video.tsx'), 'utf8');
   assert.ok(videoFeedSrc.includes('removeClippedSubviews={false}'));
-  assert.ok(videoFeedSrc.includes('seekRequestKey'));
+  assert.ok(videoFeedSrc.includes('allocatePlayerSlots'));
+  assert.ok(videoFeedSrc.includes('deepLinkSeek'));
 
-  const itemSrc = fs.readFileSync(path.join(COMPONENTS_ROOT, 'video', 'NativeVideoItem.tsx'), 'utf8');
-  assert.ok(itemSrc.includes("surfaceType={Platform.OS === 'android' ? 'textureView' : undefined}"));
-  assert.ok(itemSrc.includes('replaceAsync'));
-  assert.ok(itemSrc.includes('KeyboardAvoidingView'));
-  assert.ok(itemSrc.includes('mountedRef'));
-  assert.ok(itemSrc.includes('isActiveRef'));
-  assert.ok(itemSrc.includes('demo-cc0-fallback.mp4'));
-  assert.ok(itemSrc.includes("width: '100%', height: '100%'"));
+  const surfaceSrc = fs.readFileSync(path.join(COMPONENTS_ROOT, 'video', 'VideoPlayerSurface.tsx'), 'utf8');
+  assert.ok(surfaceSrc.includes("surfaceType={Platform.OS === 'android' ? 'textureView' : undefined}"));
+  assert.ok(surfaceSrc.includes('replaceAsync'));
+  assert.ok(surfaceSrc.includes('mountedRef'));
+  assert.ok(surfaceSrc.includes('onFirstFrameRender'));
+  assert.ok(surfaceSrc.includes('demo-cc0-fallback.mp4'));
+  assert.ok(surfaceSrc.includes("width: '100%'") && surfaceSrc.includes("height: '100%'"));
+
+  const sheetSrc = fs.readFileSync(path.join(COMPONENTS_ROOT, 'video', 'VideoEvidenceSheet.tsx'), 'utf8');
+  assert.ok(sheetSrc.includes('KeyboardAvoidingView'));
 });
 
 test('AI Shopping defaults FairFeed controls inside collapsible modal for clean mobile hierarchy', () => {
@@ -55,6 +59,7 @@ test('All form screens apply KeyboardAvoidingView and non-tab detail screens app
     ['auth', 'login.tsx'],
     ['auth', 'register.tsx'],
     ['auth', 'forgot-password.tsx'],
+    ['auth', 'reset-password.tsx'],
     ['checkout', 'index.tsx'],
     ['account', 'addresses.tsx'],
     ['seller', 'index.tsx'],

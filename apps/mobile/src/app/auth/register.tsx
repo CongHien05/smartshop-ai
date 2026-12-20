@@ -18,19 +18,39 @@ import { validateRegistration } from '@/lib/validation/auth-validation';
 import { AppButton, StatusBadge } from '@/components/ui/MobileUI';
 
 export default function RegisterScreen() {
-  const { signInDemo, showToast } = useAppStore();
+  const { signUp, showToast } = useAppStore();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [confirmationSent, setConfirmationSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleRegister = async () => {
     const err = validateRegistration({ name, email, password, confirm });
     setError(err);
     if (err) return;
-    showToast('Đăng ký Demo: chưa tạo tài khoản Supabase thật', 'info');
-    await signInDemo(name.trim());
+
+    setLoading(true);
+    const res = await signUp({
+      displayName: name.trim(),
+      email: email.trim(),
+      password,
+    });
+    setLoading(false);
+
+    if (!res.ok) {
+      setError(res.message);
+      showToast(res.message, 'error');
+      return;
+    }
+
+    if (res.requiresEmailConfirmation) {
+      setConfirmationSent(true);
+      return;
+    }
+
     router.replace('/(tabs)/account');
   };
 
@@ -41,61 +61,97 @@ export default function RegisterScreen() {
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Đăng ký tài khoản</Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 48 }} />
       </View>
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <View style={[styles.brandBanner, Shadows.floating]}>
-          <View style={styles.bannerOrb} />
-          <StatusBadge label="DEMO SIGN UP · SUPABASE READY" tone="indigo" icon="person-add" />
-          <Text style={styles.brandTitle}>Tham gia SmartShop AI</Text>
-          <Text style={styles.brandSub}>
-            Chế độ Demo không tạo tài khoản thật. Khi nối Backend sẽ gọi signUp qua Supabase Auth SDK.
-          </Text>
-        </View>
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <View style={[styles.brandBanner, Shadows.floating]}>
+            <View style={styles.bannerOrb} />
+            <StatusBadge label="SUPABASE AUTH · CUSTOMER PROFILE" tone="indigo" icon="person-add" />
+            <Text style={styles.brandTitle}>Tham gia SmartShop AI</Text>
+            <Text style={styles.brandSub}>
+              Tạo tài khoản qua Supabase Auth SDK và tự động khởi tạo hồ sơ mua sắm qua GET/PATCH /me.
+            </Text>
+          </View>
 
-        <View style={[styles.formCard, Shadows.card]}>
-          <Text style={styles.label}>Tên hiển thị</Text>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="Ví dụ: Nguyễn Minh Anh"
-            placeholderTextColor={Palette.muted}
-            style={styles.input}
-          />
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            placeholder="email@example.com"
-            placeholderTextColor={Palette.muted}
-            style={styles.input}
-          />
-          <Text style={styles.label}>Mật khẩu (tối thiểu 8 ký tự)</Text>
-          <TextInput value={password} onChangeText={setPassword} secureTextEntry style={styles.input} />
-          <Text style={styles.label}>Xác nhận mật khẩu</Text>
-          <TextInput value={confirm} onChangeText={setConfirm} secureTextEntry style={styles.input} />
+          {confirmationSent ? (
+            <View style={[styles.formCard, Shadows.card]}>
+              <View style={styles.confirmBox}>
+                <Ionicons name="checkmark-circle" size={20} color={Palette.emerald} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.confirmTitle}>Đã tiếp nhận yêu cầu đăng ký</Text>
+                  <Text style={styles.confirmText}>
+                    Nếu email {email.trim()} chưa được sử dụng, hệ thống đã gửi liên kết kích hoạt tài khoản tới hộp thư của bạn. Vui lòng xác nhận email trước khi đăng nhập.
+                  </Text>
+                </View>
+              </View>
+              <AppButton
+                title="Đi tới Đăng nhập"
+                variant="dark"
+                icon="log-in-outline"
+                onPress={() => router.replace('/auth/login')}
+              />
+            </View>
+          ) : (
+            <View style={[styles.formCard, Shadows.card]}>
+              <Text style={styles.label}>Tên hiển thị</Text>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder="Ví dụ: Nguyễn Minh Anh"
+                placeholderTextColor={Palette.muted}
+                style={styles.input}
+              />
+              <Text style={styles.label}>Email</Text>
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="email@example.com"
+                placeholderTextColor={Palette.muted}
+                style={styles.input}
+              />
+              <Text style={styles.label}>Mật khẩu (tối thiểu 8 ký tự)</Text>
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                placeholder="Ít nhất 8 ký tự"
+                placeholderTextColor={Palette.muted}
+                style={styles.input}
+              />
+              <Text style={styles.label}>Xác nhận mật khẩu</Text>
+              <TextInput
+                value={confirm}
+                onChangeText={setConfirm}
+                secureTextEntry
+                placeholder="Nhập lại mật khẩu"
+                placeholderTextColor={Palette.muted}
+                style={styles.input}
+              />
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+              {error ? <Text style={styles.error}>{error}</Text> : null}
 
-          <AppButton
-            title="Tạo tài khoản (Demo)"
-            variant="dark"
-            icon="checkmark-circle-outline"
-            onPress={handleRegister}
-            style={{ marginTop: 6 }}
-          />
-          <TouchableOpacity onPress={() => router.replace('/auth/login')}>
-            <Text style={styles.link}>Đã có tài khoản? Đăng nhập</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+              <AppButton
+                title="Tạo tài khoản"
+                variant="dark"
+                icon="checkmark-circle-outline"
+                loading={loading}
+                onPress={handleRegister}
+                style={{ marginTop: 6 }}
+              />
+              <TouchableOpacity onPress={() => router.replace('/auth/login')}>
+                <Text style={styles.link}>Đã có tài khoản? Đăng nhập</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -114,8 +170,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -149,6 +205,15 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     gap: 9,
   },
+  confirmBox: {
+    flexDirection: 'row',
+    gap: 10,
+    backgroundColor: Palette.emeraldBg,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  confirmTitle: { fontSize: 14, fontWeight: '800', color: Palette.emerald },
+  confirmText: { fontSize: 12, color: Palette.emerald, lineHeight: 18, marginTop: 4 },
   label: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
   input: {
     backgroundColor: Palette.background,

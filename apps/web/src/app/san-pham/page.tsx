@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_PRODUCT_CARDS, MOCK_CATEGORIES, CATEGORY_ICONS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { CATEGORY_ICONS } from '@/lib/mocks';
+import type { ProductCard as CardData, Category, Page } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import { Button, EmptyState } from '@/components/ui/index';
 
@@ -24,19 +26,23 @@ function CatalogContent() {
   const [localMax, setLocalMax] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const selectedCategory = MOCK_CATEGORIES.find(c => c.slug === categorySlug) ?? null;
+  const categoryResult = useBusinessQuery<Page<Category>>('/categories');
+  const categories = categoryResult.data?.items ?? [];
+  const selectedCategory = categories.find(c => c.slug === categorySlug) ?? null;
 
+  const filters = new URLSearchParams();
+  if (q.trim()) filters.set('q', q.trim());
+  if (selectedCategory) filters.set('category_id', selectedCategory.id);
+  if (/^\d+$/.test(localMin)) filters.set('min_price', localMin);
+  if (/^\d+$/.test(localMax)) filters.set('max_price', localMax);
+  const catalogue = useBusinessQuery<Page<CardData>>(categorySlug && !selectedCategory ? null : '/products?' + filters);
   const products = useMemo(() => {
-    let items = MOCK_PRODUCT_CARDS;
-    if (q) { const query = q.toLowerCase(); items = items.filter(p => p.name.toLowerCase().includes(query)); }
-    if (selectedCategory) { items = items.filter(p => p.category_id === selectedCategory.id); }
-    if (localMin) { items = items.filter(p => Number(p.price_amount) >= Number(localMin)); }
-    if (localMax) { items = items.filter(p => Number(p.price_amount) <= Number(localMax)); }
+    let items = catalogue.data?.items ?? [];
     if (inStockOnly) { items = items.filter(p => p.in_stock); }
     if (sort === 'price-asc') items = [...items].sort((a, b) => Number(Number(a.price_amount) - Number(b.price_amount)));
     else if (sort === 'price-desc') items = [...items].sort((a, b) => Number(Number(b.price_amount) - Number(a.price_amount)));
     return items;
-  }, [q, selectedCategory, localMin, localMax, inStockOnly, sort]);
+  }, [catalogue.data, inStockOnly, sort]);
 
   function applyCategory(slug: string) {
     const params = new URLSearchParams(searchParams.toString());
@@ -64,7 +70,7 @@ function CatalogContent() {
 
         <div className="flex gap-6">
           <aside className="hidden lg:block shrink-0 w-56 sticky top-24 self-start space-y-6" aria-label="Bộ lọc">
-            <FilterPanel
+            <FilterPanel categories={categories}
               selectedSlug={categorySlug} onSelectCategory={applyCategory}
               localMin={localMin} localMax={localMax} setLocalMin={setLocalMin} setLocalMax={setLocalMax}
               inStockOnly={inStockOnly} setInStockOnly={setInStockOnly}
@@ -96,7 +102,7 @@ function CatalogContent() {
             </div>
 
             <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
-              {[{ slug: '', name: 'Tất cả' }, ...MOCK_CATEGORIES].map(cat => (
+              {[{ slug: '', name: 'Tất cả' }, ...categories].map(cat => (
                 <button key={cat.slug} onClick={() => applyCategory(cat.slug)}
                   className={`shrink-0 flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition ${categorySlug === cat.slug || (!categorySlug && !cat.slug) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}>
                   {cat.slug && <span aria-hidden="true">{CATEGORY_ICONS[cat.slug]}</span>}
@@ -105,7 +111,7 @@ function CatalogContent() {
               ))}
             </div>
 
-            {products.length === 0 ? (
+            {(catalogue.error || catalogue.loading || categoryResult.error || categoryResult.loading) ? <p role={catalogue.error || categoryResult.error ? 'alert' : 'status'}>{catalogue.error ?? categoryResult.error ?? 'Đang tải sản phẩm…'}</p> : products.length === 0 ? (
               <EmptyState
                 icon={<svg className="w-16 h-16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.2}><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35m0 0A7 7 0 115.65 5.65a7 7 0 0111.0 11.0z" /></svg>}
                 title="Không tìm thấy sản phẩm"
@@ -115,7 +121,7 @@ function CatalogContent() {
               />
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
-                {products.map(p => <ProductCard key={p.id} product={p} />)}
+                {products.map(p => <ProductCard key={p.id} product={p} categories={categories} />)}
               </div>
             )}
           </div>
@@ -131,7 +137,7 @@ function CatalogContent() {
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>
               </div>
-              <FilterPanel
+              <FilterPanel categories={categories}
                 selectedSlug={categorySlug} onSelectCategory={s => { applyCategory(s); setSidebarOpen(false); }}
                 localMin={localMin} localMax={localMax} setLocalMin={setLocalMin} setLocalMax={setLocalMax}
                 inStockOnly={inStockOnly} setInStockOnly={setInStockOnly}
@@ -154,8 +160,8 @@ export default function CatalogPage() {
   );
 }
 
-function FilterPanel({ selectedSlug, onSelectCategory, localMin, localMax, setLocalMin, setLocalMax, inStockOnly, setInStockOnly, onClear, hasFilters }: {
-  selectedSlug: string; onSelectCategory: (s: string) => void;
+function FilterPanel({ categories, selectedSlug, onSelectCategory, localMin, localMax, setLocalMin, setLocalMax, inStockOnly, setInStockOnly, onClear, hasFilters }: {
+  categories: Category[]; selectedSlug: string; onSelectCategory: (s: string) => void;
   localMin: string; localMax: string; setLocalMin: (v: string) => void; setLocalMax: (v: string) => void;
   inStockOnly: boolean; setInStockOnly: (v: boolean) => void; onClear: () => void; hasFilters: boolean;
 }) {
@@ -165,7 +171,7 @@ function FilterPanel({ selectedSlug, onSelectCategory, localMin, localMax, setLo
       <div>
         <h3 className="mb-3 text-sm font-bold text-slate-900">Danh mục</h3>
         <div className="space-y-1">
-          {[{ id: '', name: 'Tất cả', slug: '' }, ...MOCK_CATEGORIES].map(cat => (
+          {[{ id: '', name: 'Tất cả', slug: '' }, ...categories].map(cat => (
             <button key={cat.id} onClick={() => onSelectCategory(cat.slug)}
               className={`w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition ${selectedSlug === cat.slug ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}
               aria-pressed={selectedSlug === cat.slug}>
@@ -194,8 +200,8 @@ function FilterPanel({ selectedSlug, onSelectCategory, localMin, localMax, setLo
   );
 }
 
-function ProductCard({ product }: { product: (typeof MOCK_PRODUCT_CARDS)[0] }) {
-  const category = MOCK_CATEGORIES.find(c => c.id === product.category_id);
+function ProductCard({ product, categories }: { product: CardData; categories: Category[] }) {
+  const category = categories.find(c => c.id === product.category_id);
   return (
     <article className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg">
       <Link href={`/san-pham/${product.id}`} aria-label={product.name}>

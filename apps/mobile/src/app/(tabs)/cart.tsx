@@ -15,6 +15,7 @@ import { useAppStore } from '@/features/store/app-store';
 import { calculateCartSummary, groupCartItemsBySeller } from '@/lib/commerce/cart-logic';
 import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 export default function CartScreen() {
   const { cartItems, updateCartQty, removeCartItem, budgetLimitVnd } = useAppStore();
@@ -44,6 +45,7 @@ export default function CartScreen() {
       : 0;
 
   return (
+    <MobileRoleGuard access="C" title="Giỏ hàng">
     <SafeAreaView style={styles.safe} edges={['top']}>
       <DemoBanner />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -169,25 +171,33 @@ export default function CartScreen() {
                         <View style={styles.qtyBox}>
                           <TouchableOpacity
                             onPress={() => updateCartQty(item.id, item.quantity - 1)}
+                            hitSlop={4}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Giảm số lượng ${item.product?.name ?? 'sản phẩm'}`}
                             style={styles.qtyBtn}
                           >
-                            <Ionicons name="remove" size={14} color={Palette.text} />
+                            <Ionicons name="remove" size={16} color={Palette.text} />
                           </TouchableOpacity>
                           <Text style={styles.qtyText}>{item.quantity}</Text>
                           <TouchableOpacity
                             onPress={() => updateCartQty(item.id, item.quantity + 1)}
+                            hitSlop={4}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Tăng số lượng ${item.product?.name ?? 'sản phẩm'}`}
                             style={styles.qtyBtn}
                           >
-                            <Ionicons name="add" size={14} color={Palette.text} />
+                            <Ionicons name="add" size={16} color={Palette.text} />
                           </TouchableOpacity>
                         </View>
 
                         <TouchableOpacity
                           onPress={() => removeCartItem(item.id)}
-                          hitSlop={8}
+                          hitSlop={4}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Xóa ${item.product?.name ?? 'sản phẩm'} khỏi giỏ`}
                           style={styles.deleteBtn}
                         >
-                          <Ionicons name="trash-outline" size={16} color={Palette.rose} />
+                          <Ionicons name="trash-outline" size={18} color={Palette.rose} />
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -214,6 +224,7 @@ export default function CartScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 
@@ -309,12 +320,18 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
     overflow: 'hidden',
   },
-  qtyBtn: { paddingHorizontal: 10, paddingVertical: 5, backgroundColor: Palette.surfaceMuted },
-  qtyText: { width: 28, textAlign: 'center', fontSize: 13, fontWeight: '800', color: Palette.text },
+  qtyBtn: {
+    minWidth: 38,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.surfaceMuted,
+  },
+  qtyText: { width: 32, textAlign: 'center', fontSize: 13, fontWeight: '800', color: Palette.text },
   deleteBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: Radius.sm,
+    width: 44,
+    height: 44,
+    borderRadius: Radius.md,
     backgroundColor: Palette.roseBg,
     alignItems: 'center',
     justifyContent: 'center',

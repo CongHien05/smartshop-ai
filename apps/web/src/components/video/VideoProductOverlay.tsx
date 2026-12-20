@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { ProductCard } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import { useToast } from '@/components/ui/Toast';
-import { mockApi } from '@/lib/mocks';
+import { addProductToCart } from '@/lib/api/commerce';
 
 interface VideoProductOverlayProps {
   products: ProductCard[];
@@ -32,7 +32,7 @@ export default function VideoProductOverlay({
 
     setAddingId(product.id);
     try {
-      await mockApi.putCart({ product_id: product.id, quantity: 1 });
+      await addProductToCart(product.id, 1);
       onProductClick?.(product);
       addToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
     } catch {

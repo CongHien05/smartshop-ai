@@ -11,6 +11,14 @@ export interface Profile {
   roles: UserRole[];
 }
 
+export interface SellerApplication {
+  id: string;
+  customer_id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+  reviewed_at: string | null;
+}
+
 export interface Shop {
   id: string;
   name: string;
@@ -61,6 +69,10 @@ export interface CartItem {
   product: ProductCard | null;
 }
 
+export interface Cart {
+  items: CartItem[];
+}
+
 export interface Address {
   id: string;
   recipient_name: string;
@@ -78,7 +90,7 @@ export interface OrderItem {
   quantity: number;
 }
 
-export interface OrderDetail {
+export interface OrderSummary {
   id: string;
   shop_id: string;
   status: OrderStatus;
@@ -86,9 +98,46 @@ export interface OrderDetail {
   total_amount: string;
   currency: string;
   created_at: string;
+}
+
+export interface OrderDetail extends OrderSummary {
   items: OrderItem[];
   shipping: Omit<Address, 'id'>;
 }
+
+export interface UploadGrant {
+  transport: 'signed_upload' | 'tus';
+  upload_url: string;
+  upload_token: string;
+  expires_at: string;
+}
+
+export interface ProductImageUploadGrant extends UploadGrant {
+  image_token: string;
+}
+
+export interface VideoUploadSession {
+  video_id: string;
+  upload: UploadGrant;
+}
+
+export interface RecommendationResult {
+  items: ProductCard[];
+  strategy: 'content' | 'popularity' | 'recent';
+  model_version: string | null;
+  catalog_version: string;
+  personalized: boolean;
+  fallback_reason: string | null;
+  request_id: string;
+}
+
+export type MediaKind =
+  | 'product_demo'
+  | 'technical_fixture'
+  | 'bundled_technical_fallback'
+  | 'backend_signed';
+
+export type MediaAspectRatio = '9:16' | '16:9';
 
 export interface VideoCard {
   id: string;
@@ -99,6 +148,15 @@ export interface VideoCard {
   playback_url: string; // Demo MP4 or signed URL in Real Mode
   product_ids: string[];
   is_demo_placeholder?: boolean;
+  source_id?: string;
+  media_version?: string;
+  media_kind?: MediaKind;
+  aspect_ratio?: MediaAspectRatio;
+  has_audio_track?: boolean;
+  license?: string;
+  attribution?: string;
+  capture_source?: string;
+  annotation_source?: string;
 }
 
 export interface SellerVideo {
@@ -123,7 +181,7 @@ export interface AiAnswer {
   }[];
 }
 
-// ---- V4 Research Types (TrustLens, FairFeed, IntentPilot) ----
+// ---- V4 / V6.1 Research Types (TrustLens, FairFeed, IntentPilot) ----
 
 export type ClaimSourceType =
   | 'seller_claim'
@@ -146,6 +204,13 @@ export interface TrustLensClaim {
   sourceType: ClaimSourceType;
   verificationStatus: ClaimVerificationStatus;
   evidenceSummary: string;
+  evidenceId?: string;
+  mediaVersion?: string;
+  startMs?: number;
+  endMs?: number;
+  sourceReference?: string;
+  annotationProvenance?: string;
+  rationale?: string;
 }
 
 export interface FairFeedControls {

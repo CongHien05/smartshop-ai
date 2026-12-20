@@ -9,6 +9,7 @@ import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
 import { StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
+import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 type OrderFilter = 'all' | OrderStatus;
 
@@ -23,6 +24,7 @@ export default function OrdersListScreen() {
   }, [orders, filter]);
 
   return (
+    <MobileRoleGuard access="C" showBackButton title="Đơn hàng của tôi">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
@@ -127,6 +129,7 @@ export default function OrdersListScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+    </MobileRoleGuard>
   );
 }
 

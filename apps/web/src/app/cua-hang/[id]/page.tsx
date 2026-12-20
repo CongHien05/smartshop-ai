@@ -1,31 +1,23 @@
+import { Suspense } from 'react';
 import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import type { Metadata } from 'next';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_SHOPS, MOCK_PRODUCT_CARDS, MOCK_CATEGORIES } from '@/lib/mocks';
+import { readPublicResource } from '@/lib/api/public-server';
+import type { ShopDetail, Category, Page } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 
 type Props = { params: Promise<{ id: string }> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function ShopDetailPage({ params }: Props) {
   const { id } = await params;
-  const shop = MOCK_SHOPS.find(s => s.id === id);
-  if (!shop) return { title: 'Không tìm thấy cửa hàng' };
-  return { title: `Cửa hàng ${shop.name}` };
-}
-
-export async function generateStaticParams() {
-  return MOCK_SHOPS.map(s => ({ id: s.id }));
-}
-
-export default async function ShopPage({ params }: Props) {
-  const { id } = await params;
-  const shop = MOCK_SHOPS.find(s => s.id === id);
+  const result = await readPublicResource<ShopDetail>(`/shops/${encodeURIComponent(id)}`);
+  const shop = result?.shop;
   if (!shop) notFound();
 
-  const products = MOCK_PRODUCT_CARDS.filter(p => p.shop_id === id);
+  const products = result?.products.items ?? [];
+  const categories = await readPublicResource<Page<Category>>('/categories');
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -70,7 +62,7 @@ export default async function ShopPage({ params }: Props) {
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
               {products.map(product => {
-                const cat = MOCK_CATEGORIES.find(c => c.id === product.category_id);
+                const cat = categories?.items.find(c => c.id === product.category_id);
                 return (
                   <article key={product.id} className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg">
                     <Link href={`/san-pham/${product.id}`} aria-label={product.name}>
@@ -110,4 +102,8 @@ export default async function ShopPage({ params }: Props) {
       <Footer />
     </div>
   );
+}
+
+export default function Page(props: { params: Promise<{ id: string }> }) {
+  return <Suspense fallback={<p className="p-8" role="status">Đang tải…</p>}><ShopDetailPage {...props} /></Suspense>;
 }

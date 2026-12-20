@@ -74,7 +74,12 @@ export default function MobileCompareScreen() {
                   <Text style={styles.winnerName} numberOfLines={1}>
                     {analysis.bestEvidence.name}
                   </Text>
-                  <Text style={styles.winnerMeta}>TrustLens Video</Text>
+                  <Text style={styles.winnerMeta}>
+                    {analysis.items.find((i) => i.product.id === analysis.bestEvidence?.id)?.breakdown
+                      .visualSupportedCount
+                      ? 'Video Xác Thực'
+                      : 'Thông số Catalog'}
+                  </Text>
                 </View>
               )}
             </View>
@@ -131,8 +136,14 @@ export default function MobileCompareScreen() {
                         </Text>
                       </View>
                       <View style={[styles.matrixCell, isBestEv && styles.matrixHighlight]}>
-                        <Text style={[styles.matrixVal, isBestEv && { color: Palette.emerald }]}>
-                          {supCount}/{item.claims.length} xác thực
+                        <Text
+                          style={[
+                            styles.matrixVal,
+                            isBestEv && { color: Palette.evidenceText },
+                          ]}
+                        >
+                          {supCount}/{item.claims.length}{' '}
+                          {item.breakdown.visualSupportedCount > 0 ? 'video' : 'catalog'}
                         </Text>
                       </View>
                       <View style={styles.matrixCell}>
@@ -257,8 +268,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',

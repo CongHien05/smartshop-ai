@@ -14,19 +14,38 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
+import { isValidEmail } from '@/lib/validation/auth-validation';
 import { AppButton, StatusBadge } from '@/components/ui/MobileUI';
 
 export default function LoginScreen() {
-  const { signInDemo, showToast } = useAppStore();
-  const [email, setEmail] = useState('minhanh@smartshop.demo');
-  const [password, setPassword] = useState('123456');
+  const { signIn, sessionExpired, showToast } = useAppStore();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleLogin = async () => {
-    if (!email.includes('@') || password.length < 6) {
-      showToast('Email không hợp lệ hoặc mật khẩu dưới 6 ký tự', 'error');
+    if (!isValidEmail(email)) {
+      setError('Vui lòng nhập địa chỉ email hợp lệ.');
       return;
     }
-    await signInDemo('Nguyễn Minh Anh');
+    if (!password) {
+      setError('Vui lòng nhập mật khẩu.');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    const res = await signIn(email.trim(), password);
+    setLoading(false);
+
+    if (!res.ok) {
+      setError(res.message);
+      showToast(res.message, 'error');
+      return;
+    }
+
     router.replace('/(tabs)/account');
   };
 
@@ -37,63 +56,81 @@ export default function LoginScreen() {
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Đăng nhập</Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 48 }} />
       </View>
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <View style={[styles.brandBanner, Shadows.floating]}>
-          <View style={styles.bannerOrb} />
-          <StatusBadge label="EXPO SECURE STORE · DEMO SESSION" tone="indigo" icon="lock-closed" />
-          <Text style={styles.brandTitle}>Chào mừng quay lại SmartShop AI</Text>
-          <Text style={styles.brandSub}>
-            Phiên Demo lưu an toàn cục bộ. Khi cấu hình Supabase Auth, màn hình này kết nối trực tiếp Supabase SDK.
-          </Text>
-        </View>
-
-        <View style={[styles.formCard, Shadows.card]}>
-          <Text style={styles.label}>Email đăng nhập</Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            placeholder="email@smartshop.demo"
-            placeholderTextColor={Palette.muted}
-            style={styles.input}
-          />
-
-          <Text style={styles.label}>Mật khẩu</Text>
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            placeholder="Tối thiểu 6 ký tự"
-            placeholderTextColor={Palette.muted}
-            style={styles.input}
-          />
-
-          <AppButton
-            title="Đăng nhập (Demo)"
-            variant="dark"
-            icon="log-in-outline"
-            onPress={handleLogin}
-            style={{ marginTop: 8 }}
-          />
-
-          <View style={styles.linksRow}>
-            <TouchableOpacity onPress={() => router.push('/auth/register')}>
-              <Text style={styles.link}>Tạo tài khoản mới</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/auth/forgot-password')}>
-              <Text style={styles.link}>Quên mật khẩu?</Text>
-            </TouchableOpacity>
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <View style={[styles.brandBanner, Shadows.floating]}>
+            <View style={styles.bannerOrb} />
+            <StatusBadge label="EXPO SECURE STORE · SUPABASE AUTH" tone="indigo" icon="lock-closed" />
+            <Text style={styles.brandTitle}>Chào mừng quay lại SmartShop AI</Text>
+            <Text style={styles.brandSub}>
+              Phiên đăng nhập được bảo vệ qua Expo SecureStore và đồng bộ vai trò nghiệp vụ trực tiếp từ GET /me.
+            </Text>
           </View>
-        </View>
-      </ScrollView>
+
+          {sessionExpired && !error ? (
+            <View style={styles.expiredBox}>
+              <Ionicons name="time-outline" size={16} color={Palette.warning} />
+              <Text style={styles.expiredText}>
+                Phiên đăng nhập trước đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.
+              </Text>
+            </View>
+          ) : null}
+
+          <View style={[styles.formCard, Shadows.card]}>
+            {error ? (
+              <View style={styles.errorBox}>
+                <Ionicons name="alert-circle" size={16} color={Palette.rose} />
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+
+            <Text style={styles.label}>Email đăng nhập</Text>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="ban@example.com"
+              placeholderTextColor={Palette.muted}
+              style={styles.input}
+            />
+
+            <Text style={styles.label}>Mật khẩu</Text>
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              placeholder="Nhập mật khẩu"
+              placeholderTextColor={Palette.muted}
+              style={styles.input}
+            />
+
+            <AppButton
+              title="Đăng nhập"
+              variant="dark"
+              icon="log-in-outline"
+              loading={loading}
+              onPress={handleLogin}
+              style={{ marginTop: 8 }}
+            />
+
+            <View style={styles.linksRow}>
+              <TouchableOpacity onPress={() => router.push('/auth/register')}>
+                <Text style={styles.link}>Tạo tài khoản mới</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => router.push('/auth/forgot-password')}>
+                <Text style={styles.link}>Quên mật khẩu?</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -112,8 +149,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -139,6 +176,15 @@ const styles = StyleSheet.create({
   },
   brandTitle: { ...Typography.h1, color: Palette.white, marginTop: 2 },
   brandSub: { fontSize: 12, color: '#CBD5E1', lineHeight: 17 },
+  expiredBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.warningBg,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  expiredText: { fontSize: 12, color: Palette.warning, fontWeight: '600', flex: 1, lineHeight: 17 },
   formCard: {
     backgroundColor: Palette.surface,
     borderRadius: Radius.xl,
@@ -147,6 +193,15 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     gap: 10,
   },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.roseBg,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  errorText: { fontSize: 12, color: Palette.rose, fontWeight: '700', flex: 1, lineHeight: 17 },
   label: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
   input: {
     backgroundColor: Palette.background,

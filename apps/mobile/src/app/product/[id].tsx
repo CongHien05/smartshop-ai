@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -10,8 +10,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
-import { getClaimsForProduct } from '@/lib/recommendation-engine';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
+import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import {
@@ -22,7 +23,7 @@ import {
   HeaderCartButton,
   getProductVisualSpec,
 } from '@/components/ui/MobileUI';
-import type { TrustLensClaim } from '@/lib/types';
+import type { ProductDetail, TrustLensClaim } from '@/lib/types';
 
 const SPEC_LABELS_VI: Record<string, string> = {
   brand: 'Thương hiệu',
@@ -52,9 +53,14 @@ const SPEC_LABELS_VI: Record<string, string> = {
 
 const CLAIM_META: Record<
   TrustLensClaim['verificationStatus'],
-  { label: string; tone: 'success' | 'error' | 'warning' | 'neutral'; icon: keyof typeof Ionicons.glyphMap; color: string }
+  {
+    label: string;
+    tone: 'evidence' | 'error' | 'warning' | 'neutral';
+    icon: keyof typeof Ionicons.glyphMap;
+    color: string;
+  }
 > = {
-  supported: { label: 'Được chứng minh', tone: 'success', icon: 'checkmark-circle', color: Palette.emerald },
+  supported: { label: 'Được chứng minh', tone: 'evidence', icon: 'checkmark-circle', color: Palette.evidenceText },
   contradicted: { label: 'Mâu thuẫn', tone: 'error', icon: 'close-circle', color: Palette.rose },
   insufficient: { label: 'Chưa đủ bằng chứng', tone: 'warning', icon: 'alert-circle', color: Palette.warning },
   not_evaluated: { label: 'Chưa đánh giá', tone: 'neutral', icon: 'ellipse-outline', color: Palette.muted },
@@ -68,11 +74,22 @@ export default function ProductDetailScreen() {
     savedCompareIds,
     budgetLimitVnd,
     allCatalogProducts,
+    catalogCategories,
     cartItems,
   } = useAppStore();
   const [qty, setQty] = useState(1);
 
-  const product = allCatalogProducts.find((p) => p.id === id);
+  const [resource, setResource] = useState<{ id: string; data?: ProductDetail; error?: string }>();
+  const real = isRealModeConfigured();
+  useEffect(() => {
+    if (!real || !id) return;
+    let live = true;
+    void mobileApi.getProductDetail(id).then(result => {
+      if (live) setResource(result.ok ? { id, data: result.data } : { id, error: result.error.message });
+    });
+    return () => { live = false; };
+  }, [id, real]);
+  const product = real ? (resource?.id === id ? resource?.data : undefined) : allCatalogProducts.find(p => p.id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   if (!product) {
@@ -80,7 +97,7 @@ export default function ProductDetailScreen() {
       <SafeAreaView style={styles.safe}>
         <View style={{ padding: Spacing.lg }}>
           <EmptyStateView
-            title="Không tìm thấy sản phẩm"
+            title={resource?.error ?? (real ? 'Đang tải sản phẩm…' : 'Không tìm thấy sản phẩm')}
             actionLabel="Quay lại"
             onAction={() => router.back()}
           />
@@ -90,9 +107,10 @@ export default function ProductDetailScreen() {
   }
 
   const shop = MOCK_SHOPS.find((s) => s.id === product.shop_id);
-  const category = MOCK_CATEGORIES.find((c) => c.id === product.category_id);
-  const claims = getClaimsForProduct(product.id);
-  const supportedCount = claims.filter((c) => c.verificationStatus === 'supported').length;
+  const category = catalogCategories.find((c) => c.id === product.category_id);
+  const evidence = getProductEvidenceBreakdown(product.id);
+  const claims = evidence.claims;
+  const supportedCount = evidence.visualSupportedCount + evidence.catalogSupportedCount;
   const supportedRatio = claims.length > 0 ? Math.round((supportedCount / claims.length) * 100) : 0;
   const isSavedCompare = savedCompareIds.includes(product.id);
   const price = Number(product.price_amount);
@@ -101,9 +119,9 @@ export default function ProductDetailScreen() {
 
   const attrs = Object.entries(product.attributes ?? {});
 
-  const handleBuyNow = () => {
+  const handleBuyNow = async () => {
     if (!product.in_stock) return;
-    addToCart(product, qty);
+    if (!(await addToCart(product, qty))) return;
     router.push(`/checkout?shopId=${product.shop_id}`);
   };
 
@@ -135,6 +153,7 @@ export default function ProductDetailScreen() {
           <ProductVisual
             productId={product.id}
             categoryId={product.category_id}
+            thumbnailUrl={product.thumbnail_url}
             size={146}
             iconSize={74}
             borderRadius={999}
@@ -234,11 +253,18 @@ export default function ProductDetailScreen() {
         <View style={[styles.card, Shadows.card]}>
           <View style={styles.tlHeaderRow}>
             <View style={styles.tlTitleWrap}>
-              <Ionicons name="shield-checkmark" size={18} color={Palette.emerald} />
-              <Text style={styles.blockTitle}>Bằng chứng Video (TrustLens)</Text>
+              <Ionicons name="shield-checkmark" size={18} color={Palette.evidence} />
+              <Text style={styles.blockTitle}>Bằng chứng &amp; Thông số (TrustLens)</Text>
             </View>
             {claims.length > 0 && (
-              <StatusBadge label={`${supportedCount}/${claims.length} xác thực`} tone="success" />
+              <StatusBadge
+                label={
+                  evidence.visualSupportedCount > 0
+                    ? `${evidence.visualSupportedCount}/${claims.length} video xác thực`
+                    : `${supportedCount}/${claims.length} khớp Catalog`
+                }
+                tone={evidence.visualSupportedCount > 0 ? 'evidence' : 'indigo'}
+              />
             )}
           </View>
 
@@ -256,7 +282,9 @@ export default function ProductDetailScreen() {
                 return (
                   <TouchableOpacity
                     key={c.id}
-                    onPress={() => router.push(`/(tabs)/video?v=${c.videoId}&t=${c.timestampSeconds}`)}
+                    onPress={() =>
+                      router.push(`/(tabs)/video?v=${c.videoId}&t=${c.timestampSeconds}&req=${c.id}`)
+                    }
                     style={styles.claimRow}
                   >
                     <View style={styles.timePill}>
@@ -342,8 +370,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -436,7 +464,13 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     overflow: 'hidden',
   },
-  qtyBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: Palette.surfaceMuted },
+  qtyBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.surfaceMuted,
+  },
   qtyText: { width: 34, textAlign: 'center', fontWeight: '800', color: Palette.text },
   shopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   shopAvatar: {

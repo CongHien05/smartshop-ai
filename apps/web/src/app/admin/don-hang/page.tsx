@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { MOCK_ORDERS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+
 import { formatVND, formatDate, orderStatusLabel, orderStatusColor, paymentMethodLabel } from '@/lib/utils';
 import { Badge } from '@/components/ui';
-import type { OrderSummary as Order } from '@/lib/types';
+import type { OrderSummary as Order, Page } from '@/lib/types';
 
 type OrderStatus = Order['status'];
 
@@ -20,15 +21,18 @@ const STATUS_TABS: { key: 'all' | OrderStatus; label: string }[] = [
 export default function AdminOrdersPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
 
+  const initial = useBusinessQuery<Page<Order>>('/admin/orders');
+  const orders = initial.data?.items ?? [];
   const filtered = statusFilter === 'all'
-    ? MOCK_ORDERS
-    : MOCK_ORDERS.filter((o) => o.status === statusFilter);
+    ? orders
+    : orders.filter((o) => o.status === statusFilter);
 
+  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="max-w-5xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-[var(--color-text)]">Theo dõi đơn hàng</h1>
-        <p className="text-sm text-[var(--color-muted)] mt-1">{MOCK_ORDERS.length} đơn hàng</p>
+        <p className="text-sm text-[var(--color-muted)] mt-1">{orders.length} đơn hàng</p>
       </div>
 
       {/* Status tabs */}

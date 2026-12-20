@@ -1,6 +1,8 @@
-import { getSecureValue } from './secure-storage';
+import { chunkedSecureStorage } from './secure-storage';
 import { createHttpClient } from './http-core';
+import { getSupabasePublishableKey, readMobileApiOrigin } from './routing';
 import { createApiEndpoints } from './endpoints';
+import { createMobileAuthService } from '../auth/auth-core';
 
 export {
   buildEdgeUrl,
@@ -8,22 +10,54 @@ export {
   getEdgeFunctionName,
   describeApiError,
   isPlaybackUrlExpired,
+  normalizeMobileRelayError,
+  getSupabasePublishableKey,
   type ApiErrorBody,
 } from './routing';
 export type { ApiResult, ApiRequestOptions } from './http-core';
 
-export const ACCESS_TOKEN_KEY = 'smartshop_access_token';
-
-export function isRealModeConfigured(): boolean {
-  return Boolean(
-    process.env.EXPO_PUBLIC_SUPABASE_URL && process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY
-  );
+export function readMobileSupabaseUrl(): string | undefined {
+  return readMobileApiOrigin(process.env.EXPO_PUBLIC_SUPABASE_URL);
 }
 
+export function readMobilePublishableKey(): string | undefined {
+  const key = getSupabasePublishableKey();
+  return key && !/^(PLACEHOLDER_|sb_secret_)/i.test(key) ? key : undefined;
+}
+
+export function isRealModeConfigured(): boolean {
+  const url = readMobileSupabaseUrl();
+  const key = readMobilePublishableKey();
+  return Boolean(url && key && !key.startsWith('PLACEHOLDER_'));
+}
+
+let sessionInvalidatedListeners: (() => void)[] = [];
+
+export function onMobileSessionInvalidated(listener: () => void): () => void {
+  sessionInvalidatedListeners.push(listener);
+  return () => {
+    sessionInvalidatedListeners = sessionInvalidatedListeners.filter((fn) => fn !== listener);
+  };
+}
+
+export const mobileAuth = createMobileAuthService({
+  getBaseUrl: readMobileSupabaseUrl,
+  getPublishableKey: readMobilePublishableKey,
+  storage: chunkedSecureStorage,
+  autoRefreshToken: false,
+});
+
 export const apiRequest = createHttpClient({
-  getBaseUrl: () => process.env.EXPO_PUBLIC_SUPABASE_URL,
-  getAnonKey: () => process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
-  getAccessToken: () => getSecureValue(ACCESS_TOKEN_KEY),
+  getBaseUrl: readMobileSupabaseUrl,
+  getAnonKey: readMobilePublishableKey,
+  getAccessToken: () => mobileAuth.getAccessToken(),
+  refreshAccessToken: () => mobileAuth.refreshAccessToken(),
+  onSessionInvalidated: async () => {
+    await mobileAuth.clearLocalSessionOnly();
+    for (const listener of sessionInvalidatedListeners) {
+      listener();
+    }
+  },
 });
 
 export const mobileApi = createApiEndpoints(apiRequest);

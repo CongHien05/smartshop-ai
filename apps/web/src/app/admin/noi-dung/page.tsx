@@ -1,18 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { MOCK_PRODUCT_CARDS, MOCK_VIDEO_CARDS, mockApi } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { commerceApi } from '@/lib/api/commerce';
 import { Button, Badge, Dialog } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
 import { formatVND } from '@/lib/utils';
-import type { ProductCard, VideoCard } from '@/lib/types';
+import type { ProductCard, VideoCard, Page } from '@/lib/types';
 
 type Tab = 'products' | 'videos';
 
 export default function AdminContentPage() {
   const [tab, setTab] = useState<Tab>('products');
-  const [products, setProducts] = useState<ProductCard[]>(MOCK_PRODUCT_CARDS);
-  const [videos, setVideos] = useState<VideoCard[]>(MOCK_VIDEO_CARDS);
+  const productsResult = useBusinessQuery<Page<ProductCard>>('/products');
+  const [updatedProducts, setProducts] = useState<ProductCard[]>();
+  const products = updatedProducts ?? productsResult.data?.items ?? [];
+  const videosResult = useBusinessQuery<Page<VideoCard>>('/videos/feed');
+  const [updatedVideos, setVideos] = useState<VideoCard[]>();
+  const videos = updatedVideos ?? videosResult.data?.items ?? [];
   const [hideDialog, setHideDialog] = useState<{ type: Tab; id: string } | null>(null);
   const [processing, setProcessing] = useState(false);
   const { addToast: showToast } = useToast();
@@ -21,11 +26,11 @@ export default function AdminContentPage() {
     if (!hideDialog) return;
     setProcessing(true);
     try {
-      await mockApi.patchAdminContentVisibility(hideDialog.id, hideDialog.type === 'products' ? 'product' : 'video', false);
+      await commerceApi.patchAdminContentVisibility(hideDialog.id, hideDialog.type === 'products' ? 'product' : 'video', false);
       if (hideDialog.type === 'products') {
-        setProducts((prev) => prev.filter((p) => p.id !== hideDialog.id));
+        setProducts(products.filter((p) => p.id !== hideDialog.id));
       } else {
-        setVideos((prev) => prev.filter((v) => v.id !== hideDialog.id));
+        setVideos(videos.filter((v) => v.id !== hideDialog.id));
       }
       showToast('Đã ẩn nội dung.', 'success');
     } catch {

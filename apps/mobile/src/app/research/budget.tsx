@@ -206,39 +206,42 @@ export default function BudgetGuardianScreen() {
                 ? Math.round((Number(p.price_amount) / parsedBudget) * 100)
                 : null;
             return (
-              <TouchableOpacity
-                key={p.id}
-                onPress={() => router.push(`/product/${p.id}`)}
-                style={[styles.prodRow, Shadows.card]}
-              >
-                <ProductVisual
-                  productId={p.id}
-                  categoryId={p.category_id}
-                  size={48}
-                  iconSize={23}
-                  borderRadius={Radius.md}
-                />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.prodName} numberOfLines={1}>
-                    {p.name}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
-                    {sharePct !== null && (
-                      <Text style={styles.shareText}>{sharePct}% ngân sách</Text>
-                    )}
-                  </View>
-                </View>
+              <View key={p.id} style={[styles.prodRow, Shadows.card]}>
                 <TouchableOpacity
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    addToCart(p, 1);
-                  }}
+                  activeOpacity={0.85}
+                  onPress={() => router.push(`/product/${p.id}`)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Xem chi tiết ${p.name}`}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                >
+                  <ProductVisual
+                    productId={p.id}
+                    categoryId={p.category_id}
+                    size={48}
+                    iconSize={23}
+                    borderRadius={Radius.md}
+                  />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.prodName} numberOfLines={1}>
+                      {p.name}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
+                      {sharePct !== null && (
+                        <Text style={styles.shareText}>{sharePct}% ngân sách</Text>
+                      )}
+                    </View>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => addToCart(p, 1)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Thêm ${p.name} vào giỏ`}
                   style={styles.addBtn}
                 >
-                  <Ionicons name="add" size={17} color={Palette.white} />
+                  <Ionicons name="add" size={20} color={Palette.white} />
                 </TouchableOpacity>
-              </TouchableOpacity>
+              </View>
             );
           })
         )}
@@ -261,8 +264,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -352,8 +355,8 @@ const styles = StyleSheet.create({
   prodPrice: { fontSize: 14, fontWeight: '900', color: Palette.primaryDark },
   shareText: { fontSize: 11, color: Palette.muted, fontWeight: '600' },
   addBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     borderRadius: Radius.md,
     backgroundColor: Palette.primary,
     alignItems: 'center',

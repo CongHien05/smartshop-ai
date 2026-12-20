@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import type { ProductCard } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
-import { mockApi } from '@/lib/mocks';
+import { addProductToCart } from '@/lib/api/commerce';
 import { useToast } from '@/components/ui/Toast';
 
 interface ProductBottomSheetProps {
@@ -40,7 +40,7 @@ export default function ProductBottomSheet({
     if (!product.in_stock || addingId) return;
     setAddingId(product.id);
     try {
-      await mockApi.putCart({ product_id: product.id, quantity: 1 });
+      await addProductToCart(product.id, 1);
       onProductClick?.(product);
       addToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
     } catch {
@@ -161,7 +161,7 @@ export default function ProductBottomSheet({
           >
             Xem giỏ hàng →
           </Link>
-          <span className="text-[11px] text-slate-400">Chế độ Demo</span>
+
         </div>
       </div>
     </div>

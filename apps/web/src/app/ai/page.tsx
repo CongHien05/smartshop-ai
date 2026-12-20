@@ -4,9 +4,9 @@ import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { Button, Spinner, EmptyState, ErrorState } from '@/components/ui';
+import { Button, Spinner, EmptyState } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
-import { mockApi } from '@/lib/mocks';
+import { commerceApi } from '@/lib/api/commerce';
 import { formatVND } from '@/lib/utils';
 import type { AiAnswer } from '@/lib/types';
 import RecommendedProducts from '@/components/video/RecommendedProducts';
@@ -56,7 +56,7 @@ export default function AiPage() {
     setLoading(true);
 
     try {
-      const res = await mockApi.postAiChat(q);
+      const res = await commerceApi.postAiChat(q);
       const answer = 'data' in res ? res.data : null;
       const assistantMsg: Message = {
         id: crypto.randomUUID(),
@@ -103,7 +103,7 @@ export default function AiPage() {
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.344.346a3.001 3.001 0 00-.868 2.122V18a2 2 0 11-4 0v-.232a3.001 3.001 0 00-.868-2.122l-.344-.346z" />
             </svg>
-            Chế độ Demo — Dữ liệu mẫu
+            Gemini · Danh mục SmartShop
           </div>
           <h1 className="text-3xl font-bold text-[var(--color-text)] mb-2">
             Trợ Lý Mua Sắm AI
@@ -293,7 +293,7 @@ export default function AiPage() {
             </div>
           </div>
           <p className="text-center text-xs text-[var(--color-muted)] mt-2">
-            🔬 Chế độ Demo — Phản hồi từ dữ liệu mẫu, không phải AI thực
+            Kết quả gợi ý dựa trên danh mục hiện có.
           </p>
         </div>
       </main>
@@ -305,7 +305,7 @@ export default function AiPage() {
 
 function AiProductCard({ product }: { product: import('@/lib/types').AiProduct }) {
   const { addToast } = useToast();
-  const href = product.product_path.startsWith('/') ? product.product_path : `/san-pham/${product.id}`;
+  const href = '/san-pham/' + encodeURIComponent(product.id);
   const evidence = getEvidenceForProduct(product.id);
   const firstEv = evidence[0];
 

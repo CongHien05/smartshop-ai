@@ -4,14 +4,15 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_PRODUCT_CARDS, MOCK_CATEGORIES, MOCK_VIDEO_CARDS, CATEGORY_ICONS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { CATEGORY_ICONS } from '@/lib/mocks';
+import type { ProductCard, Category, VideoCard, Page } from '@/lib/types';
 import { formatVND, formatRelativeTime } from '@/lib/utils';
-import { SkeletonCard } from '@/components/ui/index';
 
 // ---- Product Card ----
 
-function ProductCardUI({ product }: { product: (typeof MOCK_PRODUCT_CARDS)[0] }) {
-  const category = MOCK_CATEGORIES.find(c => c.id === product.category_id);
+function ProductCardUI({ product, categories }: { product: ProductCard; categories: Category[] }) {
+  const category = categories.find(c => c.id === product.category_id);
 
   return (
     <article className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg">
@@ -61,9 +62,9 @@ function ProductCardUI({ product }: { product: (typeof MOCK_PRODUCT_CARDS)[0] })
 
 // ---- Category Grid ----
 
-function CategoryNav({ selected, onSelect }: { selected: string; onSelect: (id: string) => void }) {
+function CategoryNav({ selected, onSelect, items }: { selected: string; onSelect: (id: string) => void; items: Category[] }) {
   const all = { id: '', name: 'Tất cả', slug: 'tat-ca' };
-  const categories = [all, ...MOCK_CATEGORIES];
+  const categories = [all, ...items];
 
   return (
     <nav aria-label="Danh mục sản phẩm" className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
@@ -163,6 +164,7 @@ function Hero() {
 // ---- Video Preview ----
 
 function VideoPreview() {
+  const feed = useBusinessQuery<Page<VideoCard>>('/videos/feed?limit=3');
   return (
     <section aria-labelledby="video-preview-heading" className="scroll-mt-28">
       <div className="mb-6 flex items-end justify-between">
@@ -177,7 +179,7 @@ function VideoPreview() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {MOCK_VIDEO_CARDS.slice(0, 3).map(video => (
+        {(feed.data?.items ?? []).map(video => (
           <Link
             key={video.id}
             href={`/video/${video.id}`}
@@ -348,9 +350,11 @@ export default function HomePage() {
   const [categoryId, setCategoryId] = useState('');
   const [sort, setSort] = useState<'popular' | 'price-asc' | 'price-desc'>('popular');
 
+  const categoryResult = useBusinessQuery<Page<Category>>('/categories');
+  const categories = categoryResult.data?.items ?? [];
+  const catalogue = useBusinessQuery<Page<ProductCard>>('/products' + (categoryId ? '?category_id=' + encodeURIComponent(categoryId) : ''));
   const products = useMemo(() => {
-    let items = MOCK_PRODUCT_CARDS;
-    if (categoryId) items = items.filter(p => p.category_id === categoryId);
+    let items = catalogue.data?.items ?? [];
 
     if (sort === 'price-asc') {
       items = [...items].sort((a, b) => Number(Number(a.price_amount) - Number(b.price_amount)));
@@ -358,7 +362,7 @@ export default function HomePage() {
       items = [...items].sort((a, b) => Number(Number(b.price_amount) - Number(a.price_amount)));
     }
     return items;
-  }, [categoryId, sort]);
+  }, [catalogue.data, sort]);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -375,9 +379,9 @@ export default function HomePage() {
                 <p className="text-sm font-bold text-indigo-600">DANH MỤC</p>
                 <h2 id="categories-heading" className="mt-1 text-2xl font-black text-slate-900">Khám phá danh mục</h2>
               </div>
-              <span className="text-xs text-slate-400 italic">Dữ liệu demo</span>
+
             </div>
-            <CategoryNav selected={categoryId} onSelect={setCategoryId} />
+            <CategoryNav items={categories} selected={categoryId} onSelect={setCategoryId} />
           </section>
 
           {/* Products */}
@@ -387,7 +391,7 @@ export default function HomePage() {
                 <p className="text-sm font-bold text-indigo-600">DÀNH CHO BẠN</p>
                 <h2 id="products-heading" className="mt-1 text-2xl font-black text-slate-900">Sản phẩm nổi bật</h2>
                 <p className="mt-1.5 text-sm text-slate-500">
-                  {products.length} sản phẩm{categoryId ? ` trong danh mục "${MOCK_CATEGORIES.find(c => c.id === categoryId)?.name}"` : ' trong dữ liệu demo'}
+                  {products.length} sản phẩm{categoryId ? ` trong danh mục "${categories.find(c => c.id === categoryId)?.name}"` : ''}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -405,7 +409,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            {products.length === 0 ? (
+            {catalogue.error || catalogue.loading ? <p role={catalogue.error ? 'alert' : 'status'}>{catalogue.error ?? 'Đang tải sản phẩm…'}</p> : products.length === 0 ? (
               <div className="rounded-2xl bg-white py-16 text-center border border-slate-100">
                 <svg className="mx-auto w-12 h-12 text-slate-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35m0 0A7 7 0 115.65 5.65a7 7 0 0111.0 11.0z" />
@@ -419,7 +423,7 @@ export default function HomePage() {
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4">
                 {products.map(product => (
-                  <ProductCardUI key={product.id} product={product} />
+                  <ProductCardUI key={product.id} product={product} categories={categories} />
                 ))}
               </div>
             )}

@@ -31,6 +31,16 @@ for (const platform of ["web", "mobile"]) {
         }).outputText;
       function localRequire(id) {
         if (id === "@/lib/lab-results.json") return bundled;
+        if (id === "@/lib/evidence/frame2shop-adapter") {
+          const adapter = fs.readFileSync(path.join(app, "src/lib/evidence/frame2shop-adapter.ts"), "utf8");
+          const output = ts.transpileModule(adapter, {
+            compilerOptions: { module: ts.ModuleKind.CommonJS },
+          }).outputText;
+          const adapterExports = {};
+          new Function("exports", output)(adapterExports);
+          assert.equal(adapterExports.ENABLE_EXPERIMENTAL_FRAME2SHOP, false);
+          return adapterExports;
+        }
         if (id === "react-native") {
           return {
             View: "div",
@@ -65,6 +75,7 @@ for (const platform of ["web", "mobile"]) {
       const { renderToStaticMarkup } = requireApp("react-dom/server");
       const html = renderToStaticMarkup(react.createElement(exports.default));
       const visible = html.replace(/<[^>]+>/g, "");
+      if (platform === "mobile") assert.ok(visible.includes("Frame2Shop: Đang tắt."));
       for (
         const value of [
           evidence.version,

@@ -2,14 +2,17 @@
 
 import React, { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { MOCK_VIDEO_CARDS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import type { Page, VideoCard } from '@/lib/types';
 import VideoFeed from '@/components/video/VideoFeed';
 
 function VideoFeedContent() {
   const searchParams = useSearchParams();
   const initialVideoId = searchParams.get('v') ?? undefined;
 
-  return <VideoFeed videos={MOCK_VIDEO_CARDS} initialVideoId={initialVideoId} />;
+  const { data, error, loading } = useBusinessQuery<Page<VideoCard>>('/videos/feed');
+  if (!data) return <p role={error ? 'alert' : 'status'} className="p-8">{error ?? (loading ? 'Đang tải video…' : 'Chưa có video.')}</p>;
+  return <VideoFeed videos={data.items} initialVideoId={initialVideoId} />;
 }
 
 export default function VideoFeedPage() {

@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { MOCK_SELLER_APPLICATIONS, mockApi } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { commerceApi } from '@/lib/api/commerce';
 import { formatDate } from '@/lib/utils';
 import { Button, Badge, Dialog } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
-import type { SellerApplication } from '@/lib/types';
+import type { SellerApplication, Page } from '@/lib/types';
 
 type AppStatus = SellerApplication['status'];
 
@@ -26,7 +27,9 @@ function appStatusBadge(status: string) {
 type Decision = { id: string; action: 'approved' | 'rejected' };
 
 export default function AdminSellerPage() {
-  const [apps, setApps] = useState<SellerApplication[]>(MOCK_SELLER_APPLICATIONS);
+  const initial = useBusinessQuery<Page<SellerApplication>>('/admin/seller-applications');
+  const [changed, setApps] = useState<SellerApplication[]>();
+  const apps = changed ?? initial.data?.items ?? [];
   const [statusFilter, setStatusFilter] = useState<'all' | AppStatus>('all');
   const [decision, setDecision] = useState<Decision | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -38,14 +41,8 @@ export default function AdminSellerPage() {
     if (!decision) return;
     setProcessing(true);
     try {
-      await mockApi.patchAdminSellerApplication(decision.id, decision.action);
-      setApps((prev) =>
-        prev.map((a) =>
-          a.id === decision.id
-            ? { ...a, status: decision.action }
-            : a
-        )
-      );
+      const saved = await commerceApi.patchAdminSellerApplication(decision.id, decision.action);
+      setApps(apps.map(a => a.id === saved.id ? saved : a));
       showToast(
         decision.action === 'approved'
           ? 'Đã duyệt đơn đăng ký.'
@@ -60,6 +57,7 @@ export default function AdminSellerPage() {
     }
   };
 
+  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="max-w-5xl mx-auto">
       <div className="mb-6">
