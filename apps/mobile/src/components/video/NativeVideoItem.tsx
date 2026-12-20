@@ -120,6 +120,11 @@ function NativeVideoItemInner({
   const mutedRef = useRef(initialResume?.muted ?? true);
   const isScrubbingRef = useRef(false);
   const prevActiveRef = useRef(isActive);
+  const isActiveRef = useRef(isActive);
+
+  useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
 
   useEffect(() => {
     userPausedRef.current = userPaused;
@@ -189,6 +194,7 @@ function NativeVideoItemInner({
   }, [isActive, video.id, evidence.manifest.mediaVersion, recordSignal, saveVideoResume]);
 
   const handleTimeUpdate = (vidId: string, curSec: number, durSec: number) => {
+    if (!isActiveRef.current) return;
     const delta = computeOrganicWatchDeltaSec(
       lastRawTickSecRef.current,
       curSec,

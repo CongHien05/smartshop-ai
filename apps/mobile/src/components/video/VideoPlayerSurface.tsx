@@ -98,7 +98,9 @@ export default function VideoPlayerSurface({
   const activeSourceRef = useRef<VideoSource>(video.playback_url);
   const appliedSeekIdRef = useRef<string>('');
   const pendingSeekRef = useRef<SeekRequest | null>(null);
+  const pendingRestoreSecRef = useRef<number | null>(null);
   const restoredPositionRef = useRef(false);
+  const isActiveRef = useRef(isActive);
   const lastManualRetryNonceRef = useRef(manualRetryNonce);
 
   const initialDurationSec =
@@ -148,6 +150,17 @@ export default function VideoPlayerSurface({
   }, [canPlayNow]);
 
   useEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
+
+  useEffect(() => {
+    // Capture saved resume position synchronously on mount/video change before any 0.0s timeUpdate tick arrives
+    const saved = getSavedPosition(videoId);
+    pendingRestoreSecRef.current = saved > 0.2 ? saved : null;
+    restoredPositionRef.current = saved <= 0.2;
+  }, [videoId, getSavedPosition]);
+
+  useEffect(() => {
     usingFallbackRef.current = usingFallback;
   }, [usingFallback]);
 
@@ -188,9 +201,28 @@ export default function VideoPlayerSurface({
   const applyPlayGate = () => {
     if (!mountedRef.current) return;
     if (canPlayRef.current) {
-      player.play();
-    } else {
-      player.pause();
+      // Avoid firing play() before media is ready or redundantly when already playing
+      if (player.status === 'readyToPlay' && !player.playing) {
+        try {
+          const maybePromise = player.play() as unknown as Promise<void> | undefined;
+          if (maybePromise && typeof maybePromise.catch === 'function') {
+            maybePromise.catch((err: unknown) => {
+              const name = (err as { name?: string })?.name;
+              if (name === 'AbortError' && (!mountedRef.current || !canPlayRef.current)) {
+                return;
+              }
+            });
+          }
+        } catch {
+          // Handled via statusChange error listener
+        }
+      }
+    } else if (player.playing) {
+      try {
+        player.pause();
+      } catch {
+        // Player may already be released during unmount
+      }
     }
   };
 
@@ -217,12 +249,14 @@ export default function VideoPlayerSurface({
         applySeek(player, pending.targetSec);
         onTimeUpdate(video.id, pending.targetSec, player.duration > 0 ? player.duration : initialDurationSec);
       } else if (!restoredPositionRef.current) {
+        const saved = pendingRestoreSecRef.current ?? getSavedPosition(videoId);
         restoredPositionRef.current = true;
-        const saved = getSavedPosition(videoId);
-        if (saved > 0.3) {
+        pendingRestoreSecRef.current = null;
+        if (saved > 0.2) {
           const dur = player.duration > 0 ? player.duration : initialDurationSec;
           const clamped = Math.min(saved, Math.max(0, dur - 0.5));
           applySeek(player, clamped);
+          onTimeUpdate(video.id, clamped, dur);
         }
       }
 
@@ -322,7 +356,9 @@ export default function VideoPlayerSurface({
 
   useEventListener(player, 'timeUpdate', (payload) => {
     if (!mountedRef.current) return;
-    if (isActive && payload.currentTime > 0 && !firstFrameRendered) {
+    // Never let preloaded/inactive players or pre-restore 0.0s ticks overwrite saved resume position
+    if (!isActiveRef.current || !restoredPositionRef.current) return;
+    if (isActiveRef.current && payload.currentTime > 0 && !firstFrameRendered) {
       const elapsed = Math.max(1, Date.now() - loadStartedAtRef.current);
       setFirstFrameRendered(true);
       setTtffMs((prev) => prev ?? elapsed);
@@ -331,6 +367,22 @@ export default function VideoPlayerSurface({
     const dur = player.duration > 0 ? player.duration : initialDurationSec;
     onTimeUpdate(video.id, payload.currentTime, dur);
   });
+
+  // Ensure initial restore also runs if player became readyToPlay before listener settled
+  useEffect(() => {
+    if (!mountedRef.current || status !== 'readyToPlay' || restoredPositionRef.current) return;
+    const saved = pendingRestoreSecRef.current ?? getSavedPosition(videoId);
+    restoredPositionRef.current = true;
+    pendingRestoreSecRef.current = null;
+    if (saved > 0.2) {
+      const dur = player.duration > 0 ? player.duration : initialDurationSec;
+      const clamped = Math.min(saved, Math.max(0, dur - 0.5));
+      applySeek(player, clamped);
+      onTimeUpdate(video.id, clamped, dur);
+    }
+    applyPlayGate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, videoId]);
 
   useEventListener(player, 'playToEnd', () => {
     if (mountedRef.current && isActive) {

@@ -63,6 +63,8 @@ export default function VideoFeedScreen() {
   const listRef = useRef<FlatList<VideoCard>>(null);
   const positionsRef = useRef<Map<string, number>>(new Map());
   const routeSigRef = useRef<string | null>(routeRequestSignature);
+  const programmaticScrollUntilRef = useRef<number>(0);
+  const lastWheelNavAtRef = useRef<number>(0);
 
   useEffect(() => {
     routeSigRef.current = routeRequestSignature;
@@ -296,6 +298,7 @@ export default function VideoFeedScreen() {
       if (sig && !sig.startsWith(`${target.id}|`)) {
         setConsumedRouteSignatures((prev) => (prev.includes(sig) ? prev : [...prev, sig]));
       }
+      programmaticScrollUntilRef.current = Date.now() + 550;
       listRef.current?.scrollToOffset({
         offset: clamped * containerSize.height,
         animated: true,
@@ -304,14 +307,29 @@ export default function VideoFeedScreen() {
     [catalogVideos, containerSize.height, setLastActiveVideoId]
   );
 
-  // Web keyboard navigation (ArrowDown / ArrowUp) when not typing inside an input/modal
+  // Restore exact Web scroll offset when returning focus to video #2/#3 without fighting handleWebScroll
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isScreenFocused || containerSize.height <= 0) return;
+    if (activeIndex > 0) {
+      programmaticScrollUntilRef.current = Date.now() + 450;
+      listRef.current?.scrollToOffset({
+        offset: activeIndex * containerSize.height,
+        animated: false,
+      });
+    }
+  }, [isScreenFocused, containerSize.height, activeIndex]);
+
+  // Web keyboard (ArrowDown/Up) & debounced mouse-wheel navigation when no input/modal is open
   useEffect(() => {
     if (Platform.OS !== 'web' || !isScreenFocused || typeof window === 'undefined') return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
+    const isBlockedByOverlayOrInput = () => {
       const el = document.activeElement as HTMLElement | null;
       const tag = el?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return true;
+      return Boolean(document.querySelector('[role="dialog"]'));
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isBlockedByOverlayOrInput()) return;
       if (event.key === 'ArrowDown') {
         event.preventDefault();
         navigateToIndex(activeIndex + 1);
@@ -320,13 +338,27 @@ export default function VideoFeedScreen() {
         navigateToIndex(activeIndex - 1);
       }
     };
+    const onWheel = (event: WheelEvent) => {
+      if (isBlockedByOverlayOrInput()) return;
+      if (Math.abs(event.deltaY) < 28) return;
+      const now = Date.now();
+      if (now - lastWheelNavAtRef.current < 420) return;
+      lastWheelNavAtRef.current = now;
+      event.preventDefault();
+      navigateToIndex(activeIndex + (event.deltaY > 0 ? 1 : -1));
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('wheel', onWheel);
+    };
   }, [isScreenFocused, activeIndex, navigateToIndex]);
 
   const handleWebScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (Platform.OS !== 'web' || containerSize.height <= 0) return;
+      if (Date.now() < programmaticScrollUntilRef.current) return;
       const y = e.nativeEvent.contentOffset.y;
       const idx = Math.round(y / containerSize.height);
       const target = catalogVideos[idx];

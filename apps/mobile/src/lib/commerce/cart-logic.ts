@@ -401,8 +401,10 @@ export function executeSelectedCheckout(params: {
 }
 
 /**
- * Backward-compatible wrapper: if `selectedCartItemIds` is provided, buys ONLY those IDs;
- * otherwise buys all items of `shopId`.
+ * Backward-compatible wrapper:
+ * - If `selectedCartItemIds` is explicitly passed (including `[]`), strictly enforces ONLY those IDs
+ *   and rejects empty `[]` or cross-shop IDs (never falls back to buying all items of `shopId`).
+ * - Only legacy callers omitting `selectedCartItemIds` (`undefined`) check out all items of `shopId`.
  */
 export function executeSellerScopedCheckout(params: {
   cartItems: CartItem[];
@@ -423,8 +425,24 @@ export function executeSellerScopedCheckout(params: {
       nextCartItems: CartItem[];
     }
   | { ok: false; error: string } {
+  if (params.selectedCartItemIds !== undefined) {
+    if (params.selectedCartItemIds.length === 0) {
+      return { ok: false, error: 'Chưa chọn sản phẩm nào để thanh toán.' };
+    }
+    const mismatchedShop = params.selectedCartItemIds.some((id) => {
+      const found = params.cartItems.find((i) => i.id === id);
+      return found != null && found.shop_id !== params.shopId;
+    });
+    if (mismatchedShop) {
+      return {
+        ok: false,
+        error: 'Mỗi lần thanh toán chỉ được chọn sản phẩm thuộc cùng một cửa hàng (1 Seller / 1 Đơn).',
+      };
+    }
+  }
+
   const targetIds =
-    params.selectedCartItemIds && params.selectedCartItemIds.length > 0
+    params.selectedCartItemIds !== undefined
       ? params.selectedCartItemIds
       : params.cartItems.filter((i) => i.shop_id === params.shopId).map((i) => i.id);
 

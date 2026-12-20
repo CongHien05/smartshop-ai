@@ -353,7 +353,7 @@ export default function CheckoutScreen() {
       }
       return {
         ok: true,
-        status: retryIndex > 0 ? 200 : 201,
+        status: 200,
         state: 'succeeded',
         orderId: res.orderId,
       };
@@ -706,7 +706,7 @@ export default function CheckoutScreen() {
                 <View style={styles.outcomeRow}>
                   {(
                     [
-                      { id: 'succeeded', label: '201 Thành công' },
+                      { id: 'succeeded', label: '200 Thành công' },
                       { id: 'processing_202', label: '202 Retry-After (2s)' },
                       { id: 'rate_limited_429', label: '429 Rate Limit' },
                       { id: 'timeout_503', label: '503 Unknown' },
