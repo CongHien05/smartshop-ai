@@ -1,6 +1,10 @@
 import { createAddressHandlers } from "./addresses.ts";
 import { createAdminHandlers } from "./admin.ts";
 import {
+  createPrivateReviewHandlers,
+  createPublicReviewHandlers,
+} from "./reviews.ts";
+import {
   type AiProvider,
   createAiChatHandlers,
   createGeminiAiProvider,
@@ -130,6 +134,7 @@ export function createPublicGateway(
     maxBodyBytes,
     basePath,
     handlers: {
+      ...createPublicReviewHandlers({ pool, cursor }),
       ...createPublicCatalogHandlers({
         pool,
         cursor,
@@ -266,6 +271,7 @@ export function createPrivateGateway(
       }),
       ...createOrdersHandlers({ pool, cursor }),
       ...createAdminHandlers({ pool, cursor }),
+      ...createPrivateReviewHandlers({ pool, cursor }),
       ...createAiChatHandlers({
         pool,
         aiProvider,

@@ -7,6 +7,7 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import { useBusinessQuery } from '@/lib/api/use-business-query';
 import { requestBusiness } from '@/lib/api/commerce';
+import { OrderReviewForm } from '@/components/ui/ProductReviews';
 
 import { formatVND, formatDateTime, orderStatusLabel, paymentMethodLabel } from '@/lib/utils';
 import { Button, Dialog, Badge } from '@/components/ui/index';
@@ -78,6 +79,11 @@ function OrderDetailContent() {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-slate-900 truncate">{item.product_name}</p>
                   <p className="text-xs text-slate-500">× {item.quantity} · {formatVND(item.unit_price)} / cái</p>
+                  {status === 'delivered' && (
+                    <div className="mt-2">
+                      <OrderReviewForm orderId={order.id} productId={item.product_id} productName={item.product_name} />
+                    </div>
+                  )}
                 </div>
                 <p className="text-sm font-black text-slate-900 shrink-0">
                   {formatVND((Number(item.unit_price) * Number(item.quantity)).toString())}

@@ -7,11 +7,12 @@ export interface ApiErrorBody {
   request_id?: string;
 }
 
-/** 7 route PUB theo API Design v1.0 mục 4 (method GET). */
+/** Các tuyến đọc qua gateway công khai. */
 const PUBLIC_ROUTE_PATTERNS: RegExp[] = [
   /^\/categories$/,
   /^\/products$/,
   /^\/products\/[^/]+$/,
+  /^\/products\/[^/]+\/reviews$/,
   /^\/shops\/[^/]+$/,
   /^\/videos\/feed$/,
   /^\/videos\/[^/]+\/playback$/,

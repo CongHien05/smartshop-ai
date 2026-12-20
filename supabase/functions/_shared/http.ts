@@ -18,6 +18,8 @@ const errors = {
   QUOTE_EXPIRED: [409, "Báo giá đã hết hạn."],
   IDEMPOTENCY_CONFLICT: [409, "Khóa xác nhận đã được dùng với nội dung khác."],
   UPLOAD_INCOMPLETE: [409, "Tệp chưa được tải lên hoàn tất."],
+  REVIEW_ALREADY_EXISTS: [409, "Bạn đã đánh giá sản phẩm này."],
+  REVIEW_NOT_ELIGIBLE: [422, "Sản phẩm phải thuộc đơn hàng đã giao của bạn."],
   VIDEO_NOT_READY: [409, "Video chưa sẵn sàng."],
   IDEMPOTENCY_KEY_EXPIRED: [410, "Khóa xác nhận đơn hàng đã hết hạn."],
   UPLOAD_EXPIRED: [410, "Phiên tải lên đã hết hạn."],

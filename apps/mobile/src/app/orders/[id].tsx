@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { mobileApi } from '@/lib/api/client';
+import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
+import { OrderReviewForm } from '@/components/ui/ProductReviews';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -78,7 +79,7 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {!order ? (
           <EmptyStateView
             title={loadError ?? "Đang tải đơn hàng…"}
@@ -154,26 +155,30 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
               {order.items.map((item) => {
                 const prod = allCatalogProducts.find((p) => p.id === item.product_id);
                 return (
-                  <TouchableOpacity
-                    key={item.product_id}
-                    onPress={() => router.push(`/product/${item.product_id}`)}
-                    style={styles.itemRow}
-                  >
-                    <ProductVisual
-                      productId={item.product_id}
-                      categoryId={prod?.category_id ?? 'cat-01'}
-                      size={44}
-                      iconSize={20}
-                      borderRadius={Radius.md}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.itemName}>{item.product_name}</Text>
-                      <Text style={styles.itemQty}>SL: {item.quantity}</Text>
-                    </View>
-                    <Text style={styles.itemPrice}>
-                      {formatVND(Number(item.unit_price) * item.quantity)}
-                    </Text>
-                  </TouchableOpacity>
+                  <View key={item.product_id}>
+                    <TouchableOpacity
+                      onPress={() => router.push(`/product/${item.product_id}`)}
+                      style={styles.itemRow}
+                    >
+                      <ProductVisual
+                        productId={item.product_id}
+                        categoryId={prod?.category_id ?? 'cat-01'}
+                        size={44}
+                        iconSize={20}
+                        borderRadius={Radius.md}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.itemName}>{item.product_name}</Text>
+                        <Text style={styles.itemQty}>SL: {item.quantity}</Text>
+                      </View>
+                      <Text style={styles.itemPrice}>
+                        {formatVND(Number(item.unit_price) * item.quantity)}
+                      </Text>
+                    </TouchableOpacity>
+                    {!seller && isRealModeConfigured() && order.status === 'delivered' && (
+                      <OrderReviewForm orderId={order.id} productId={item.product_id} productName={item.product_name} />
+                    )}
+                  </View>
                 );
               })}
               <View style={styles.totalRow}>

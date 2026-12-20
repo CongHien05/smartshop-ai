@@ -2,6 +2,10 @@
   "version": "1.0",
   "id": "10000000-0000-4000-8000-000000000001",
   "samples": {
+    "PublicReviewPage": {"items":[],"next_cursor":null,"summary":{"count":0,"average_rating":null}},
+    "Review": {"id":"10000000-0000-4000-8000-000000000001","stars":5,"body":"Mẫu","created_at":"2026-01-01T00:00:00Z"},
+    "AdminReviewPage": {"items":[],"next_cursor":null},
+    "HiddenReview": {"id":"10000000-0000-4000-8000-000000000001","hidden_at":"2026-01-01T00:00:00Z"},
     "Recommendations": {"items": [], "strategy":"recent", "model_version":null, "catalog_version":"fixture", "personalized":false, "fallback_reason":"NO_ELIGIBLE_ITEMS", "request_id":"fixture"},
     "Profile": {
       "id": "10000000-0000-4000-8000-000000000001",
@@ -420,6 +424,8 @@
       "status": 200,
       "sample": "ProductDetail"
     },
+    { "method": "GET", "path": "/products/{id}/reviews", "access": "PUB", "status": 200, "sample": "PublicReviewPage", "request": { "query": "limit=1" } },
+    { "method": "POST", "path": "/products/{id}/reviews", "access": "C", "status": 201, "sample": "Review", "request": { "body": { "order_id": "10000000-0000-4000-8000-000000000001", "stars": 5, "body": "Mẫu" } } },
     {
       "method": "GET",
       "path": "/seller/products",
@@ -744,6 +750,8 @@
         }
       }
     },
+    { "method": "GET", "path": "/admin/reviews", "access": "A", "status": 200, "sample": "AdminReviewPage", "request": { "query": "visibility=hidden" } },
+    { "method": "PATCH", "path": "/admin/reviews/{id}/visibility", "access": "A", "status": 200, "sample": "HiddenReview", "request": { "body": { "visible": false } } },
     {
       "method": "GET",
       "path": "/admin/orders",

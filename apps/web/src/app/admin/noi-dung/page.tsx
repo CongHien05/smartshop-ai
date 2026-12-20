@@ -8,7 +8,9 @@ import { useToast } from '@/components/ui/Toast';
 import { formatVND } from '@/lib/utils';
 import type { ProductCard, VideoCard, Page } from '@/lib/types';
 
-type Tab = 'products' | 'videos';
+import { AdminReviews } from '@/components/ui/ProductReviews';
+
+type Tab = 'products' | 'videos' | 'reviews';
 
 export default function AdminContentPage() {
   const [tab, setTab] = useState<Tab>('products');
@@ -18,7 +20,7 @@ export default function AdminContentPage() {
   const videosResult = useBusinessQuery<Page<VideoCard>>('/videos/feed');
   const [updatedVideos, setVideos] = useState<VideoCard[]>();
   const videos = updatedVideos ?? videosResult.data?.items ?? [];
-  const [hideDialog, setHideDialog] = useState<{ type: Tab; id: string } | null>(null);
+  const [hideDialog, setHideDialog] = useState<{ type: Exclude<Tab, 'reviews'>; id: string } | null>(null);
   const [processing, setProcessing] = useState(false);
   const { addToast: showToast } = useToast();
 
@@ -45,7 +47,7 @@ export default function AdminContentPage() {
     <div className="max-w-5xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-[var(--color-text)]">Kiểm duyệt nội dung</h1>
-        <p className="text-sm text-[var(--color-muted)] mt-1">Ẩn sản phẩm hoặc video vi phạm</p>
+        <p className="text-sm text-[var(--color-muted)] mt-1">Ẩn sản phẩm, video hoặc đánh giá vi phạm</p>
       </div>
 
       {/* Tabs */}
@@ -53,6 +55,7 @@ export default function AdminContentPage() {
         {[
           { key: 'products' as Tab, label: 'Sản phẩm' },
           { key: 'videos' as Tab, label: 'Video' },
+          { key: 'reviews' as Tab, label: 'Đánh giá' },
         ].map((t) => (
           <button
             key={t.key}
@@ -165,6 +168,8 @@ export default function AdminContentPage() {
           </div>
         </div>
       )}
+
+      {tab === 'reviews' && <AdminReviews />}
 
       {/* Confirm dialog */}
       <Dialog

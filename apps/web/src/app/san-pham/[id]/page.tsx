@@ -8,6 +8,7 @@ import { readPublicResource } from '@/lib/api/public-server';
 import type { Category, Page, ProductDetail, ShopDetail } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import ProductActions from './ProductActions';
+import { ProductReviews } from '@/components/ui/ProductReviews';
 import ProductV3Insights from './ProductV3Insights';
 
 type Props = { params: Promise<{ id: string }> };
@@ -102,6 +103,8 @@ async function ProductDetailPage({ params }: Props) {
             )}
           </div>
         </div>
+
+        <ProductReviews productId={product.id} />
 
         {/* Description */}
         {product.description && (

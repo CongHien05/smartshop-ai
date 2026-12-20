@@ -143,6 +143,22 @@ const registry = {
     },
   },
   "GET /products/{id}": { access: "PUB", status: 200 },
+  "GET /products/{id}/reviews": { access: "PUB", status: 200, page: true },
+  "POST /products/{id}/reviews": {
+    access: "C",
+    status: 201,
+    body: {
+      required: {
+        order_id: uuid,
+        stars: (value) =>
+          typeof value === "number" && Number.isInteger(value) && value >= 1 &&
+          value <= 5,
+        body: (value) =>
+          typeof value === "string" && value.isWellFormed() &&
+          !value.includes("\0"),
+      },
+    },
+  },
   "GET /seller/products": {
     access: "S",
     status: 200,
@@ -287,6 +303,17 @@ const registry = {
         visible: (value) => value === false,
       },
     },
+  },
+  "GET /admin/reviews": {
+    access: "A",
+    status: 200,
+    page: true,
+    query: { visibility: oneOf("visible", "hidden", "all") },
+  },
+  "PATCH /admin/reviews/{id}/visibility": {
+    access: "A",
+    status: 200,
+    body: { required: { visible: (value) => value === false } },
   },
   "GET /admin/orders": {
     access: "A",

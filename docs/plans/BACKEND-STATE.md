@@ -1,5 +1,11 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 17A · Migration 16 · PostgreSQL và Edge cục bộ
+
+Migration 20261220180000 thêm product_reviews, FK dòng đơn, UNIQUE theo người mua/sản phẩm, FORCE RLS và bốn RPC. API v1 có 43 route (8 public, 35 private). RPC kiểm tra quyền mua hợp lệ hiện hành và sở hữu đơn đã giao. Audit hide_content/product_review cùng giao dịch với cập nhật. Helper hiển thị dùng quyền app_catalog_reader và RLS catalogue hiện có, giữ nguyên actor của giao dịch. Runtime chỉ được EXECUTE bốn RPC mới.
+
+PostgreSQL loopback 17.12 áp dụng đủ 16 migration. Ba nhóm test SQL đạt, gồm rollback khi ghi audit lỗi. Edge đạt 87/87 trên hai bộ, xác minh cạnh tranh tạo và ẩn, cursor cách ly và aggregate. Cụm scratch đã dừng và thư mục tạm được dọn. Chưa áp dụng migration hoặc triển khai API trên Hosted. Chờ duyệt [manifest phát hành Sprint 17A](SPRINT-17A-HOSTED-RELEASE-APPROVAL.md). Xem [nghiệm thu Sprint 17A](../../specs/008-product-reviews/quickstart.md).
+
 ## Sprint 16D · Checkpoint phát hành · Web ACCEPT · Android PENDING
 
 Lead đã nghiệm thu demo Web. Android chưa nghiệm thu trên thiết bị: Expo Go SDK 58 nhận bundle nhưng dừng trước khi UI hiển thị, crash native `SIGSEGV` tại ART JIT (`libart.so`). Không có xác nhận APK hay native login/playback. Dùng [checkpoint và đề nghị Git](SPRINT-16D-RELEASE-CHECKPOINT.md) cùng [sổ Hosted E2E giữ nguyên](SPRINT-16C-HOSTED-E2E-LEDGER.md).

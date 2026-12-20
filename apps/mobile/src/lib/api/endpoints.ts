@@ -30,6 +30,11 @@ export interface PageData<T> {
   next_cursor: string | null;
 }
 
+export type ProductReview = { id: string; stars: number; body: string; created_at: string };
+export type ProductReviewPage = PageData<ProductReview> & {
+  summary: { count: number; average_rating: number | null };
+};
+
 export interface CheckoutQuoteResponse {
   shop_id: string;
   items: {
@@ -89,6 +94,11 @@ export function createApiEndpoints(request: RequestFn) {
       request<{ shop: Shop; products: PageData<ProductCard> }>(
         `/shops/${encodeURIComponent(shopId)}${buildPageQuery({ cursor, limit })}`
       ),
+
+    getProductReviews: (id: string, cursor?: string) =>
+      request<ProductReviewPage>('/products/' + encodeURIComponent(id) + '/reviews' + buildPageQuery({ cursor })),
+    createProductReview: (id: string, body: { order_id: string; stars: number; body: string }) =>
+      request<ProductReview>('/products/' + encodeURIComponent(id) + '/reviews', { method: 'POST', body }),
 
     // 4.2 Danh mục & Sản phẩm
     getCategories: (params?: { cursor?: string; limit?: number }) =>

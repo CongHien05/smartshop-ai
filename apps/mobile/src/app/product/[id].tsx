@@ -24,6 +24,7 @@ import {
   getProductVisualSpec,
 } from '@/components/ui/MobileUI';
 import type { ProductDetail, TrustLensClaim } from '@/lib/types';
+import { ProductReviews } from '@/components/ui/ProductReviews';
 
 const SPEC_LABELS_VI: Record<string, string> = {
   brand: 'Thương hiệu',
@@ -332,6 +333,7 @@ export default function ProductDetailScreen() {
             </View>
           )}
         </View>
+        {real && <ProductReviews key={product.id} productId={product.id} />}
       </ScrollView>
 
       {/* Bottom Sticky Dual CTA */}

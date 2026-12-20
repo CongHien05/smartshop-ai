@@ -7,7 +7,20 @@ export async function requestBusiness<T>(path: string, options?: WebRequestOptio
   return result.data;
 }
 
+export type ProductReview = { id: string; stars: number; body: string; created_at: string };
+export type AdminReview = ProductReview & { product_id: string; hidden_at: string | null };
+export type ReviewPage = Page<ProductReview> & { summary: { count: number; average_rating: number | null } };
+
+export const reviewPagePath = (id: string) => '/products/' + encodeURIComponent(id) + '/reviews';
+
 export const commerceApi = {
+  getMoreReviews: <T extends ProductReview>(path: string, cursor: string) =>
+    requestBusiness<Page<T>>(path + (path.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(cursor)),
+  createReview: (id: string, body: { order_id: string; stars: number; body: string }) =>
+    requestBusiness<ProductReview>(reviewPagePath(id), { method: 'POST', body }),
+  hideReview: (id: string) =>
+    requestBusiness<{ id: string; hidden_at: string }>('/admin/reviews/' + encodeURIComponent(id) + '/visibility',
+      { method: 'PATCH', body: { visible: false } }),
   getVideoPlayback: async (id: string) => ({ data: await requestBusiness<PlaybackUrl>(`/videos/${encodeURIComponent(id)}/playback`) }),
   getVideoProducts: async (id: string) => ({ data: await requestBusiness<Page<ProductCard>>(`/videos/${encodeURIComponent(id)}/products`) }),
   postAiChat: async (question: string) => ({ data: await requestBusiness<AiAnswer>('/ai/chat', { method: 'POST', body: { question } }) }),

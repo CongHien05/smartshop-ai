@@ -1,5 +1,11 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 17A · Product Reviews · Xác minh cục bộ
+
+Nhánh codex/sprint-17a-product-reviews từ d314550e trong worktree sprint-17a-product-reviews. Spec 008 đã duyệt và triển khai local. Web/Android đọc đánh giá và điểm trung bình, Customer gửi từ dòng hàng đã giao, Admin Web ẩn và ghi audit. PR #23 và Hosted giữ trạng thái hiện có.
+
+PostgreSQL 17.12 áp dụng 16/16 migration, 3 nhóm kiểm tra SQL đạt. Edge 87/87 (86 hợp đồng + 1 gateway kết nối DB thật), Web 9/9, Mobile 4/4, typecheck hai app đạt. Nghiệm thu bằng trình duyệt/thiết bị và Hosted còn mở. Candidate đã chốt cục bộ. Thực hiện Hosted chỉ sau duyệt [manifest Sprint 17A](SPRINT-17A-HOSTED-RELEASE-APPROVAL.md). Xem [nghiệm thu Sprint 17A](../../specs/008-product-reviews/quickstart.md).
+
 ## Sprint 16D · Checkpoint phát hành · Web ACCEPT · Android PENDING
 
 Lead đã nghiệm thu demo Web. Android chưa nghiệm thu trên thiết bị: Expo Go SDK 58 nhận bundle nhưng dừng trước khi UI hiển thị, crash native `SIGSEGV` tại ART JIT (`libart.so`). Không có xác nhận APK hay native login/playback. Dùng [checkpoint và đề nghị Git](SPRINT-16D-RELEASE-CHECKPOINT.md) cùng [sổ Hosted E2E giữ nguyên](SPRINT-16C-HOSTED-E2E-LEDGER.md).
