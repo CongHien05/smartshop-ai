@@ -272,7 +272,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   topTitle: { ...Typography.h3, color: Palette.text },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  content: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+  },
   walletBanner: {
     backgroundColor: Palette.obsidian,
     borderRadius: Radius.xxl,

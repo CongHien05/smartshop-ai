@@ -1,13 +1,19 @@
-import React, { useSyncExternalStore } from 'react';
-import { Platform, StyleSheet, Text, useWindowDimensions } from 'react-native';
+import React from 'react';
+import { Platform, StyleSheet, Text } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
+import { useHydratedDimensions } from '@/lib/ui/responsive';
 
-export function buildTabBarStyle(dark: boolean, bottomInset: number) {
+export function buildTabBarStyle(dark: boolean, bottomInset: number, viewportWidth = 390) {
   const safeBottom = Math.max(bottomInset, Platform.OS === 'android' ? 10 : 8);
+  // Center the 5 tabs cleanly inside a desktop-friendly max span without stretching icons 1920px apart
+  const desktopSidePad =
+    Platform.OS === 'web' && viewportWidth > 760
+      ? Math.floor((viewportWidth - 720) / 2)
+      : 4;
   return {
     backgroundColor: dark ? Palette.videoBg : Palette.surface,
     borderTopColor: dark ? Palette.videoBorder : Palette.border,
@@ -15,7 +21,7 @@ export function buildTabBarStyle(dark: boolean, bottomInset: number) {
     height: 58 + safeBottom,
     paddingTop: 4,
     paddingBottom: safeBottom,
-    paddingHorizontal: 4,
+    paddingHorizontal: desktopSidePad,
     elevation: dark ? 0 : 8,
   } as const;
 }
@@ -31,8 +37,6 @@ export function getAdaptiveTabLabel(
   if (fontScale >= 1.45) return shortLabel;
   return fullLabel;
 }
-
-const subscribeNoop = () => () => {};
 
 function renderTabLabel(
   label: string,
@@ -60,15 +64,8 @@ function renderTabLabel(
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const { width, fontScale } = useWindowDimensions();
-  const hydrated = useSyncExternalStore(
-    subscribeNoop,
-    () => true,
-    () => false
-  );
-  // Defer narrow-viewport abbreviation until after SSR hydration so Web initial DOM matches 100%.
-  const layoutWidth = hydrated ? width : 375;
-  const layoutFontScale = hydrated ? fontScale : 1;
+  const { hydrated, width: layoutWidth, fontScale: layoutFontScale } = useHydratedDimensions();
+  const safeBottomInset = hydrated ? insets.bottom : 0;
   const { cartItems } = useAppStore();
   const totalCartQty = cartItems.reduce((s, i) => s + i.quantity, 0);
   const badgeValue = totalCartQty > 0 ? (totalCartQty > 99 ? '99+' : totalCartQty) : undefined;
@@ -88,7 +85,7 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: Palette.muted,
         tabBarActiveBackgroundColor: Palette.primaryLight,
         tabBarInactiveBackgroundColor: 'transparent',
-        tabBarStyle: buildTabBarStyle(false, insets.bottom),
+        tabBarStyle: buildTabBarStyle(false, safeBottomInset, layoutWidth),
         tabBarItemStyle: {
           borderRadius: 12,
           marginHorizontal: 1,
@@ -124,7 +121,7 @@ export default function TabsLayout() {
         options={{
           title: lVideo,
           tabBarAccessibilityLabel: 'Tab Video Khám phá',
-          tabBarStyle: buildTabBarStyle(true, insets.bottom),
+          tabBarStyle: buildTabBarStyle(true, safeBottomInset, layoutWidth),
           tabBarActiveTintColor: Palette.white,
           tabBarInactiveTintColor: '#94A3B8',
           tabBarActiveBackgroundColor: 'rgba(81,70,229,0.34)',

@@ -10,8 +10,31 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
+import { LAYOUT_MAX_WIDTH, type LayoutContainerKind } from '@/lib/ui/responsive';
 import { formatVND } from '@/lib/utils';
 import type { ProductCard } from '@/lib/types';
+
+/**
+ * Centers content cleanly on tablet/desktop viewports while staying full-width on phones.
+ */
+export function ResponsiveContainer({
+  children,
+  kind = 'browse',
+  maxWidth,
+  style,
+}: {
+  children: React.ReactNode;
+  kind?: LayoutContainerKind;
+  maxWidth?: number;
+  style?: ViewStyle;
+}) {
+  const limit = maxWidth ?? LAYOUT_MAX_WIDTH[kind];
+  return (
+    <View style={[{ width: '100%', maxWidth: limit, alignSelf: 'center' }, style]}>
+      {children}
+    </View>
+  );
+}
 
 export interface ProductVisualSpec {
   icon: keyof typeof Ionicons.glyphMap;
@@ -442,6 +465,7 @@ export function ProductCardView({
   onPress,
   onQuickAdd,
   widthStyle,
+  thumbHeight,
 }: {
   product: ProductCard;
   categoryName?: string;
@@ -450,8 +474,13 @@ export function ProductCardView({
   onPress: () => void;
   onQuickAdd?: () => void;
   widthStyle?: ViewStyle;
+  thumbHeight?: number;
 }) {
   const spec = getProductVisualSpec(product.id, product.category_id);
+  const thumbSizeStyle: ViewStyle =
+    typeof thumbHeight === 'number' && thumbHeight > 0
+      ? { height: thumbHeight, maxHeight: 196 }
+      : { height: 156, maxHeight: 196 };
 
   return (
     <View style={[styles.productCard, Shadows.card, widthStyle]}>
@@ -462,7 +491,7 @@ export function ProductCardView({
         accessibilityRole="button"
         accessibilityLabel={`Xem chi tiết ${product.name}`}
       >
-        <View style={[styles.productThumb, { backgroundColor: spec.bg }]}>
+        <View style={[styles.productThumb, thumbSizeStyle, { backgroundColor: spec.bg }]}>
           <View style={[styles.thumbGlowCorner, { backgroundColor: spec.glowSoft }]} />
           <View style={[styles.thumbOuterRing, { borderColor: spec.glowSoft }]} />
           <View style={[styles.thumbHalo, { backgroundColor: spec.accentCircle }]} />
@@ -609,7 +638,7 @@ export function DemoBanner() {
       <View style={styles.demoDot} />
       <Text style={styles.demoBannerText}>Chế độ Demo · Dữ liệu mô phỏng cục bộ</Text>
       <View style={styles.demoTagMini}>
-        <Text style={styles.demoTagMiniText}>V6.1</Text>
+        <Text style={styles.demoTagMiniText}>V6.2</Text>
       </View>
     </View>
   );
@@ -824,7 +853,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   productThumb: {
-    aspectRatio: 1.04,
+    width: '100%',
+    maxHeight: 196,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

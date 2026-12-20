@@ -501,7 +501,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   topTitle: { ...Typography.h3, color: Palette.text, flex: 1, textAlign: 'center', marginHorizontal: 8 },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  content: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 1040,
+    alignSelf: 'center',
+  },
   heroVisual: {
     height: 244,
     borderRadius: Radius.xxl,
@@ -722,5 +729,8 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.surface,
     borderTopWidth: 1,
     borderTopColor: Palette.borderSubtle,
+    width: '100%',
+    maxWidth: 1040,
+    alignSelf: 'center',
   },
 });

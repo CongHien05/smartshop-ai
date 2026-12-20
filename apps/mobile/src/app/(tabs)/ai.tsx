@@ -735,7 +735,14 @@ export default function AiShoppingScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Palette.background },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  content: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 880,
+    alignSelf: 'center',
+  },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   h1: { ...Typography.hero, color: Palette.text },
   subtitle: { fontSize: 12, color: Palette.muted, marginTop: 2 },

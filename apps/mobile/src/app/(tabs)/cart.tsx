@@ -345,7 +345,14 @@ export default function CartScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Palette.background },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  content: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+  },
   summaryHeader: {
     backgroundColor: Palette.surface,
     borderRadius: Radius.xl,

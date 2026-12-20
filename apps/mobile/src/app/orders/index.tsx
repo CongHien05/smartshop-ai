@@ -155,7 +155,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   topTitle: { ...Typography.h3, color: Palette.text },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  content: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 880,
+    alignSelf: 'center',
+  },
   filterPill: {
     paddingHorizontal: 13,
     paddingVertical: 8,

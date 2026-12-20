@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   RefreshControl,
-  useWindowDimensions,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
@@ -19,6 +19,11 @@ import { MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { getClaimsForVideo } from '@/lib/recommendation-engine';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { filterAndRankProducts } from '@/lib/commerce/search-filter';
+import {
+  LAYOUT_MAX_WIDTH,
+  computeProductGridMetrics,
+  useHydratedDimensions,
+} from '@/lib/ui/responsive';
 import { useAppStore } from '@/features/store/app-store';
 import {
   DemoBanner,
@@ -31,7 +36,7 @@ import {
 import { formatVND, formatDurationMs } from '@/lib/utils';
 
 export default function HomeScreen() {
-  const { width, fontScale } = useWindowDimensions();
+  const { width, fontScale } = useHydratedDimensions();
   const {
     addToCart,
     recommendations,
@@ -45,6 +50,7 @@ export default function HomeScreen() {
   } = useAppStore();
 
   const [refreshing, setRefreshing] = useState(false);
+  const [measuredWidth, setMeasuredWidth] = useState<number>(0);
   const [priceFilterOpen, setPriceFilterOpen] = useState(
     Boolean(homeFilterState.minPrice || homeFilterState.maxPrice)
   );
@@ -58,11 +64,27 @@ export default function HomeScreen() {
   const minPrice = homeFilterState.minPrice;
   const maxPrice = homeFilterState.maxPrice;
 
-  const isNarrow = width < 360;
-  const useSingleColumn = (width < 340 && fontScale >= 1.25) || fontScale >= 1.45;
-  const cardWidth = useSingleColumn
-    ? width - Spacing.lg * 2
-    : (width - Spacing.lg * 2 - Spacing.md) / 2;
+  const effectiveContainerWidth =
+    measuredWidth > 0 ? measuredWidth : Math.min(width, LAYOUT_MAX_WIDTH.home);
+  const isNarrow = effectiveContainerWidth < 360;
+  const gridMetrics = useMemo(
+    () =>
+      computeProductGridMetrics({
+        containerWidth: effectiveContainerWidth,
+        fontScale,
+        horizontalPadding: Spacing.lg,
+        gap: Spacing.md,
+        maxContainerWidth: LAYOUT_MAX_WIDTH.home,
+      }),
+    [effectiveContainerWidth, fontScale]
+  );
+
+  const handleContainerLayout = (e: LayoutChangeEvent) => {
+    const w = Math.round(e.nativeEvent.layout.width);
+    if (w > 0 && Math.abs(w - measuredWidth) > 2) {
+      setMeasuredWidth(w);
+    }
+  };
 
   useEffect(() => {
     if (!restoredScrollRef.current && homeFilterState.scrollY > 0) {
@@ -149,6 +171,7 @@ export default function HomeScreen() {
         onMomentumScrollEnd={handleScrollEnd}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Palette.primary} />}
       >
+        <View style={styles.desktopShell} onLayout={handleContainerLayout}>
         {/* Clean Responsive Brand Header (safe on 320px width & large fonts) */}
         <View style={styles.headerRow}>
           <View style={styles.brandRow}>
@@ -248,7 +271,11 @@ export default function HomeScreen() {
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={() => router.push('/(tabs)/video')}
-          style={[styles.slimBanner, Shadows.card]}
+          style={[
+            styles.slimBanner,
+            gridMetrics.columns >= 4 && styles.slimBannerDesktop,
+            Shadows.card,
+          ]}
         >
           <View style={styles.slimBannerLeft}>
             <View style={styles.slimPill}>
@@ -283,7 +310,14 @@ export default function HomeScreen() {
                 key={vid.id}
                 activeOpacity={0.88}
                 onPress={() => router.push(`/(tabs)/video?v=${vid.id}`)}
-                style={[styles.videoPreviewCard, Shadows.card]}
+                style={[
+                  styles.videoPreviewCard,
+                  gridMetrics.columns >= 4 && {
+                    width: gridMetrics.cardWidth,
+                    height: 118,
+                  },
+                  Shadows.card,
+                ]}
               >
                 {visualSpec ? (
                   <View style={styles.videoPosterBgIcon}>
@@ -430,7 +464,7 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {/* Two-column Studio Product Grid */}
+        {/* Responsive Product Grid (1-5 columns based on actual container width) */}
         {filteredProducts.length === 0 ? (
           <View style={{ gap: 10 }}>
             <EmptyStateView
@@ -453,7 +487,7 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.grid}>
+          <View style={[styles.grid, { gap: gridMetrics.gap }]}>
             {filteredProducts.map((p) => {
               const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
               const ev = getProductEvidenceBreakdown(p.id);
@@ -464,7 +498,8 @@ export default function HomeScreen() {
                   categoryName={cat?.name}
                   hasVideoEvidence={ev.visualSupportedCount > 0}
                   catalogVerified={ev.catalogSupportedCount > 0}
-                  widthStyle={{ width: cardWidth }}
+                  widthStyle={{ width: gridMetrics.cardWidth }}
+                  thumbHeight={gridMetrics.thumbHeight}
                   onPress={() => router.push(`/product/${p.id}`)}
                   onQuickAdd={() => addToCart(p, 1)}
                 />
@@ -533,6 +568,7 @@ export default function HomeScreen() {
             </TouchableOpacity>
           ))}
         </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -541,7 +577,14 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Palette.background },
   scroll: { flex: 1 },
-  content: { padding: Spacing.lg, paddingBottom: 32, gap: Spacing.md },
+  content: { paddingBottom: 32, alignItems: 'center' },
+  desktopShell: {
+    width: '100%',
+    maxWidth: LAYOUT_MAX_WIDTH.home,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
+    gap: Spacing.md,
+  },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
   brandTextWrap: { flex: 1, minWidth: 0 },
@@ -631,6 +674,9 @@ const styles = StyleSheet.create({
     borderRadius: Radius.xl,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
+  },
+  slimBannerDesktop: {
+    paddingVertical: 10,
   },
   slimBannerLeft: { flex: 1, gap: 4 },
   slimPill: { flexDirection: 'row', alignItems: 'center', gap: 5 },

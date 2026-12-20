@@ -109,13 +109,14 @@ interface AppStoreValue {
     idempotencyKey?: string;
   }) => { ok: boolean; orderId?: string; error?: string };
   cancelOrder: (orderId: string) => void;
-  // Video Session Resume & Per-Product Drafts (M01-M04)
+  // Video Session Resume & Per-Product Drafts (M01-M04; ref-backed resume avoids VirtualizedList churn)
   videoDraftQuantities: VideoProductDraftMap;
   setVideoDraftQty: (videoId: string, productId: string, qty: number) => void;
   resetVideoDraftQty: (videoId: string, productId: string) => void;
-  lastActiveVideoId: string | null;
+  getLastActiveVideoId: () => string | null;
   setLastActiveVideoId: (videoId: string | null) => void;
-  videoResumeMap: Record<string, VideoResumeContext>;
+  getVideoResume: (videoId: string) => VideoResumeContext | null;
+  getVideoResumeMap: () => Record<string, VideoResumeContext>;
   saveVideoResume: (ctx: VideoResumeContext) => void;
   // Home Search/Filter Context (T01) & Similar AI Context (T03)
   homeFilterState: HomeFilterState;
@@ -192,8 +193,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [savedCompareIds, setSavedCompareIds] = useState<string[]>([]);
   const [selectedCartItemIds, setSelectedCartItemIdsState] = useState<string[]>([]);
   const [videoDraftQuantities, setVideoDraftQuantities] = useState<VideoProductDraftMap>({});
-  const [lastActiveVideoId, setLastActiveVideoId] = useState<string | null>(null);
-  const [videoResumeMap, setVideoResumeMap] = useState<Record<string, VideoResumeContext>>({});
+  const lastActiveVideoIdRef = useRef<string | null>(null);
+  const videoResumeMapRef = useRef<Record<string, VideoResumeContext>>({});
   const [homeFilterState, setHomeFilterState] = useState<HomeFilterState>(DEFAULT_HOME_FILTER_STATE);
   const [aiContextProductId, setAiContextProductId] = useState<string | null>(null);
   const [aiContextFromVideoId, setAiContextFromVideoId] = useState<string | null>(null);
@@ -230,7 +231,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       submittedKeysRef.current.clear();
       setSelectedCartItemIdsState([]);
       setVideoDraftQuantities({});
-      setVideoResumeMap({});
+      videoResumeMapRef.current = {};
+      lastActiveVideoIdRef.current = null;
       setProfile({
         ...DEMO_CUSTOMER_PROFILE,
         display_name: displayName?.trim() || DEMO_CUSTOMER_PROFILE.display_name,
@@ -246,8 +248,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     submittedKeysRef.current.clear();
     setSelectedCartItemIdsState([]);
     setVideoDraftQuantities({});
-    setVideoResumeMap({});
-    setLastActiveVideoId(null);
+    videoResumeMapRef.current = {};
+    lastActiveVideoIdRef.current = null;
     setProfile(null);
     showToast('Đã đăng xuất', 'info');
   }, [showToast]);
@@ -454,9 +456,22 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     setVideoDraftQuantities((prev) => resetVideoProductDraftQty(prev, videoId, productId));
   }, []);
 
+  const getLastActiveVideoId = useCallback(() => lastActiveVideoIdRef.current, []);
+
+  const setLastActiveVideoId = useCallback((videoId: string | null) => {
+    lastActiveVideoIdRef.current = videoId;
+  }, []);
+
+  const getVideoResume = useCallback(
+    (videoId: string) => videoResumeMapRef.current[videoId] ?? null,
+    []
+  );
+
+  const getVideoResumeMap = useCallback(() => videoResumeMapRef.current, []);
+
   const saveVideoResume = useCallback((ctx: VideoResumeContext) => {
-    setLastActiveVideoId(ctx.videoId);
-    setVideoResumeMap((prev) => ({ ...prev, [ctx.videoId]: ctx }));
+    lastActiveVideoIdRef.current = ctx.videoId;
+    videoResumeMapRef.current[ctx.videoId] = ctx;
   }, []);
 
   const updateHomeFilterState = useCallback((patch: Partial<HomeFilterState>) => {
@@ -801,76 +816,148 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
-  const value: AppStoreValue = {
-    profile,
-    signInDemo,
-    signOutDemo,
-    cartItems: syncedCartItems,
-    addToCart,
-    setCartProductQty,
-    updateCartQty,
-    removeCartItem,
-    selectedCartItemIds,
-    setSelectedCartItemIds,
-    toggleSelectCartItem,
-    selectAvailableItemsInShop,
-    addresses,
-    addAddress,
-    updateAddress,
-    removeAddress,
-    checkoutOwnerScope,
-    orders,
-    placeSellerCheckout,
-    cancelOrder,
-    videoDraftQuantities: effectiveVideoDraftQuantities,
-    setVideoDraftQty,
-    resetVideoDraftQty,
-    lastActiveVideoId,
-    setLastActiveVideoId,
-    videoResumeMap,
-    saveVideoResume,
-    homeFilterState,
-    updateHomeFilterState,
-    resetHomeFilterState,
-    aiContextProductId,
-    aiContextFromVideoId,
-    setAiContext,
-    clearCompareIds,
-    consentGranted,
-    setConsentGranted,
-    signals,
-    recordSignal,
-    clearSignals,
-    preferredCategoryIds,
-    togglePreferredCategory,
-    budgetLimitVnd,
-    setBudgetLimitVnd,
-    mustHaveRequirements,
-    toggleMustHaveReq,
-    fairFeed,
-    updateFairFeed,
-    resetFairFeed,
-    recommendations,
-    savedCompareIds,
-    toggleCompareProduct,
-    setCompareIds: setSavedCompareIds,
-    catalogProducts: mergedCatalog.visibleProducts,
-    allCatalogProducts: mergedCatalog.allProducts,
-    catalogVideos,
-    sellerApplicationStatus,
-    applyForSeller,
-    sellerProducts,
-    toggleSellerProductStatus,
-    updateSellerProductStock,
-    updateSellerProductDetails,
-    createSellerDraftProduct,
-    sellerVideos,
-    toggleSellerVideoPublic,
-    toggleSellerVideoProduct,
-    advanceSellerOrderStatus,
-    toast,
-    showToast,
-  };
+  const value = useMemo<AppStoreValue>(
+    () => ({
+      profile,
+      signInDemo,
+      signOutDemo,
+      cartItems: syncedCartItems,
+      addToCart,
+      setCartProductQty,
+      updateCartQty,
+      removeCartItem,
+      selectedCartItemIds,
+      setSelectedCartItemIds,
+      toggleSelectCartItem,
+      selectAvailableItemsInShop,
+      addresses,
+      addAddress,
+      updateAddress,
+      removeAddress,
+      checkoutOwnerScope,
+      orders,
+      placeSellerCheckout,
+      cancelOrder,
+      videoDraftQuantities: effectiveVideoDraftQuantities,
+      setVideoDraftQty,
+      resetVideoDraftQty,
+      getLastActiveVideoId,
+      setLastActiveVideoId,
+      getVideoResume,
+      getVideoResumeMap,
+      saveVideoResume,
+      homeFilterState,
+      updateHomeFilterState,
+      resetHomeFilterState,
+      aiContextProductId,
+      aiContextFromVideoId,
+      setAiContext,
+      clearCompareIds,
+      consentGranted,
+      setConsentGranted,
+      signals,
+      recordSignal,
+      clearSignals,
+      preferredCategoryIds,
+      togglePreferredCategory,
+      budgetLimitVnd,
+      setBudgetLimitVnd,
+      mustHaveRequirements,
+      toggleMustHaveReq,
+      fairFeed,
+      updateFairFeed,
+      resetFairFeed,
+      recommendations,
+      savedCompareIds,
+      toggleCompareProduct,
+      setCompareIds: setSavedCompareIds,
+      catalogProducts: mergedCatalog.visibleProducts,
+      allCatalogProducts: mergedCatalog.allProducts,
+      catalogVideos,
+      sellerApplicationStatus,
+      applyForSeller,
+      sellerProducts,
+      toggleSellerProductStatus,
+      updateSellerProductStock,
+      updateSellerProductDetails,
+      createSellerDraftProduct,
+      sellerVideos,
+      toggleSellerVideoPublic,
+      toggleSellerVideoProduct,
+      advanceSellerOrderStatus,
+      toast,
+      showToast,
+    }),
+    [
+      profile,
+      signInDemo,
+      signOutDemo,
+      syncedCartItems,
+      addToCart,
+      setCartProductQty,
+      updateCartQty,
+      removeCartItem,
+      selectedCartItemIds,
+      setSelectedCartItemIds,
+      toggleSelectCartItem,
+      selectAvailableItemsInShop,
+      addresses,
+      addAddress,
+      updateAddress,
+      removeAddress,
+      checkoutOwnerScope,
+      orders,
+      placeSellerCheckout,
+      cancelOrder,
+      effectiveVideoDraftQuantities,
+      setVideoDraftQty,
+      resetVideoDraftQty,
+      getLastActiveVideoId,
+      setLastActiveVideoId,
+      getVideoResume,
+      getVideoResumeMap,
+      saveVideoResume,
+      homeFilterState,
+      updateHomeFilterState,
+      resetHomeFilterState,
+      aiContextProductId,
+      aiContextFromVideoId,
+      setAiContext,
+      clearCompareIds,
+      consentGranted,
+      setConsentGranted,
+      signals,
+      recordSignal,
+      clearSignals,
+      preferredCategoryIds,
+      togglePreferredCategory,
+      budgetLimitVnd,
+      mustHaveRequirements,
+      toggleMustHaveReq,
+      fairFeed,
+      updateFairFeed,
+      resetFairFeed,
+      recommendations,
+      savedCompareIds,
+      toggleCompareProduct,
+      mergedCatalog.visibleProducts,
+      mergedCatalog.allProducts,
+      catalogVideos,
+      sellerApplicationStatus,
+      applyForSeller,
+      sellerProducts,
+      toggleSellerProductStatus,
+      updateSellerProductStock,
+      updateSellerProductDetails,
+      createSellerDraftProduct,
+      sellerVideos,
+      toggleSellerVideoPublic,
+      toggleSellerVideoProduct,
+      advanceSellerOrderStatus,
+      toast,
+      showToast,
+    ]
+  );
 
   return <AppStoreContext.Provider value={value}>{children}</AppStoreContext.Provider>;
 }

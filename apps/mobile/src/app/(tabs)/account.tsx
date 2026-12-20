@@ -240,7 +240,14 @@ export default function AccountScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Palette.background },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  content: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 860,
+    alignSelf: 'center',
+  },
   h1: { ...Typography.hero, color: Palette.text },
   guestCard: {
     backgroundColor: Palette.surface,

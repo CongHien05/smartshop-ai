@@ -39,11 +39,14 @@ import VideoEvidenceSheet, {
 interface NativeVideoItemProps {
   video: VideoCard;
   height: number;
+  stageWidth: number;
+  stageHeight: number;
+  isDesktopFramed: boolean;
   isActive: boolean;
   allocated: boolean;
   isScreenFocused: boolean;
   appStateActive: boolean;
-  resumeContext: VideoResumeContext | null;
+  getResumeContext: (videoId: string) => VideoResumeContext | null;
   getSavedPosition: (videoId: string) => number;
   externalSeekRequest: SeekRequest | null;
   onFirstFrameReady: (videoId: string, ttffMs: number) => void;
@@ -60,14 +63,17 @@ const DEFAULT_SNAPSHOT: VideoSurfaceSnapshot = {
   diagnostic: null,
 };
 
-export default function NativeVideoItem({
+function NativeVideoItemInner({
   video,
   height,
+  stageWidth,
+  stageHeight,
+  isDesktopFramed,
   isActive,
   allocated,
   isScreenFocused,
   appStateActive,
-  resumeContext,
+  getResumeContext,
   getSavedPosition,
   externalSeekRequest,
   onFirstFrameReady,
@@ -88,11 +94,12 @@ export default function NativeVideoItem({
     setAiContext,
   } = useAppStore();
 
-  const [muted, setMuted] = useState(resumeContext?.muted ?? true);
-  const [userPaused, setUserPaused] = useState(resumeContext?.userPaused ?? false);
+  const [initialResume] = useState<VideoResumeContext | null>(() => getResumeContext(video.id));
+  const [muted, setMuted] = useState(initialResume?.muted ?? true);
+  const [userPaused, setUserPaused] = useState(initialResume?.userPaused ?? false);
   const [likedLocal, setLikedLocal] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
-  const [currentTime, setCurrentTime] = useState(resumeContext?.positionSec ?? 0);
+  const [currentTime, setCurrentTime] = useState(initialResume?.positionSec ?? 0);
   const [duration, setDuration] = useState(video.duration_ms ? video.duration_ms / 1000 : 10);
 
   const [productSheetOpen, setProductSheetOpen] = useState(false);
@@ -105,12 +112,12 @@ export default function NativeVideoItem({
   const [manualRetryNonce, setManualRetryNonce] = useState(0);
 
   const seekSeqRef = useRef(0);
-  const lastRawTickSecRef = useRef(resumeContext?.positionSec ?? 0);
+  const lastRawTickSecRef = useRef(initialResume?.positionSec ?? 0);
   const organicWatchedSecRef = useRef(0);
   const lastRecordedOrganicSecRef = useRef(0);
-  const currentTimeRef = useRef(resumeContext?.positionSec ?? 0);
-  const userPausedRef = useRef(resumeContext?.userPaused ?? false);
-  const mutedRef = useRef(resumeContext?.muted ?? true);
+  const currentTimeRef = useRef(initialResume?.positionSec ?? 0);
+  const userPausedRef = useRef(initialResume?.userPaused ?? false);
+  const mutedRef = useRef(initialResume?.muted ?? true);
   const isScrubbingRef = useRef(false);
   const prevActiveRef = useRef(isActive);
 
@@ -302,6 +309,14 @@ export default function NativeVideoItem({
 
   return (
     <View style={[styles.page, { height }]}>
+      <View
+        style={[
+          styles.stageFrame,
+          isDesktopFramed
+            ? [styles.stageFrameDesktop, { width: stageWidth, height: stageHeight }]
+            : { width: '100%', height: '100%' },
+        ]}
+      >
       {/* Poster / Thumbnail backdrop shown for non-allocated items & until first frame renders */}
       <View style={styles.posterBackdrop}>
         <ProductVisual
@@ -590,15 +605,47 @@ export default function NativeVideoItem({
         onClose={() => setEvidenceSheetOpen(false)}
         onSeekToTimestamp={handleSeekFromEvidence}
       />
+      </View>
     </View>
   );
 }
+
+const NativeVideoItem = React.memo(
+  NativeVideoItemInner,
+  (prev, next) =>
+    prev.video.id === next.video.id &&
+    prev.video.caption === next.video.caption &&
+    prev.video.product_ids === next.video.product_ids &&
+    prev.height === next.height &&
+    prev.stageWidth === next.stageWidth &&
+    prev.stageHeight === next.stageHeight &&
+    prev.isDesktopFramed === next.isDesktopFramed &&
+    prev.isActive === next.isActive &&
+    prev.allocated === next.allocated &&
+    prev.isScreenFocused === next.isScreenFocused &&
+    prev.appStateActive === next.appStateActive &&
+    prev.externalSeekRequest?.requestId === next.externalSeekRequest?.requestId
+);
+
+export default NativeVideoItem;
 
 const styles = StyleSheet.create({
   page: {
     width: '100%',
     backgroundColor: Palette.videoBg,
+    alignItems: 'center',
+    justifyContent: 'center',
     overflow: 'hidden',
+  },
+  stageFrame: {
+    position: 'relative',
+    backgroundColor: '#0B101C',
+    overflow: 'hidden',
+  },
+  stageFrameDesktop: {
+    borderRadius: Radius.xxl,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
   },
   posterBackdrop: {
     ...StyleSheet.absoluteFill,

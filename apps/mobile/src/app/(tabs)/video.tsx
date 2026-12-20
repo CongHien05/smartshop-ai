@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   type LayoutChangeEvent,
+  type ListRenderItem,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -22,6 +23,7 @@ import {
   type SeekRequest,
 } from '@/lib/video/playback-coordinator';
 import { resolveVideoResumeState } from '@/lib/video/video-session-store';
+import { computeVideoStageMetrics } from '@/lib/ui/responsive';
 import { Palette, Radius } from '@/theme/tokens';
 
 const VIEWABILITY_CONFIG = {
@@ -31,14 +33,26 @@ const VIEWABILITY_CONFIG = {
 export default function VideoFeedScreen() {
   const insets = useSafeAreaInsets();
   const { v, t, req } = useLocalSearchParams<{ v?: string; t?: string; req?: string }>();
-  const { catalogVideos, lastActiveVideoId, setLastActiveVideoId, videoResumeMap } = useAppStore();
+  const {
+    catalogVideos,
+    getLastActiveVideoId,
+    setLastActiveVideoId,
+    getVideoResume,
+    getVideoResumeMap,
+  } = useAppStore();
 
   const routeRequestSignature = v ? `${v}|${t ?? ''}|${req ?? '0'}` : null;
 
   const [isScreenFocused, setIsScreenFocused] = useState(true);
-  const [containerHeight, setContainerHeight] = useState<number>(0);
-  const [appStateActive, setAppStateActive] = useState(AppState.currentState === 'active');
-  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  // Deterministic initial `true` avoids SSR vs Client AppState.currentState mismatch
+  const [appStateActive, setAppStateActive] = useState(true);
+  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(() =>
+    getLastActiveVideoId()
+  );
   const [readyVideoId, setReadyVideoId] = useState<string | null>(null);
   const [consumedRouteSignatures, setConsumedRouteSignatures] = useState<string[]>([]);
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
@@ -62,10 +76,10 @@ export default function VideoFeedScreen() {
       resolveVideoResumeState({
         validVideoIds: videoIds,
         routeVideoId: isRouteRequestActive ? v : undefined,
-        lastActiveVideoId: selectedVideoId ?? lastActiveVideoId,
-        resumeMap: videoResumeMap,
+        lastActiveVideoId: selectedVideoId,
+        resumeMap: getVideoResumeMap(),
       }),
-    [videoIds, isRouteRequestActive, v, selectedVideoId, lastActiveVideoId, videoResumeMap]
+    [videoIds, isRouteRequestActive, v, selectedVideoId, getVideoResumeMap]
   );
 
   const activeVideoId = resumeResolution.targetVideoId;
@@ -107,6 +121,10 @@ export default function VideoFeedScreen() {
   useFocusEffect(
     useCallback(() => {
       setIsScreenFocused(true);
+      const storedLast = getLastActiveVideoId();
+      if (storedLast) {
+        setSelectedVideoId((prev) => prev ?? storedLast);
+      }
       return () => {
         setIsScreenFocused(false);
         const sig = routeSigRef.current;
@@ -114,7 +132,7 @@ export default function VideoFeedScreen() {
           setConsumedRouteSignatures((prev) => (prev.includes(sig) ? prev : [...prev, sig]));
         }
       };
-    }, [])
+    }, [getLastActiveVideoId])
   );
 
   useEffect(() => {
@@ -126,19 +144,19 @@ export default function VideoFeedScreen() {
 
   // Scroll smoothly when an unconsumed deep link ?v=... arrives while mounted
   useEffect(() => {
-    if (!isRouteRequestActive || !v || containerHeight <= 0) return;
+    if (!isRouteRequestActive || !v || containerSize.height <= 0) return;
     const targetIdx = catalogVideos.findIndex((item) => item.id === v);
     if (targetIdx >= 0) {
       listRef.current?.scrollToIndex({ index: targetIdx, animated: false });
     }
-  }, [isRouteRequestActive, v, req, containerHeight, catalogVideos]);
+  }, [isRouteRequestActive, v, req, containerSize.height, catalogVideos]);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { item?: VideoCard; isViewable?: boolean }[] }) => {
       const primary = viewableItems.find((entry) => entry.isViewable && entry.item);
       if (primary?.item) {
         const nextId = primary.item.id;
-        setSelectedVideoId(nextId);
+        setSelectedVideoId((prev) => (prev === nextId ? prev : nextId));
         setLastActiveVideoId(nextId);
         const sig = routeSigRef.current;
         if (sig && !sig.startsWith(`${nextId}|`)) {
@@ -149,15 +167,20 @@ export default function VideoFeedScreen() {
     [setLastActiveVideoId]
   );
 
-  const handleLayout = (e: LayoutChangeEvent) => {
-    const h = e.nativeEvent.layout.height;
-    if (h > 0 && Math.abs(h - containerHeight) > 1) {
-      setContainerHeight(h);
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = Math.round(e.nativeEvent.layout.width);
+    const h = Math.round(e.nativeEvent.layout.height);
+    if (w > 0 && h > 0) {
+      setContainerSize((prev) =>
+        Math.abs(prev.width - w) > 1 || Math.abs(prev.height - h) > 1
+          ? { width: w, height: h }
+          : prev
+      );
     }
-  };
+  }, []);
 
   const handleFirstFrameReady = useCallback((videoId: string) => {
-    setReadyVideoId(videoId);
+    setReadyVideoId((prev) => (prev === videoId ? prev : videoId));
   }, []);
 
   const handlePositionUpdate = useCallback((videoId: string, sec: number) => {
@@ -168,9 +191,81 @@ export default function VideoFeedScreen() {
     (videoId: string) => {
       const livePos = positionsRef.current.get(videoId);
       if (typeof livePos === 'number') return livePos;
-      return videoResumeMap[videoId]?.positionSec ?? 0;
+      return getVideoResume(videoId)?.positionSec ?? 0;
     },
-    [videoResumeMap]
+    [getVideoResume]
+  );
+
+  const stageMetrics = useMemo(
+    () => computeVideoStageMetrics(containerSize.width, containerSize.height),
+    [containerSize.width, containerSize.height]
+  );
+
+  const keyExtractor = useCallback((item: VideoCard) => item.id, []);
+
+  const getItemLayout = useCallback(
+    (_: ArrayLike<VideoCard> | null | undefined, index: number) => ({
+      length: containerSize.height,
+      offset: containerSize.height * index,
+      index,
+    }),
+    [containerSize.height]
+  );
+
+  const renderItem = useCallback<ListRenderItem<VideoCard>>(
+    ({ item }) => {
+      const isActive = item.id === slots.activeVideoId && isScreenFocused && appStateActive;
+      const allocated = slots.allocatedVideoIds.includes(item.id);
+      const extSeek =
+        deepLinkSeek && deepLinkSeek.videoId === item.id ? deepLinkSeek.request : null;
+      return (
+        <NativeVideoItem
+          video={item}
+          height={containerSize.height}
+          stageWidth={stageMetrics.stageWidth}
+          stageHeight={stageMetrics.stageHeight}
+          isDesktopFramed={stageMetrics.isDesktopFramed}
+          isActive={isActive}
+          allocated={allocated}
+          isScreenFocused={isScreenFocused}
+          appStateActive={appStateActive}
+          getResumeContext={getVideoResume}
+          getSavedPosition={getSavedPosition}
+          externalSeekRequest={extSeek}
+          onFirstFrameReady={handleFirstFrameReady}
+          onPositionUpdate={handlePositionUpdate}
+        />
+      );
+    },
+    [
+      slots.activeVideoId,
+      slots.allocatedVideoIds,
+      isScreenFocused,
+      appStateActive,
+      deepLinkSeek,
+      containerSize.height,
+      stageMetrics.stageWidth,
+      stageMetrics.stageHeight,
+      stageMetrics.isDesktopFramed,
+      getVideoResume,
+      getSavedPosition,
+      handleFirstFrameReady,
+      handlePositionUpdate,
+    ]
+  );
+
+  const listExtraData = useMemo(
+    () =>
+      `${slots.activeVideoId ?? ''}|${slots.allocatedVideoIds.join(',')}|${isScreenFocused ? 1 : 0}|${appStateActive ? 1 : 0}|${deepLinkSeek?.request.requestId ?? ''}|${stageMetrics.stageWidth}x${stageMetrics.stageHeight}`,
+    [
+      slots.activeVideoId,
+      slots.allocatedVideoIds,
+      isScreenFocused,
+      appStateActive,
+      deepLinkSeek?.request.requestId,
+      stageMetrics.stageWidth,
+      stageMetrics.stageHeight,
+    ]
   );
 
   const initialIdx = activeVideoId
@@ -199,7 +294,7 @@ export default function VideoFeedScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
-      {containerHeight > 0 && catalogVideos.length === 0 ? (
+      {containerSize.height > 0 && catalogVideos.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyStateView
             icon="videocam-off-outline"
@@ -210,54 +305,32 @@ export default function VideoFeedScreen() {
           />
         </View>
       ) : (
-        containerHeight > 0 && (
+        containerSize.height > 0 && (
           <FlatList
             ref={listRef}
             data={catalogVideos}
-            keyExtractor={(item) => item.id}
+            keyExtractor={keyExtractor}
+            extraData={listExtraData}
             pagingEnabled
-            snapToInterval={containerHeight}
+            snapToInterval={containerSize.height}
             snapToAlignment="start"
             decelerationRate="fast"
             showsVerticalScrollIndicator={false}
             initialScrollIndex={initialIdx}
-            getItemLayout={(_, index) => ({
-              length: containerHeight,
-              offset: containerHeight * index,
-              index,
-            })}
+            getItemLayout={getItemLayout}
             onScrollToIndexFailed={(info) => {
               setTimeout(() => {
                 listRef.current?.scrollToIndex({ index: info.index, animated: false });
               }, 80);
             }}
             windowSize={3}
-            maxToRenderPerBatch={2}
+            maxToRenderPerBatch={1}
+            updateCellsBatchingPeriod={60}
             initialNumToRender={1}
             removeClippedSubviews={false}
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={VIEWABILITY_CONFIG}
-            renderItem={({ item }) => {
-              const isActive = item.id === slots.activeVideoId && isScreenFocused && appStateActive;
-              const allocated = slots.allocatedVideoIds.includes(item.id);
-              const extSeek =
-                deepLinkSeek && deepLinkSeek.videoId === item.id ? deepLinkSeek.request : null;
-              return (
-                <NativeVideoItem
-                  video={item}
-                  height={containerHeight}
-                  isActive={isActive}
-                  allocated={allocated}
-                  isScreenFocused={isScreenFocused}
-                  appStateActive={appStateActive}
-                  resumeContext={videoResumeMap[item.id] ?? null}
-                  getSavedPosition={getSavedPosition}
-                  externalSeekRequest={extSeek}
-                  onFirstFrameReady={handleFirstFrameReady}
-                  onPositionUpdate={handlePositionUpdate}
-                />
-              );
-            }}
+            renderItem={renderItem}
           />
         )
       )}
@@ -267,11 +340,13 @@ export default function VideoFeedScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Palette.videoBg },
-  emptyWrap: { flex: 1, justifyContent: 'center', padding: 20 },
+  emptyWrap: { flex: 1, justifyContent: 'center', padding: 20, maxWidth: 560, width: '100%', alignSelf: 'center' },
   noticeBanner: {
     position: 'absolute',
     left: 16,
     right: 16,
+    maxWidth: 440,
+    alignSelf: 'center',
     zIndex: 20,
     flexDirection: 'row',
     alignItems: 'center',
