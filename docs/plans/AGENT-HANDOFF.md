@@ -1,5 +1,11 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 17B · Order Email Notifications · Đã nghiệm thu cục bộ
+
+Candidate nằm trên nhánh `codex/sprint-17b-order-email` từ `f2b8c114`. Xem commit chứa mục bàn giao này để lấy SHA checkpoint. PostgreSQL 17.12 áp dụng 17/17 migration, hai nhóm kiểm tra SQL đạt, 6/6 unit và 1/1 tích hợp PostgreSQL với provider giả đạt. Deno lint đạt. Entrypoint mặc định thoát khi không có quyền mạng hoặc kết nối DB. Sprint 17A và PR #23 giữ nguyên.
+
+Release Hosted còn chờ phê duyệt riêng. Test `fflaqgakytndxbmrhlkt` có journal 15 ở lần kiểm tra chỉ đọc gần nhất. Hoàn tất cổng backup/phục hồi của 17A và xác nhận #16 trước khi xem xét #17. Cần duyệt worker server-only, lịch chạy, quyền DB tối thiểu, nguồn xác minh Auth, người gửi và provider. Mặc định giữ `ORDER_EMAIL_ENABLED` tắt. Xem [bằng chứng local và cách chạy](../../specs/009-order-email-notifications/quickstart.md) và [cấu hình backend](BACKEND-STATE.md).
+
 ## Sprint 17A · Product Reviews · Xác minh cục bộ
 
 Nhánh codex/sprint-17a-product-reviews từ d314550e trong worktree sprint-17a-product-reviews. Spec 008 đã duyệt và triển khai local. Web/Android đọc đánh giá và điểm trung bình, Customer gửi từ dòng hàng đã giao, Admin Web ẩn và ghi audit. PR #23 và Hosted giữ trạng thái hiện có.

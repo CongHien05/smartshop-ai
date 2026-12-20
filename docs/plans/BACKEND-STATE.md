@@ -1,5 +1,18 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 17B · Migration 17 và worker email · Local ACCEPT
+
+Migration `20261221100000_order_email_outbox.sql`, SHA-256 LF `ab26c88ebec660dda84afe81aabf78d371532be3b890b25e0d5fd8628cde014c`. PostgreSQL 17.12 local áp dụng 17/17 migration, hai nhóm SQL đạt, Deno 6/6 unit + 1/1 tích hợp PostgreSQL với provider giả đạt, lint đạt. Đã xác minh checkout, chuyển trạng thái, hủy và tồn kho giữ nguyên. Đã kiểm lease cạnh tranh, mất ACK, xoay credential, hết hạn retry và loại đơn lịch sử. Cụm scratch đã dừng và dọn.
+
+| Cấu hình server-only | Giá trị hoặc yêu cầu |
+|---|---|
+| `ORDER_EMAIL_ENABLED`, `ORDER_EMAIL_PROVIDER` | Mặc định tắt. `fake` chỉ kết nối DB loopback. `resend` chỉ bật sau duyệt riêng. |
+| `ORDER_EMAIL_DATABASE_URL`, `ORDER_EMAIL_FINGERPRINT_KEY` | Login `app_order_email_worker` riêng với TLS xác thực khi gửi thật. Khóa HMAC hex 64 ký tự và DSN giữ trong vault. |
+| `ORDER_EMAIL_FROM`, `ORDER_EMAIL_RESEND_API_KEY` | Địa chỉ gửi đã xác minh, token có quyền gửi tối thiểu giữ trong vault. Không có giá trị thật trong Git. |
+| `ORDER_EMAIL_NOT_BEFORE`, `ORDER_EMAIL_AUTH_VERIFICATION_REVIEWED` | Mốc kích hoạt UTC đã duyệt, loại đơn tạo trước mốc. Chỉ đặt cờ Auth `true` sau khi xác minh nguồn email và dữ liệu Auth. |
+
+Cổng Hosted 17B chưa mở. Hoàn tất điều kiện backup/phục hồi của 17A và xác nhận journal 16, sau đó duyệt riêng #17 cho đúng Test. Xác minh quyền migration trên các cột Auth, FORCE RLS, ACL của login worker và TLS. Duyệt phương án chạy lịch nội bộ, sender/provider và E2E giới hạn trên tài khoản thử qua manifest riêng. Không backfill. Xem [hợp đồng worker](../../specs/009-order-email-notifications/contracts/order-email-worker.md).
+
 ## Sprint 17A · Migration 16 · PostgreSQL và Edge cục bộ
 
 Migration 20261220180000 thêm product_reviews, FK dòng đơn, UNIQUE theo người mua/sản phẩm, FORCE RLS và bốn RPC. API v1 có 43 route (8 public, 35 private). RPC kiểm tra quyền mua hợp lệ hiện hành và sở hữu đơn đã giao. Audit hide_content/product_review cùng giao dịch với cập nhật. Helper hiển thị dùng quyền app_catalog_reader và RLS catalogue hiện có, giữ nguyên actor của giao dịch. Runtime chỉ được EXECUTE bốn RPC mới.
