@@ -10,3 +10,11 @@
 # Supabase CLI link and local branch metadata.
 /supabase/.temp/
 /supabase/.branches/
+
+/ml/.venv/
+/ml/raw/
+/ml/runs/
+/ml/**/__pycache__/
+/ml/**/.ipynb_checkpoints/
+/ml/artifacts/*.npz
+/ml/artifacts/*.joblib

@@ -1,5 +1,9 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+> Sprint 15D.1 · Trưởng nhóm đã nghiệm thu T012–015. [Danh mục công bố và hash cục bộ](../../ml/reports/index.md). T016 chờ duyệt riêng. Giữ nguyên G4.4 BLOCKED và 001/T011 Hosted NOT VERIFIED.
+
+> 20/12/2026 · Sprint 15B–15C · HEAD 0e584dd trước thay đổi cục bộ. T012–015 đạt ngoại tuyến. UCI 352 có 541.909 dòng, còn 386.326 lượt của 4.334 người trên 3.659 hàng. Đã học 4/4 mô hình, 14/14 kiểm thử, 7 notebook, 16 biểu đồ. Kết hợp đạt Precision@4 0,064152, Recall@4 0,024744, NDCG@4 0,071002, độ phủ 32,92%, p95 CPU 1,070 ms. [Báo cáo](../../ml/README.md) · [Notebook](../../ml/notebooks/) · [Gói mô hình](../../ml/artifacts/) · [Lab](../../ml/reports/lab.json). Dữ liệu riêng ở %LOCALAPPDATA%/SmartShopAI/ml-15a/runs/uci352-v1. Sprint 15D đề xuất chốt phần T011 còn lại trước T016 gồm nguồn Việt Nam, ánh xạ SKU, kiến trúc, quyền, API, ngân sách và cách kiểm Deno. Không đưa mã UCI vào SmartShop. T070 chưa tái lập trên môi trường độc lập. G4.4 BLOCKED, 001/T011 Hosted NOT VERIFIED và 0/16 E2E giữ nguyên. [Sổ điều phối](MASTER-DELIVERY-PLAN.md).
+
 > Nguồn trạng thái ngắn gọn cho phiên Antigravity mới (không thay thế tài liệu Approved trong `docs/` và `specs/`). Cập nhật sau mỗi sprint.
 
 <a id="restore-13d3"></a>
