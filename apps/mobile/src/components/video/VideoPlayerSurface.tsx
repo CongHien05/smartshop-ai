@@ -191,11 +191,18 @@ export default function VideoPlayerSurface({
         retryTimerRef.current = null;
       }
       try {
+        // Persist exact final playback position on unmount/blur before pausing
+        const finalSec = typeof player.currentTime === 'number' ? player.currentTime : 0;
+        const dur = player.duration > 0 ? player.duration : initialDurationSec;
+        if (isActiveRef.current && restoredPositionRef.current && finalSec > 0.2) {
+          onTimeUpdate(video.id, finalSec, dur);
+        }
         player.pause();
       } catch {
         // player may already be released on unmount
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player]);
 
   const applyPlayGate = () => {
@@ -227,9 +234,23 @@ export default function VideoPlayerSurface({
   };
 
   // Prevent preloaded or blurred players from ever staying in playing state (e.g. Web replace() autoplay)
+  // Also enforce deferred resume seek right as playback begins (fixes Web HTML5 discarding early seeks before HAVE_METADATA)
   useEventListener(player, 'playingChange', (payload) => {
     if (payload.isPlaying && !canPlayRef.current) {
       player.pause();
+      return;
+    }
+    if (payload.isPlaying && isActiveRef.current && pendingRestoreSecRef.current !== null) {
+      const target = pendingRestoreSecRef.current;
+      const cur = typeof player.currentTime === 'number' ? player.currentTime : 0;
+      if (Math.abs(cur - target) > 0.75) {
+        const dur = player.duration > 0 ? player.duration : initialDurationSec;
+        const clamped = Math.min(target, Math.max(0, dur - 0.5));
+        applySeek(player, clamped);
+      } else {
+        restoredPositionRef.current = true;
+        pendingRestoreSecRef.current = null;
+      }
     }
   });
 
@@ -246,17 +267,27 @@ export default function VideoPlayerSurface({
       if (pending && appliedSeekIdRef.current !== pending.requestId) {
         appliedSeekIdRef.current = pending.requestId;
         pendingSeekRef.current = null;
+        pendingRestoreSecRef.current = null;
+        restoredPositionRef.current = true;
         applySeek(player, pending.targetSec);
         onTimeUpdate(video.id, pending.targetSec, player.duration > 0 ? player.duration : initialDurationSec);
       } else if (!restoredPositionRef.current) {
         const saved = pendingRestoreSecRef.current ?? getSavedPosition(videoId);
-        restoredPositionRef.current = true;
-        pendingRestoreSecRef.current = null;
         if (saved > 0.2) {
           const dur = player.duration > 0 ? player.duration : initialDurationSec;
           const clamped = Math.min(saved, Math.max(0, dur - 0.5));
+          pendingRestoreSecRef.current = clamped;
           applySeek(player, clamped);
           onTimeUpdate(video.id, clamped, dur);
+          // Only mark restored immediately if player actually accepted the seek; otherwise playingChange/timeUpdate will retry cleanly
+          const actual = typeof player.currentTime === 'number' ? player.currentTime : 0;
+          if (Math.abs(actual - clamped) <= 0.75) {
+            restoredPositionRef.current = true;
+            pendingRestoreSecRef.current = null;
+          }
+        } else {
+          restoredPositionRef.current = true;
+          pendingRestoreSecRef.current = null;
         }
       }
 
@@ -356,8 +387,23 @@ export default function VideoPlayerSurface({
 
   useEventListener(player, 'timeUpdate', (payload) => {
     if (!mountedRef.current) return;
-    // Never let preloaded/inactive players or pre-restore 0.0s ticks overwrite saved resume position
-    if (!isActiveRef.current || !restoredPositionRef.current) return;
+    if (!isActiveRef.current) return;
+
+    // If a saved resume seek is still pending (e.g. Web HTML5 discarded early seek before metadata), enforce it now and block 0.0s overwrite!
+    if (!restoredPositionRef.current) {
+      const target = pendingRestoreSecRef.current;
+      if (target !== null && target > 0.2) {
+        if (Math.abs(payload.currentTime - target) > 0.75) {
+          const dur = player.duration > 0 ? player.duration : initialDurationSec;
+          const clamped = Math.min(target, Math.max(0, dur - 0.5));
+          applySeek(player, clamped);
+          return;
+        }
+      }
+      restoredPositionRef.current = true;
+      pendingRestoreSecRef.current = null;
+    }
+
     if (isActiveRef.current && payload.currentTime > 0 && !firstFrameRendered) {
       const elapsed = Math.max(1, Date.now() - loadStartedAtRef.current);
       setFirstFrameRendered(true);
@@ -372,13 +418,20 @@ export default function VideoPlayerSurface({
   useEffect(() => {
     if (!mountedRef.current || status !== 'readyToPlay' || restoredPositionRef.current) return;
     const saved = pendingRestoreSecRef.current ?? getSavedPosition(videoId);
-    restoredPositionRef.current = true;
-    pendingRestoreSecRef.current = null;
     if (saved > 0.2) {
       const dur = player.duration > 0 ? player.duration : initialDurationSec;
       const clamped = Math.min(saved, Math.max(0, dur - 0.5));
+      pendingRestoreSecRef.current = clamped;
       applySeek(player, clamped);
       onTimeUpdate(video.id, clamped, dur);
+      const actual = typeof player.currentTime === 'number' ? player.currentTime : 0;
+      if (Math.abs(actual - clamped) <= 0.75) {
+        restoredPositionRef.current = true;
+        pendingRestoreSecRef.current = null;
+      }
+    } else {
+      restoredPositionRef.current = true;
+      pendingRestoreSecRef.current = null;
     }
     applyPlayGate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
