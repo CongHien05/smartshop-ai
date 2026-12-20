@@ -113,6 +113,15 @@ function validImages(value: unknown): boolean {
 }
 
 const registry = {
+  "GET /recommendations": {
+    access: "C",
+    status: 200,
+    query: {
+      limit: (value) =>
+        typeof value === "string" && /^(?:[1-9]|10)$/.test(value),
+      context_product_id: uuid,
+    },
+  },
   "GET /me": { access: "U", status: 200 },
   "PATCH /me": {
     access: "U",
@@ -335,7 +344,7 @@ function parseQuery(params: URLSearchParams, route: RouteSpec): Query {
       if (!Object.hasOwn(fields, name) || !fields[name](value)) {
         throw new ApiError("VALIDATION_ERROR");
       }
-      query[name] = value;
+      query[name] = name === "limit" ? Number(value) : value;
     }
   }
   if (route.page) query.limit ??= 20;

@@ -15,11 +15,11 @@ Tái dùng Next.js, Expo, TypeScript, Supabase Edge Functions, PostgreSQL và RL
 |VII|P0 trước|T074 trở đi chờ T073|
 |VIII|Truy vết|ML01 → T012–014, ML02 → T015/T049–050/T067/T070, ML03 → T016–017/T047–048/T066|
 
-Đã thực hiện T012–015 ngoại tuyến theo phê duyệt 15B–15C. Chưa đủ điều kiện T016. Xem [Sprint 15A](sprint-15a.md) về môi trường, dữ liệu và các quyết định còn mở. Không có ngoại lệ bảo mật.
+Đã thực hiện T012–015 ngoại tuyến theo phê duyệt 15B–15C. T016 đã đạt kiểm thử cục bộ trên fixture theo phê duyệt 15D.2. T017 còn chờ Hosted. Xem [Sprint 15A](sprint-15a.md) về môi trường, dữ liệu và các quyết định còn mở. Không có ngoại lệ bảo mật.
 
 ## Cấu trúc và trình tự
 
 1. T011–012 khóa [dữ liệu](data-model.md) và tiêu chí [nghiên cứu](research.md). Kiểm đầu vào trước khi học.
 2. T013–015 trong ml/ tạo mô hình, kiểm mẫu tính tay và xuất số liệu. T070 làm lại trên môi trường sạch. Không đưa dữ liệu thô vào Git.
-3. T016 ở supabase/functions/api-v1-private áp [hợp đồng nháp](contracts/recommendations.md), đo tải cục bộ trước T017. Nếu vượt trần, giảm số láng giềng và đánh giá lại trên phiên bản mới hoặc xin duyệt thiết kế khác.
+3. T016 ở supabase/functions/api-v1-private áp [hợp đồng cục bộ đã duyệt](contracts/recommendations.md), đo tải cục bộ trước T017. Nếu vượt trần, giảm số láng giềng và đánh giá lại trên phiên bản mới hoặc xin duyệt thiết kế khác.
 4. A nối màn hình hiện có, B chịu trách nhiệm tính đúng của thuật toán, gói dữ liệu và duyệt tích hợp. [Hướng dẫn](quickstart.md) và [nhiệm vụ](tasks.md).

@@ -7,6 +7,11 @@ import {
   DEFAULT_AI_TIMEOUT_MS,
 } from "./ai_chat.ts";
 import { createAuthVerifier, guestActor } from "./auth.ts";
+import { recommendationHandler } from "./recommendations.ts";
+import popularitySnapshot from "./recommendation_popularity.json" with {
+  type: "json",
+};
+import type { Popularity } from "./recommendation_model.ts";
 import { createCartHandlers } from "./cart.ts";
 import { createPublicCatalogHandlers } from "./catalog_access.ts";
 import { createCatalogCursor } from "./catalog_cursor.ts";
@@ -228,6 +233,12 @@ export function createPrivateGateway(
       }
     },
     handlers: {
+      "GET /recommendations": recommendationHandler({
+        pool,
+        quota,
+        now,
+        popularity: popularitySnapshot as Popularity | null,
+      }),
       ...createIdentityHandlers({ pool }),
       ...createSellerProductHandlers({
         pool,

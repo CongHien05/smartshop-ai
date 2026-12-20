@@ -1,5 +1,11 @@
 # SmartShop AI · Kế hoạch hoàn tất dự án
 
+> Sprint 15D.3 · Lead đã nghiệm thu 15D.2 cục bộ. RC mới là commit `feat(ai): integrate recommendation API and research lab` trên feat/fullstack-integration. T016 đạt fixture, T049–050 còn nghiệm thu thiết bị, G4.4 BLOCKED. G4.4 là bước Hosted kế tiếp sau khi đủ ba đầu vào bảo vệ và origin Web, duyệt riêng tệp tạm và một lần --yes. [Bàn giao cập nhật](AGENT-HANDOFF.md).
+
+> Sprint 15D.2 · T016 đạt HTTP và PostgreSQL 17.12 cục bộ trên fixture. JWT/quyền C, hai chủ, đơn delivered, thay giá và tồn, quota 30/60 giây, danh mục rỗng và TF-IDF UUID đã kiểm. Lab Web và Android dùng lab.json phiên bản uci352-v1, qua kiểm kiểu và kiểm kết xuất. T049/T050 còn bước nghiệm thu giao diện trên trình duyệt và thiết bị. T017 chờ danh mục Test được phép, RC, quota phân tán, đánh giá tài nguyên và các cổng Hosted. G4.4 BLOCKED, 001/T011 Hosted NOT VERIFIED, Hosted E2E 0/16. [Bằng chứng 15D.2](../../supabase/tests/edge/recommendation_test.ts).
+
+> 15D.1 · Đã đẩy 612401ef7325eb531b1d6f93eeb2f6fa3373a9bc lên origin/feat/fullstack-integration bằng CongHien05, PR #22 mở dạng Draft. [Thử nghiệm cục bộ và đề xuất T016](../../specs/007-recommendation-engine/readiness-15d1.md) sau commit, chưa công bố. Deno 2.9.8 khớp 404/404 top 4 giả lập với Python, Hybrid p95 5,47 ms. ALS láng giềng khác xếp bằng nhân tố trực tiếp (giao 18,25%). T016 vẫn chờ duyệt, chưa triển khai.
+
 > Sprint 15D.1 · Trưởng nhóm đã nghiệm thu T012–015. [Danh mục công bố và hash cục bộ](../../ml/reports/index.md). T016 chờ duyệt riêng. Giữ nguyên G4.4 BLOCKED và 001/T011 Hosted NOT VERIFIED.
 
 Ngày 20/12/2026, giờ Việt Nam UTC+7. **Đã duyệt riêng thực nghiệm ngoại tuyến.** Mốc khóa tính năng cuối 21/12 không khả thi cho toàn bộ P0. Đề nghị giữ ngày 22/12 để bắt đầu báo cáo và diễn tập phần có bằng chứng, giữ mục tiêu khóa tính năng ngày 21/12 theo quyết định trưởng nhóm. Chưa có cơ sở cam kết một bản demo tích hợp trước hạn.
@@ -10,7 +16,7 @@ Ngày 20/12/2026, giờ Việt Nam UTC+7. **Đã duyệt riêng thực nghiệm 
 
 |Chỉ tiêu|Thực trạng|Điều kiện cập nhật|
 |---|---|---|
-|Việc P0 sau Sprint 15C|73 tổng, 4 hoàn tất, 69 còn lại, 66 bị chặn, 3 sẵn về kỹ thuật|T001–073, không tính lại việc lịch sử|
+|Việc P0 sau Sprint 15D.2|73 tổng, 5 hoàn tất, 68 còn lại, 63 bị chặn, 2 đang nghiệm thu giao diện, 3 sẵn về kỹ thuật|T001–073, không tính lại việc lịch sử|
 |Hành trình đạt trọn vẹn|0/16|T052–067 đủ mọi nền tảng trong [ma trận](DELIVERY-MATRICES.md)|
 |Hạ tầng Test|3/11 cổng lớn đã đóng, G4 đạt 3 bước đầu, bước cuối 0/12 biến|G2 ngoại lệ chỉ Test, G5–11 chưa nghiệm thu|
 |Khôi phục Hosted|001/T011 NOT VERIFIED|T010 có hồ sơ riêng|
@@ -112,7 +118,7 @@ L cần B mở sprint cục bộ trong phạm vi đã duyệt. M cần B duyệt
 - [x] T013 [US1] P0 · 007 · B 2h + 2h máy · 012 · M · Đạt cục bộ · `ml/train.py` — Huấn luyện phổ biến và nội dung. Hai tệp điểm, kiểm tay một truy vấn và hash khi lặp.
 - [x] T014 [US1] P0 · 007 · B 3h + 2h máy · 013 · M · Đạt cục bộ · `ml/train.py` — Huấn luyện phân rã ma trận và phối hợp. Nhật ký hội tụ, trọng số và kiểm nhánh lạnh.
 - [x] T015 [US2] P0 · 007 · B 3h + 2h máy · 014 · M · Đạt cục bộ · `ml/evaluate.py` — Khóa cấu hình, đo độc lập và xuất Lab. Bảng sáu chỉ số, biểu đồ, log tái lập và tệp tổng hợp khớp.
-- [ ] T016 [US3] P0 · 007 · B 3h + 3h máy · 011,015 · M · Chặn · `supabase/functions/api-v1-private` — Phục vụ xếp hạng và lọc lại dữ liệu. Kiểm HTTP cục bộ đúng top K, lỗi phiên, chéo chủ, hết tồn và giới hạn bộ nhớ.
+- [x] T016 [US3] P0 · 007 · B 3h + 3h máy · 011,015 · M · Đạt cục bộ 15D.2 · `supabase/functions/api-v1-private` — Phục vụ xếp hạng và lọc lại dữ liệu. Kiểm HTTP cục bộ đúng top K, lỗi phiên, chéo chủ, hết tồn và giới hạn bộ nhớ.
 - [ ] T017 [US3] P0 · 007 · B 2h + 1h máy · 016,009 · H · Chặn · `supabase/functions/api-v1-private` — Duyệt RC mới và cập nhật Test có dữ liệu đa sản phẩm riêng. Đối chiếu hash và chạy lại kiểm quyền, TLS, CORS phần thay đổi, ghi p95.
 - [ ] T018 P0 · 001 · B 2h + 1h máy · 009 · H · Chặn · `docs/testing/backend-foundation-access-matrix.md` — Chuẩn bị tài khoản, nhiều shop, hàng, địa chỉ và video cho E2E riêng G7. Kiểm danh sách ID, quyền ghi, quota, dọn và cô lập hai chủ.
 - [ ] T019 P0 · 001 · B 3h + 2h máy · 018,017 · H · Chặn · `docs/testing/backend-foundation-access-matrix.md` — Kiểm hồi quy toàn bộ quyền P0, giao dịch và bí mật. Bảng từng endpoint đạt 100%, log SQL cạnh tranh, hoàn tác và rà log đã che.
@@ -148,8 +154,8 @@ L cần B mở sprint cục bộ trong phạm vi đã duyệt. M cần B duyệt
 - [ ] T046 P0 · 006 · A 2h + 2h máy · 003,023 · L · Chặn · `apps/mobile/src/app/(tabs)/ai.tsx` — J14 Android · Tư vấn, nối C POST /ai/chat. Kiểm cục bộ J14, lưu kết quả và ảnh trạng thái.
 - [ ] T047 [US3] P0 · 007 · A 2h + 2h máy · 002,022,016 · M · Chặn · `apps/web/src/app/san-pham/[id]/page.tsx` — J15 Web · Cá nhân hóa, nối U GET /recommendations đề xuất. Kiểm cục bộ J15, lưu kết quả và ảnh trạng thái.
 - [ ] T048 [US3] P0 · 007 · A 2h + 2h máy · 003,023,016 · M · Chặn · `apps/mobile/src/app/product/[id].tsx` — J15 Android · Cá nhân hóa, nối U GET /recommendations đề xuất. Kiểm cục bộ J15, lưu kết quả và ảnh trạng thái.
-- [ ] T049 [US2] P0 · 007 · A 2h + 2h máy · 002,015 · M · Chặn · `apps/web/src/app/ai-lab/page.tsx` — J16 Web · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
-- [ ] T050 [US2] P0 · 007 · A 2h + 2h máy · 003,015 · M · Chặn · `apps/mobile/src/app/research/ai-lab.tsx` — J16 Android · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
+- [ ] T049 [US2] P0 · 007 · A 2h + 2h máy · 002,015 · M · Đã nối số liệu, đang nghiệm thu giao diện · `apps/web/src/app/ai-lab/page.tsx` — J16 Web · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
+- [ ] T050 [US2] P0 · 007 · A 2h + 2h máy · 003,015 · M · Đã nối số liệu, đang nghiệm thu giao diện · `apps/mobile/src/app/research/ai-lab.tsx` — J16 Android · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
 
 ### Nghiệm thu và phát hành
 

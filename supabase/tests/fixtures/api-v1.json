@@ -2,6 +2,7 @@
   "version": "1.0",
   "id": "10000000-0000-4000-8000-000000000001",
   "samples": {
+    "Recommendations": {"items": [], "strategy":"recent", "model_version":null, "catalog_version":"fixture", "personalized":false, "fallback_reason":"NO_ELIGIBLE_ITEMS", "request_id":"fixture"},
     "Profile": {
       "id": "10000000-0000-4000-8000-000000000001",
       "display_name": "Hồ sơ mẫu",
@@ -358,6 +359,7 @@
     }
   },
   "routes": [
+    {"method":"GET","path":"/recommendations","access":"C","status":200,"sample":"Recommendations","request":{"query":"limit=4"}},
     {
       "method": "GET",
       "path": "/me",

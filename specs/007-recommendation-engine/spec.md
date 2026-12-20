@@ -10,7 +10,7 @@ Quyết định Sprint 15A và các điểm còn mở tại T001/T011 trong [k�
 
 1. Đã duyệt 007 P0, Popularity, TF-IDF cosine, Implicit ALS, Hybrid và huấn luyện Python CPU ngoại tuyến. A phụ trách frontend, B phụ trách ML, Hosted và tích hợp AI. AI Video Copilot giữ P1.
 2. Sprint 15B–15C duyệt UCI 352 theo CC BY 4.0, Python 3.12.9 cô lập, Jupyter, huấn luyện CPU, chia theo thời gian, đánh giá độc lập không đặt ngưỡng tuyệt đối và xuất kết quả. Cho phép T012–015 ngoại tuyến trước phần phục vụ của T011/T016.
-3. Ưu tiên Edge hiện có. Còn phải duyệt cách phục vụ, quyền và công bố kết quả theo [đề xuất](contracts/recommendations.md). Chưa duyệt thì chỉ giữ thiết kế.
+3. Ngày 20/12, Sprint 15D.2 duyệt T016 cục bộ trên Edge, danh mục TF-IDF bằng UUID SmartShop, đơn đã giao đúng chủ, quota 30/phút và công bố kết quả UCI qua Lab Web/Android. [Hợp đồng đã duyệt](contracts/recommendations.md). T017 và Hosted cần quyết định riêng.
 
 ## Kịch bản người dùng và nghiệm thu
 

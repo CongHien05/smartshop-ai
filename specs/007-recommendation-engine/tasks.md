@@ -1,4 +1,13 @@
-# Nhiệm vụ 007 · T012–015 đã đạt ngoại tuyến, T016 còn chặn
+# Nhiệm vụ 007 · T012–015 đã đạt ngoại tuyến, T016 đạt cục bộ với fixture
+
+## Kết quả kiểm tra Sprint 15D.2
+
+- Edge Deno foundation đạt 142, lỗi 0, bỏ qua 75 ca theo điều kiện môi trường. Ma trận 39 route có 82 ca hợp đồng đạt.
+- Chạy `supabase/tests/database/run_local_pg_11c.ps1 -Bin <thư mục bin PG17 đầy đủ> -RecommendationOnly` trên PostgreSQL 17.12 loopback. Bốn ca đạt gồm kiểm tái lập UUID, chiến lược, giới hạn và kịch bản nhiều yêu cầu HTTP qua private gateway với app_runtime. Chứng minh 401/403/400/429, cache no-store, hai chủ, ngữ cảnh, giá đổi, hết hàng, sản phẩm không công khai và kết quả rỗng.
+- Fixture 256 mục: dựng TF-IDF và xếp một yêu cầu mất 95 ms trong một lần chạy, JSON 168.483 byte. Chưa đo p95 dưới tải hoặc mức dùng RAM trên Edge.
+- Lab: `node --test ml/tests/lab_integration.cjs` đạt 2/2, tsc --noEmit trên cả hai ứng dụng đạt. Kiểm HTML từ JSX với thành phần native thay thế dùng cho ca văn bản. Bản sao tệp đã ghim ở mỗi ứng dụng khớp SHA-256 a9f2b2250549b5f701965b22fad061cd025c7161daa49d377a3fca498dcb1d3c. Cập nhật hai bản sao cùng lúc khi công bố phiên bản Lab mới. T049–050 còn ảnh và nghiệm thu trình duyệt/thiết bị.
+- Chuỗi thử từng gặp lỗi initdb do bộ công cụ thiếu share và vướng pipe pg_ctl trên Windows. Runner riêng đã dùng bộ PG17 đầy đủ, tách output tiến trình nền. Lỗi kiểu dữ liệu JSON fixture và bảng quota hồi quy được sửa trước lần chạy đạt.
+
 
 [Phân việc A–G của Sprint 15A](sprint-15a.md) chi tiết hóa T011–015 và T070. Không cộng thêm mã vào sổ chính.
 
@@ -11,12 +20,12 @@ Mã T trong tài liệu này thuộc [sổ điều phối duy nhất](../../docs
 - [x] T013 [US1] P0 · 007 · B 2h + 2h máy · 012 · M · Đạt cục bộ · `ml/train.py` — Huấn luyện phổ biến và nội dung. Hai tệp điểm, kiểm tay một truy vấn và hash khi lặp.
 - [x] T014 [US1] P0 · 007 · B 3h + 2h máy · 013 · M · Đạt cục bộ · `ml/train.py` — Huấn luyện phân rã ma trận và phối hợp. Nhật ký hội tụ, trọng số và kiểm nhánh lạnh.
 - [x] T015 [US2] P0 · 007 · B 3h + 2h máy · 014 · M · Đạt cục bộ · `ml/evaluate.py` — Khóa cấu hình, đo độc lập và xuất Lab. Bảng sáu chỉ số, biểu đồ, log tái lập và tệp tổng hợp khớp.
-- [ ] T016 [US3] P0 · 007 · B 3h + 3h máy · 011,015 · M · Chặn · `supabase/functions/api-v1-private` — Phục vụ xếp hạng và lọc lại dữ liệu. Kiểm HTTP cục bộ đúng top K, lỗi phiên, chéo chủ, hết tồn và giới hạn bộ nhớ.
+- [x] T016 [US3] P0 · 007 · B 3h + 3h máy · 011,015 · M · Đạt cục bộ 15D.2 · `supabase/functions/api-v1-private` — Phục vụ xếp hạng và lọc lại dữ liệu. Kiểm HTTP cục bộ đúng top K, lỗi phiên, chéo chủ, hết tồn và giới hạn bộ nhớ.
 - [ ] T017 [US3] P0 · 007 · B 2h + 1h máy · 016,009 · H · Chặn · `supabase/functions/api-v1-private` — Duyệt RC mới và cập nhật Test có dữ liệu đa sản phẩm riêng. Đối chiếu hash và chạy lại kiểm quyền, TLS, CORS phần thay đổi, ghi p95.
 - [ ] T047 [US3] P0 · 007 · A 2h + 2h máy · 002,022,016 · M · Chặn · `apps/web/src/app/san-pham/[id]/page.tsx` — J15 Web · Cá nhân hóa, nối U GET /recommendations đề xuất. Kiểm cục bộ J15, lưu kết quả và ảnh trạng thái.
 - [ ] T048 [US3] P0 · 007 · A 2h + 2h máy · 003,023,016 · M · Chặn · `apps/mobile/src/app/product/[id].tsx` — J15 Android · Cá nhân hóa, nối U GET /recommendations đề xuất. Kiểm cục bộ J15, lưu kết quả và ảnh trạng thái.
-- [ ] T049 [US2] P0 · 007 · A 2h + 2h máy · 002,015 · M · Chặn · `apps/web/src/app/ai-lab/page.tsx` — J16 Web · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
-- [ ] T050 [US2] P0 · 007 · A 2h + 2h máy · 003,015 · M · Chặn · `apps/mobile/src/app/research/ai-lab.tsx` — J16 Android · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
+- [ ] T049 [US2] P0 · 007 · A 2h + 2h máy · 002,015 · M · Đã nối số liệu, đang nghiệm thu giao diện · `apps/web/src/app/ai-lab/page.tsx` — J16 Web · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
+- [ ] T050 [US2] P0 · 007 · A 2h + 2h máy · 003,015 · M · Đã nối số liệu, đang nghiệm thu giao diện · `apps/mobile/src/app/research/ai-lab.tsx` — J16 Android · Phòng nghiên cứu, nối Bản công bố tổng hợp đã duyệt, không cần phiên. Kiểm cục bộ J16, lưu kết quả và ảnh trạng thái.
 - [ ] T066 [US3] P0 · 007 · A 1h + 0.5h máy · 051 · H · Chặn · `docs/testing/J15.md` — J15 · Cá nhân hóa trên Web và Android. So hai lịch sử với kết quả chuẩn, mở đúng ID, thử khách hàng mới và hàng vừa ẩn · phiếu E2E.
 - [ ] T067 [US2] P0 · 007 · A 1h + 0.5h máy · 051 · H · Chặn · `docs/testing/J16.md` — J16 · Phòng nghiên cứu trên Web và Android. Đối chiếu từng cột và biểu đồ bốn mô hình với tệp test cùng phiên bản, thiếu tệp không hiện điểm · phiếu E2E.
 - [ ] T070 [US2] P0 · 007 · B 3h + 2h máy · 015 · M · Chặn · `ml/README.md` — Đóng gói nghiên cứu và chạy lại độc lập. So hash dữ liệu, điểm và bảng sai số, ghi hạn chế.

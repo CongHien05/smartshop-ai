@@ -29,7 +29,9 @@ Deno.test({
     );
     const keyPrefix = "smartshop:q3-test:" + crypto.randomUUID();
     const keys = new Map<QuotaScope, Set<string>>();
-    const limits = { media_upload: 10, ai_chat: 6, checkout_confirm: 30 };
+    const limits: Record<QuotaScope, number> = {
+      media_upload: 10, ai_chat: 6, checkout_confirm: 30, recommendations: 30,
+    };
     let fault = false, evals = 0, controls = 0;
     const observed: typeof fetch = (url, init) => {
       if (fault) throw new Error("Injected outage");

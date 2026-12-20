@@ -1,0 +1,20 @@
+[
+  {
+    "id": "40000000-0000-4000-8000-000000000001",
+    "name": "Áo sơ mi",
+    "description": "Áo cotton mềm",
+    "category": "Áo"
+  },
+  {
+    "id": "40000000-0000-4000-8000-000000000002",
+    "name": "Áo cotton",
+    "description": "Áo dệt cotton mềm",
+    "category": "Áo"
+  },
+  {
+    "id": "40000000-0000-4000-8000-000000000003",
+    "name": "Túi du lịch",
+    "description": "Túi chống nước",
+    "category": "Túi"
+  }
+]

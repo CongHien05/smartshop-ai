@@ -1,6 +1,10 @@
 import { ApiError } from "./http.ts";
 
-export type QuotaScope = "media_upload" | "ai_chat" | "checkout_confirm";
+export type QuotaScope =
+  | "media_upload"
+  | "ai_chat"
+  | "checkout_confirm"
+  | "recommendations";
 
 export type QuotaRule = Readonly<{
   limit: number;
@@ -10,6 +14,7 @@ export type QuotaRule = Readonly<{
 export const DEFAULT_QUOTA_RULES: Readonly<Record<QuotaScope, QuotaRule>> =
   Object.freeze({
     // API §12.1 & Spec AC15: 10 combined image + video upload grants per Seller per 60s.
+    recommendations: Object.freeze({ limit: 30, windowMs: 60_000 }),
     media_upload: Object.freeze({ limit: 10, windowMs: 60_000 }),
     // API §12.1 & Spec AC15: 6 AI requests per buyer per 60s.
     ai_chat: Object.freeze({ limit: 6, windowMs: 60_000 }),

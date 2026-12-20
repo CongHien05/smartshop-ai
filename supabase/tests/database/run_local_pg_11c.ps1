@@ -1,7 +1,8 @@
 # Local-only regression runner for Sprint 11C. New scratch cluster; no existing DSN.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Bin, [switch]$LiveT019Only)
+param([Parameter(Mandatory)][string]$Bin, [switch]$LiveT019Only, [switch]$RecommendationOnly)
 $ErrorActionPreference = 'Stop'
+if ($RecommendationOnly -and $LiveT019Only) {throw 'Incompatible test modes'}
 if ($LiveT019Only -and ($env:SMARTSHOP_GEMINI_LIVE_EVAL -cne 'approved' -or
     $env:SMARTSHOP_GEMINI_MODEL -cne 'gemini-3.5-flash-lite' -or
     $env:SMARTSHOP_GEMINI_PACE_MS -cne '15000' -or
@@ -90,7 +91,16 @@ try {
         $pipe.Write([Text.Encoding]::ASCII.GetBytes($env:PGPASSWORD + "`n"))
     } finally { $pipe.Dispose() }
     if (!$init.WaitForExit(60000) -or $init.ExitCode -ne 0) { throw 'Scratch initdb failed' }
-    Invoke-ScratchBin pg_ctl @('-D',$data,'-l',(Join-Path $work 'pg.log'),'-o',"-h 127.0.0.1 -p $port",'-w','start')
+    if ($RecommendationOnly) {
+        # Tách stdout/stderr của tiến trình nền khỏi pipeline PowerShell trên Windows.
+        $ctl = Start-Process -FilePath (Join-Path $Bin 'pg_ctl.exe') -WindowStyle Hidden -PassThru -ArgumentList @(
+            '-D', ('"' + $data + '"'), '-l', ('"' + (Join-Path $work 'pg.log') + '"'), '-o', ('"-h 127.0.0.1 -p ' + $port + '"'), '-w','start'
+        ) -RedirectStandardOutput (Join-Path $work 'ctl.out') -RedirectStandardError (Join-Path $work 'ctl.err')
+        if (!$ctl.WaitForExit(60000)) {throw 'Scratch startup timeout'}
+        if ($ctl.ExitCode -ne 0) {throw 'Scratch startup failed'}
+    } else {
+        Invoke-ScratchBin pg_ctl @('-D',$data,'-l',(Join-Path $work 'pg.log'),'-o',"-h 127.0.0.1 -p $port",'-w','start')
+    }
     $started=$true
     Invoke-ScratchBin createdb @('-w',$baseDb)
     Invoke-ScratchSql $baseDb 'create role authenticator nologin; create role anon nologin; create role authenticated nologin; create role service_role nologin; create schema auth; create table auth.users(id uuid primary key); select version();'
@@ -99,13 +109,19 @@ try {
     for ($i=0;$i -lt 15;$i++){
         Invoke-ScratchSql $baseDb '' $files[$i].FullName
         $version=$i+1
-        if (!$LiveT019Only -and $version -in 6,7,14,15){Invoke-ScratchBin createdb @('-w','-T',$baseDb,"review_11c_$version")}
+        if (!$LiveT019Only -and !$RecommendationOnly -and $version -in 6,7,14,15){Invoke-ScratchBin createdb @('-w','-T',$baseDb,"review_11c_$version")}
     }
     $runtimePassword=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     Set-ScratchPassword app_runtime $runtimePassword
     $runtime="postgresql://app_runtime:$runtimePassword@127.0.0.1:$port/$fixtureDb"
     $observer="postgresql://pgsuper:$env:PGPASSWORD@127.0.0.1:$port/$fixtureDb"
 
+    if ($RecommendationOnly) {
+        New-ScratchFixture -Template $baseDb -Fixture 'orders_access_fixture.sql'
+        Invoke-EdgeSuite 'recommendation_test.ts' @{SMARTSHOP_RECOMMENDATION_DB_URL=$runtime; SMARTSHOP_RECOMMENDATION_OBSERVER_URL=$observer} ''
+        if ($failures.Count) {throw 'Recommendation suite failed'}
+        return
+    }
     if ($LiveT019Only) {
         Invoke-ScratchBin createdb @('-w','-T',$baseDb,$fixtureDb)
         Invoke-EdgeSuite 'ai_eval_t019_test.ts' @{SMARTSHOP_AI_EVAL_DB_URL=$runtime;SMARTSHOP_AI_EVAL_OBSERVER_DB_URL=$observer} 'Real PostgreSQL'

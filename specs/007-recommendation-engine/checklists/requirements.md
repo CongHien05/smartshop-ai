@@ -6,7 +6,7 @@
 - [x] CHK004 ML03 xác định chủ thể, dữ liệu mới nhất, dự phòng và lỗi quyền.
 - [x] CHK005 Có đường truy vết và ranh giới với trợ lý 006.
 - [x] CHK006 Duyệt UCI 352 thực, đọc toàn bộ tệp và lọc giao dịch hợp lệ.
-- [ ] CHK007 T016 vẫn chờ duyệt API, tài nguyên, kiến trúc suy luận và quyền. Trưởng nhóm cho phép T012–015 ngoại tuyến độc lập.
+- [x] CHK007 Sprint 15D.2 duyệt riêng API và kiến trúc cục bộ, quyền C, giới hạn K, quota và nguồn dữ liệu của T016. Trần Hosted cần xác nhận ở T017.
 - [x] CHK008 Duyệt đánh giá độc lập, không đặt ngưỡng chính xác tuyệt đối.
 
 Các ô đã đánh dấu chỉ xác nhận nội dung văn bản. Ô mở chặn triển khai liên quan.

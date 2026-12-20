@@ -13,7 +13,7 @@ import { ApiError } from "./http.ts";
 import type { HandlerInput } from "./router.ts";
 
 type Image = { id: string; position: number };
-type CardRow = {
+export type CardRow = {
   id: string;
   shop_id: string;
   category_id: string;
@@ -27,7 +27,7 @@ type DetailRow = CardRow & {
   images: Image[];
 };
 
-function card(row: CardRow, thumbnailUrl: string | null) {
+export function card(row: CardRow, thumbnailUrl: string | null) {
   return {
     id: row.id,
     shop_id: row.shop_id,
