@@ -5,69 +5,72 @@ export default function Footer() {
   const currentYear = 2026;
 
   return (
-    <footer className="mt-16 border-t border-slate-200 bg-white">
+    <footer className="mt-16 border-t border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="mx-auto max-w-7xl px-4 py-12 lg:px-8">
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-5">
           {/* Brand */}
           <div className="lg:col-span-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shrink-0" aria-hidden="true">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--color-primary)] text-white shrink-0"
+                aria-hidden="true"
+              >
                 <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17 5.8 21.3l2.4-7.4L2 9.4h7.6L12 2z" />
+                  <path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z" />
                 </svg>
               </span>
-              <span className="text-xl font-black tracking-tight text-slate-900">
-                SmartShop<span className="text-indigo-600">AI</span>
+              <span className="text-xl font-extrabold tracking-tight text-[var(--color-text)]">
+                SmartShop <span className="text-[var(--color-primary)]">AI</span>
               </span>
             </div>
-            <p className="mt-4 text-sm text-slate-500 leading-6 max-w-xs">
-              Nền tảng mua sắm thông minh tích hợp video ngắn và trợ lý AI. Khám phá sản phẩm, xem video và nhận tư vấn cá nhân.
+            <p className="mt-4 text-sm text-[var(--color-muted)] leading-6 max-w-xs">
+              Nền tảng mua sắm thông minh tích hợp video ngắn, chọn quà theo ngân sách và trợ lý AI.
             </p>
             <div className="mt-4 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 border border-amber-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
-                Chế độ Demo
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-surface-tint)] px-3 py-1 text-xs font-medium text-[var(--color-muted)] border border-[var(--color-border)]">
+                Chế độ Demo · Dữ liệu mô phỏng
               </span>
             </div>
           </div>
 
           {/* Links */}
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">Mua sắm</h3>
-            <ul className="space-y-3 text-sm text-slate-500">
-              <li><Link href="/san-pham" className="hover:text-indigo-600 transition">Tất cả sản phẩm</Link></li>
-              <li><Link href="/san-pham?category_slug=cong-nghe" className="hover:text-indigo-600 transition">Công nghệ</Link></li>
-              <li><Link href="/san-pham?category_slug=thoi-trang" className="hover:text-indigo-600 transition">Thời trang</Link></li>
-              <li><Link href="/san-pham?category_slug=gia-dung" className="hover:text-indigo-600 transition">Gia dụng</Link></li>
-              <li><Link href="/video" className="hover:text-indigo-600 transition">Video Shopping</Link></li>
+            <h3 className="text-sm font-bold text-[var(--color-text)] mb-4">Quà tặng & Mua sắm</h3>
+            <ul className="space-y-2.5 text-sm text-[var(--color-muted)]">
+              <li><Link href="/qua-tang" className="hover:text-[var(--color-primary)] transition">Tìm quà theo ngân sách</Link></li>
+              <li><Link href="/qua-tang/hop-qua" className="hover:text-[var(--color-primary)] transition">Ghép hộp quà</Link></li>
+              <li><Link href="/qua-tang/thiep" className="hover:text-[var(--color-primary)] transition">Viết thiệp Giáng sinh</Link></li>
+              <li><Link href="/san-pham" className="hover:text-[var(--color-primary)] transition">Tất cả sản phẩm</Link></li>
+              <li><Link href="/video" className="hover:text-[var(--color-primary)] transition">Video Shopping</Link></li>
             </ul>
           </div>
 
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">Hỗ trợ</h3>
-            <ul className="space-y-3 text-sm text-slate-500">
-              <li><Link href="/gio-hang" className="hover:text-indigo-600 transition">Giỏ hàng</Link></li>
-              <li><Link href="/don-hang" className="hover:text-indigo-600 transition">Theo dõi đơn hàng</Link></li>
-              <li><Link href="/dia-chi" className="hover:text-indigo-600 transition">Địa chỉ giao hàng</Link></li>
-              <li><Link href="/ai" className="hover:text-indigo-600 transition">Trợ lý AI</Link></li>
+            <h3 className="text-sm font-bold text-[var(--color-text)] mb-4">Hỗ trợ</h3>
+            <ul className="space-y-2.5 text-sm text-[var(--color-muted)]">
+              <li><Link href="/qua-tang/da-luu" className="hover:text-[var(--color-primary)] transition">Sản phẩm đã lưu</Link></li>
+              <li><Link href="/gio-hang" className="hover:text-[var(--color-primary)] transition">Giỏ hàng</Link></li>
+              <li><Link href="/don-hang" className="hover:text-[var(--color-primary)] transition">Theo dõi đơn hàng</Link></li>
+              <li><Link href="/tai-khoan" className="hover:text-[var(--color-primary)] transition">Tài khoản & Giao diện</Link></li>
+              <li><Link href="/ai" className="hover:text-[var(--color-primary)] transition">Trợ lý AI</Link></li>
             </ul>
           </div>
 
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">Dành cho Seller</h3>
-            <ul className="space-y-3 text-sm text-slate-500">
-              <li><Link href="/seller" className="hover:text-indigo-600 transition">Cổng Seller</Link></li>
-              <li><Link href="/seller/san-pham" className="hover:text-indigo-600 transition">Quản lý sản phẩm</Link></li>
-              <li><Link href="/seller/don-hang" className="hover:text-indigo-600 transition">Quản lý đơn hàng</Link></li>
-              <li><Link href="/seller/video" className="hover:text-indigo-600 transition">Quản lý video</Link></li>
+            <h3 className="text-sm font-bold text-[var(--color-text)] mb-4">Dành cho Seller</h3>
+            <ul className="space-y-2.5 text-sm text-[var(--color-muted)]">
+              <li><Link href="/seller" className="hover:text-[var(--color-primary)] transition">Cổng Seller</Link></li>
+              <li><Link href="/seller/san-pham" className="hover:text-[var(--color-primary)] transition">Quản lý sản phẩm</Link></li>
+              <li><Link href="/seller/don-hang" className="hover:text-[var(--color-primary)] transition">Quản lý đơn hàng</Link></li>
+              <li><Link href="/seller/video" className="hover:text-[var(--color-primary)] transition">Quản lý video</Link></li>
             </ul>
           </div>
         </div>
 
         {/* Bottom */}
-        <div className="mt-12 border-t border-slate-100 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-          <p>© {currentYear} SmartShop AI. Đồ án học thuật — Dữ liệu và chức năng đang được mô phỏng.</p>
-          <p>Phiên bản MVP · Giai đoạn 3</p>
+        <div className="mt-12 border-t border-[var(--color-border)] pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--color-muted)]">
+          <p>© {currentYear} SmartShop AI. Dữ liệu và ảnh minh họa đang chạy trong chế độ Demo.</p>
+          <p>SmartShop AI · V7 Christmas Edition</p>
         </div>
       </div>
     </footer>

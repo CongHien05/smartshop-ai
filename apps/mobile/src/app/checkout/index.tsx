@@ -37,6 +37,7 @@ import {
   type PendingCheckoutAttempt,
 } from '@/lib/commerce/checkout-machine';
 import { deleteSecureValue, getSecureValue, saveSecureValue } from '@/lib/api/secure-storage';
+import { useNoel } from '@/lib/noel/noel-store';
 
 type DemoOutcomeMode =
   | 'succeeded'
@@ -59,6 +60,7 @@ const SECURE_STORAGE_ADAPTER: KeyValueStorageAdapter = {
 const QUOTE_TTL_MS = 5 * 60 * 1000;
 
 export default function CheckoutScreen() {
+  const { palette } = useNoel();
   const { items: itemsParam } = useLocalSearchParams<{ items?: string }>();
   const {
     cartItems,
@@ -428,17 +430,17 @@ export default function CheckoutScreen() {
       : 'indigo';
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <View style={styles.topBar}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.page }]} edges={['top', 'bottom']}>
+      <View style={[styles.topBar, { backgroundColor: palette.page, borderBottomColor: palette.line }]}>
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.iconBtn}
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
         >
-          <Ionicons name="arrow-back" size={20} color={Palette.text} />
+          <Ionicons name="arrow-back" size={20} color={palette.ink} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Xác nhận đơn hàng</Text>
+        <Text style={[styles.topTitle, { color: palette.ink }]}>Xác nhận đơn hàng</Text>
         <View style={{ width: 44 }} />
       </View>
 
@@ -461,7 +463,7 @@ export default function CheckoutScreen() {
             />
           ) : (
             <>
-              <View style={[styles.heroBanner, Shadows.floating]}>
+              <View style={[styles.heroBanner, Shadows.floating, { backgroundColor: palette.heroSurface }]}>
                 <View style={styles.heroOrb} />
                 <View style={styles.rowBetween}>
                   <StatusBadge label="1 SELLER / ĐÚNG MÓN ĐÃ CHỌN" tone="indigo" icon="shield-checkmark" />

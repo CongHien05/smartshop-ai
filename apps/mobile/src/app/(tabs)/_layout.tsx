@@ -6,8 +6,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { useHydratedDimensions } from '@/lib/ui/responsive';
+import { useNoel } from '@/lib/noel/noel-store';
 
-export function buildTabBarStyle(dark: boolean, bottomInset: number, viewportWidth = 390) {
+export function buildTabBarStyle(
+  dark: boolean,
+  bottomInset: number,
+  viewportWidth = 390,
+  surfaceBg: string = Palette.surface,
+  borderColor: string = Palette.border
+) {
   const safeBottom = Math.max(bottomInset, Platform.OS === 'android' ? 10 : 8);
   // Center the 5 tabs cleanly inside a desktop-friendly max span without stretching icons 1920px apart
   const desktopSidePad =
@@ -15,8 +22,8 @@ export function buildTabBarStyle(dark: boolean, bottomInset: number, viewportWid
       ? Math.floor((viewportWidth - 720) / 2)
       : 4;
   return {
-    backgroundColor: dark ? Palette.videoBg : Palette.surface,
-    borderTopColor: dark ? Palette.videoBorder : Palette.border,
+    backgroundColor: dark ? Palette.videoBg : surfaceBg,
+    borderTopColor: dark ? Palette.videoBorder : borderColor,
     borderTopWidth: StyleSheet.hairlineWidth,
     height: 58 + safeBottom,
     paddingTop: 4,
@@ -67,6 +74,7 @@ export default function TabsLayout() {
   const { hydrated, width: layoutWidth, fontScale: layoutFontScale } = useHydratedDimensions();
   const safeBottomInset = hydrated ? insets.bottom : 0;
   const { cartItems } = useAppStore();
+  const { palette, isNoel } = useNoel();
   const totalCartQty = cartItems.reduce((s, i) => s + i.quantity, 0);
   const badgeValue = totalCartQty > 0 ? (totalCartQty > 99 ? '99+' : totalCartQty) : undefined;
 
@@ -81,11 +89,11 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: Palette.primary,
-        tabBarInactiveTintColor: Palette.muted,
-        tabBarActiveBackgroundColor: Palette.primaryLight,
+        tabBarActiveTintColor: palette.primary,
+        tabBarInactiveTintColor: palette.muted,
+        tabBarActiveBackgroundColor: isNoel ? palette.primaryLight : Palette.primaryLight,
         tabBarInactiveBackgroundColor: 'transparent',
-        tabBarStyle: buildTabBarStyle(false, safeBottomInset, layoutWidth),
+        tabBarStyle: buildTabBarStyle(false, safeBottomInset, layoutWidth, palette.surface, palette.line),
         tabBarItemStyle: {
           borderRadius: 12,
           marginHorizontal: 1,
@@ -159,7 +167,7 @@ export default function TabsLayout() {
           tabBarAccessibilityLabel: `Tab Giỏ hàng (${totalCartQty} sản phẩm)`,
           tabBarBadge: badgeValue,
           tabBarBadgeStyle: {
-            backgroundColor: Palette.rose,
+            backgroundColor: palette.saved,
             color: Palette.white,
             fontSize: 10,
             fontWeight: '800',

@@ -6,7 +6,7 @@
  * Format a VND integer string for display.
  * e.g. "449000" → "449.000 ₫"
  */
-export function formatVND(amount: string): string {
+export function formatVND(amount: string | number): string {
   try {
     return `${Number(amount).toLocaleString('vi-VN')} ₫`;
   } catch {

@@ -39,8 +39,21 @@ function AiPageContent() {
   const searchParams = useSearchParams();
   const contextProductId = searchParams.get('contextProductId') ?? '';
   const fromVideoId = searchParams.get('fromVideoId') ?? '';
+  const prefillQ = searchParams.get('q') ?? '';
 
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(prefillQ);
+
+  useEffect(() => {
+    const trimmed = prefillQ.trim();
+    if (!trimmed) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setInput(trimmed);
+    });
+    return () => {
+      active = false;
+    };
+  }, [prefillQ]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
   const [similarMode, setSimilarMode] = useState<SimilarMode>('cheaper');

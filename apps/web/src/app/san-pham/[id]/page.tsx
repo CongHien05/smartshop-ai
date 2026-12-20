@@ -8,6 +8,7 @@ import { MOCK_PRODUCTS, MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
 import ProductActions from './ProductActions';
 import ProductV3Insights from './ProductV3Insights';
+import ProductPhoto from '@/components/noel/ProductPhoto';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -54,17 +55,16 @@ export default async function ProductDetailPage({ params }: Props) {
         <div className="grid gap-8 lg:grid-cols-[1fr_420px]">
           {/* Image gallery */}
           <div>
-            <div className="aspect-square rounded-3xl bg-gradient-to-br from-indigo-50 to-slate-100 flex items-center justify-center overflow-hidden border border-slate-100">
-              <span className="text-[8rem] font-black text-indigo-200 select-none" aria-hidden="true">{product.name.charAt(0)}</span>
-            </div>
-            {/* Thumbnails placeholder */}
-            <div className="mt-4 flex gap-3">
-              {[0, 1, 2].map(i => (
-                <div key={i} className={`w-20 h-20 rounded-xl bg-gradient-to-br from-indigo-50 to-slate-100 border-2 flex items-center justify-center ${i === 0 ? 'border-indigo-500' : 'border-slate-200'}`}>
-                  <span className="text-2xl font-black text-indigo-200 select-none" aria-hidden="true">{product.name.charAt(0)}</span>
-                </div>
-              ))}
-            </div>
+            <ProductPhoto
+              productId={product.id}
+              productName={product.name}
+              imageUrl={product.thumbnail_url}
+              className="aspect-square rounded-3xl border border-[var(--color-border)]"
+              imgClassName="p-8"
+            />
+            <p className="mt-2.5 text-xs text-[var(--color-muted)]">
+              Ảnh minh họa sản phẩm trong chế độ Demo · Thông số chi tiết bên dưới.
+            </p>
           </div>
 
           {/* Product info */}

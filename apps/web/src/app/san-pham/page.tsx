@@ -14,6 +14,8 @@ import {
 import { Button, EmptyState } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
 import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
+import { useWebNoel } from '@/components/providers/WebNoelProvider';
+import ProductPhoto from '@/components/noel/ProductPhoto';
 
 function CatalogContent() {
   const router = useRouter();
@@ -394,7 +396,9 @@ function FilterPanel({
 function ProductCardTile({ product }: { product: (typeof MOCK_PRODUCTS)[0] }) {
   const category = MOCK_CATEGORIES.find((c) => c.id === product.category_id);
   const { addToCart } = useWebCommerce();
+  const { isWishlisted, toggleWishlist } = useWebNoel();
   const { success, warning } = useToast();
+  const saved = isWishlisted(product.id);
 
   function handleQuickAdd() {
     const res = addToCart(product, 1);
@@ -406,31 +410,48 @@ function ProductCardTile({ product }: { product: (typeof MOCK_PRODUCTS)[0] }) {
   }
 
   return (
-    <article className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md flex flex-col">
-      <Link href={`/san-pham/${product.id}`} aria-label={product.name}>
-        <div className="relative flex aspect-square items-center justify-center bg-gradient-to-br from-indigo-50 to-slate-100 overflow-hidden">
-          <span className="text-6xl font-black text-indigo-200 select-none group-hover:scale-110 transition-transform duration-300" aria-hidden="true">
-            {product.name.charAt(0)}
-          </span>
-          {!product.in_stock && (
-            <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
-              <span className="text-xs font-bold text-slate-500 bg-white px-2 py-1 rounded-full border">Hết hàng</span>
-            </div>
-          )}
-        </div>
+    <article className="group relative overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md flex flex-col">
+      <button
+        type="button"
+        onClick={() => toggleWishlist(product.id, product.name)}
+        aria-label={saved ? `Bỏ lưu ${product.name}` : `Lưu ${product.name}`}
+        aria-pressed={saved}
+        className={`absolute top-2.5 right-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full border transition ${
+          saved
+            ? 'border-[var(--color-saved)]/30 bg-[var(--color-saved-bg)] text-[var(--color-saved)]'
+            : 'border-black/5 bg-white/90 text-[var(--color-muted)] hover:text-[var(--color-saved)]'
+        }`}
+      >
+        <svg className="w-4 h-4" fill={saved ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+        </svg>
+      </button>
+
+      <Link href={`/san-pham/${product.id}`} aria-label={product.name} className="relative block">
+        <ProductPhoto
+          productId={product.id}
+          productName={product.name}
+          imageUrl={product.thumbnail_url}
+          className="aspect-square w-full"
+        />
+        {!product.in_stock && (
+          <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
+            <span className="text-xs font-bold text-slate-500 bg-white px-2 py-1 rounded-full border">Hết hàng</span>
+          </div>
+        )}
       </Link>
       <div className="p-3.5 sm:p-4 flex-1 flex flex-col">
-        <p className="text-xs text-slate-400">{category?.name}</p>
+        <p className="text-xs text-[var(--color-muted)]">{category?.name}</p>
         <Link href={`/san-pham/${product.id}`}>
-          <h2 className="mt-1 line-clamp-2 text-sm font-semibold text-slate-900 leading-5 min-h-10 hover:text-indigo-700 transition">
+          <h2 className="mt-1 line-clamp-2 text-sm font-semibold text-[var(--color-text)] leading-5 min-h-10 hover:text-[var(--color-primary)] transition">
             {product.name}
           </h2>
         </Link>
-        <p className="mt-2 text-base font-black text-indigo-700">{formatVND(product.price_amount)}</p>
+        <p className="mt-2 text-base font-black text-[var(--color-primary)]">{formatVND(product.price_amount)}</p>
         <div className="mt-auto pt-3 flex gap-1.5">
           <Link
             href={`/san-pham/${product.id}`}
-            className="flex-1 flex items-center justify-center rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+            className="flex-1 flex items-center justify-center rounded-xl border border-[var(--color-border)] px-2.5 py-2 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-tint)] transition"
           >
             Chi tiết
           </Link>
@@ -438,7 +459,7 @@ function ProductCardTile({ product }: { product: (typeof MOCK_PRODUCTS)[0] }) {
             type="button"
             disabled={!product.in_stock}
             onClick={handleQuickAdd}
-            className="flex-1 flex items-center justify-center rounded-xl bg-indigo-600 px-2.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:bg-slate-100 disabled:text-slate-400 transition"
+            className="flex-1 flex items-center justify-center rounded-xl bg-[var(--color-primary)] px-2.5 py-2 text-xs font-bold text-white hover:opacity-95 disabled:bg-slate-100 disabled:text-slate-400 transition"
           >
             {product.in_stock ? '+ Giỏ' : 'Hết hàng'}
           </button>

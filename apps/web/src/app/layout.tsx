@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { ToastProvider } from '@/components/ui/Toast';
 import { WebCommerceProvider } from '@/components/providers/WebCommerceProvider';
+import { WebNoelProvider } from '@/components/providers/WebNoelProvider';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -22,8 +23,9 @@ export const metadata: Metadata = {
     default: 'SmartShop AI — Mua sắm thông minh',
     template: '%s · SmartShop AI',
   },
-  description: 'Nền tảng mua sắm thông minh tích hợp video ngắn và trợ lý AI. Khám phá sản phẩm, xem video và nhận tư vấn cá nhân hóa.',
-  keywords: ['mua sắm', 'video shopping', 'AI', 'thương mại điện tử', 'SmartShop'],
+  description:
+    'Nền tảng mua sắm thông minh tích hợp video ngắn và trợ lý AI. Khám phá sản phẩm, xem video và chọn quà tinh tế.',
+  keywords: ['mua sắm', 'video shopping', 'AI', 'thương mại điện tử', 'SmartShop', 'quà tặng Giáng sinh'],
   authors: [{ name: 'SmartShop AI Team' }],
   robots: 'index, follow',
 };
@@ -32,12 +34,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="vi"
+      data-theme="noel"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#F8FAFC] text-slate-900">
+      <body className="min-h-full flex flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
         <ToastProvider>
           <WebCommerceProvider>
-            {children}
+            <WebNoelProvider>{children}</WebNoelProvider>
           </WebCommerceProvider>
         </ToastProvider>
       </body>

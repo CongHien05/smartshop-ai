@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { ProductDetail } from '@/lib/types';
 import { useToast } from '@/components/ui/Toast';
 import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
+import { useWebNoel } from '@/components/providers/WebNoelProvider';
 import { DEMO_MODE } from '@/lib/mocks';
 
 export default function ProductActions({ product }: { product: ProductDetail }) {
@@ -25,10 +26,12 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
     compareIds,
     toggleCompareId,
   } = useWebCommerce();
+  const { isWishlisted, toggleWishlist, addProductToGiftBox } = useWebNoel();
 
   const isLoggedIn = DEMO_MODE;
   const existingCartItem = cartItems.find((i) => i.product_id === product.id);
   const inCompare = compareIds.includes(product.id);
+  const saved = isWishlisted(product.id);
 
   function handleAddToCart() {
     if (!isLoggedIn || !product.in_stock) return;
@@ -204,8 +207,28 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
         </div>
       )}
 
-      {/* Secondary decision tools */}
+      {/* Secondary decision tools: Gift Box, Wishlist, Compare & Similar AI */}
       <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={!product.in_stock}
+          onClick={() => addProductToGiftBox(product.id)}
+          className="rounded-xl border border-[var(--color-primary)]/25 bg-[var(--color-primary-light)] px-3.5 py-2 text-xs font-semibold text-[var(--color-primary)] hover:opacity-90 transition disabled:opacity-40"
+        >
+          + Thêm vào Hộp quà
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleWishlist(product.id, product.name)}
+          aria-pressed={saved}
+          className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+            saved
+              ? 'border-[var(--color-saved)]/30 bg-[var(--color-saved-bg)] text-[var(--color-saved)]'
+              : 'border-slate-200 bg-white text-slate-700 hover:border-[var(--color-saved)]/40'
+          }`}
+        >
+          {saved ? '♥ Đã lưu' : '♡ Lưu sản phẩm'}
+        </button>
         <button
           type="button"
           onClick={handleToggleCompare}

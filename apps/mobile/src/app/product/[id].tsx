@@ -15,6 +15,7 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
+import { useNoel } from '@/lib/noel/noel-store';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import {
   AppButton,
@@ -81,6 +82,7 @@ export default function ProductDetailScreen() {
     cartItems,
     showToast,
   } = useAppStore();
+  const { palette, isWishlisted, toggleWishlist, addProductToGiftBox } = useNoel();
   const [qty, setQty] = useState(1);
   const [buyNowConflictOpen, setBuyNowConflictOpen] = useState(false);
   const [buyNowBusy, setBuyNowBusy] = useState(false);
@@ -212,16 +214,51 @@ export default function ProductDetailScreen() {
           <ProductVisual
             productId={product.id}
             categoryId={product.category_id}
-            size={146}
+            imageUrl={product.thumbnail_url}
+            size={180}
             iconSize={74}
-            borderRadius={999}
+            borderRadius={Radius.xl}
           />
 
           <View style={styles.heroTopLeft}>
-            <View style={styles.glassSpecTag}>
-              <Text style={[styles.glassSpecText, { color: visualSpec.tint }]}>{visualSpec.accentTag}</Text>
-            </View>
+            <TouchableOpacity
+              onPress={() => toggleWishlist(product.id, product.name)}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isWishlisted(product.id) ? `Bỏ lưu ${product.name}` : `Lưu ${product.name} vào Đã lưu`
+              }
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                backgroundColor: 'rgba(255,255,255,0.95)',
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                borderRadius: Radius.pill,
+                borderWidth: 1,
+                borderColor: palette.line,
+              }}
+            >
+              <Ionicons
+                name={isWishlisted(product.id) ? 'heart' : 'heart-outline'}
+                size={15}
+                color={isWishlisted(product.id) ? palette.saved : palette.primary}
+              />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: palette.ink }}>
+                {isWishlisted(product.id) ? 'Đã lưu' : 'Lưu'}
+              </Text>
+            </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            onPress={() => addProductToGiftBox(product.id)}
+            accessibilityRole="button"
+            accessibilityLabel={`Thêm ${product.name} vào Hộp quà`}
+            style={[styles.heroTopRight, { top: 56 }]}
+          >
+            <Ionicons name="gift-outline" size={15} color={palette.primary} />
+            <Text style={[styles.compareFloatText, { color: palette.primary }]}>+ Hộp quà</Text>
+          </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => toggleCompareProduct(product.id)}

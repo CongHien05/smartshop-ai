@@ -19,8 +19,10 @@ import {
 } from '@/lib/commerce/cart-logic';
 import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
+import { useNoel } from '@/lib/noel/noel-store';
 
 export default function CartScreen() {
+  const { palette, isNoel } = useNoel();
   const {
     cartItems,
     updateCartQty,
@@ -57,21 +59,21 @@ export default function CartScreen() {
       : 0;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.page }]} edges={['top']}>
       <DemoBanner />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Cart Overview Header */}
-        <View style={[styles.summaryHeader, Shadows.card]}>
+        <View style={[styles.summaryHeader, Shadows.card, { borderColor: palette.line }]}>
           <View style={styles.summaryTop}>
             <View>
-              <Text style={styles.h1}>Giỏ hàng</Text>
+              <Text style={[styles.h1, isNoel && { fontFamily: 'Lora_400Regular', color: palette.ink }]}>Giỏ hàng</Text>
               <Text style={styles.sub}>
                 {totalQty} sản phẩm từ {sellerGroups.length} cửa hàng
               </Text>
             </View>
-            <View style={styles.totalPill}>
-              <Text style={styles.totalPillLabel}>Tổng ước tính</Text>
-              <Text style={styles.totalPillVal}>{formatVND(totalAll)}</Text>
+            <View style={[styles.totalPill, { backgroundColor: palette.primaryLight }]}>
+              <Text style={[styles.totalPillLabel, { color: palette.primary }]}>Tổng ước tính</Text>
+              <Text style={[styles.totalPillVal, { color: palette.primary }]}>{formatVND(totalAll)}</Text>
             </View>
           </View>
           <View style={styles.ruleStrip}>

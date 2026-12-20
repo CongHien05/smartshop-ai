@@ -14,6 +14,7 @@ import type { CartItem, ProductDetail } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import { Palette, Radius, Spacing } from '@/theme/tokens';
 import { ProductVisual } from '@/components/ui/MobileUI';
+import { useNoel } from '@/lib/noel/noel-store';
 import {
   getVideoProductDraftQty,
   type VideoProductDraftMap,
@@ -65,6 +66,7 @@ export default function VideoProductSheet({
     Record<string, { tone: 'success' | 'warning' | 'error'; text: string }>
   >({});
   const [selectedForAiId, setSelectedForAiId] = useState<string | null>(null);
+  const { palette, isWishlisted, toggleWishlist, addProductToGiftBox } = useNoel();
 
   const handleRowAdd = (prod: ProductDetail) => {
     const qty = getVideoProductDraftQty(draftQuantities, videoId, prod.id);
@@ -250,6 +252,31 @@ export default function VideoProductSheet({
                       <Text style={styles.addCartBtnText}>
                         {prod.in_stock ? `Thêm giỏ (${rowQty})` : 'Hết hàng'}
                       </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => addProductToGiftBox(prod.id)}
+                      disabled={!prod.in_stock}
+                      style={[styles.compareIconBtn, !prod.in_stock && { opacity: 0.45 }]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Thêm ${prod.name} vào Hộp quà`}
+                    >
+                      <Ionicons name="gift-outline" size={18} color={palette.primary} />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => toggleWishlist(prod.id, prod.name)}
+                      style={styles.compareIconBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        isWishlisted(prod.id) ? `Bỏ lưu ${prod.name}` : `Lưu ${prod.name} vào Đã lưu`
+                      }
+                    >
+                      <Ionicons
+                        name={isWishlisted(prod.id) ? 'heart' : 'heart-outline'}
+                        size={18}
+                        color={isWishlisted(prod.id) ? palette.saved : palette.ink}
+                      />
                     </TouchableOpacity>
 
                     <TouchableOpacity

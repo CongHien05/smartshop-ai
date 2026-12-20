@@ -1,10 +1,12 @@
 import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, Switch, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
+import { useNoel } from '@/lib/noel/noel-store';
+import type { SeasonThemeMode } from '@/lib/noel/theme-season';
 import { DemoBanner, AppButton, StatusBadge } from '@/components/ui/MobileUI';
 
 interface MenuEntry {
@@ -16,6 +18,10 @@ interface MenuEntry {
   route:
     | '/orders'
     | '/account/addresses'
+    | '/gifts'
+    | '/gifts/box'
+    | '/gifts/card'
+    | '/gifts/wishlist'
     | '/seller'
     | '/seller/apply'
     | '/research/trustlens'
@@ -36,6 +42,45 @@ export default function AccountScreen() {
     setConsentGranted,
     clearSignals,
   } = useAppStore();
+  const {
+    themeMode,
+    activeTheme,
+    palette,
+    festiveEffects,
+    osReducedMotion,
+    storageNotice,
+    setThemeMode,
+    setFestiveEffects,
+    wishlistIds,
+    giftBox,
+  } = useNoel();
+
+  const giftMenus: MenuEntry[] = [
+    {
+      label: 'Đã lưu (Wishlist)',
+      hint: `${wishlistIds.length} sản phẩm đã lưu cục bộ`,
+      icon: 'heart-outline',
+      iconBg: palette.savedBg,
+      iconColor: palette.saved,
+      route: '/gifts/wishlist',
+    },
+    {
+      label: 'Hộp quà & Ghép ngân sách',
+      hint: `${giftBox.productIds.length} món đang trong hộp`,
+      icon: 'gift-outline',
+      iconBg: palette.primaryLight,
+      iconColor: palette.primary,
+      route: '/gifts/box',
+    },
+    {
+      label: 'Viết thiệp riêng tư',
+      hint: 'Tạo & tải thiệp PNG ngay trên thiết bị',
+      icon: 'mail-open-outline',
+      iconBg: '#F6EDD9',
+      iconColor: '#9A6B22',
+      route: '/gifts/card',
+    },
+  ];
 
   const orderMenus: MenuEntry[] = [
     {
@@ -121,7 +166,7 @@ export default function AccountScreen() {
         {items.map((item, idx) => (
           <TouchableOpacity
             key={item.route}
-            onPress={() => router.push(item.route)}
+            onPress={() => router.push(item.route as Href)}
             style={[styles.menuRow, idx === items.length - 1 && { borderBottomWidth: 0 }]}
           >
             <View style={[styles.menuIconWrap, { backgroundColor: item.iconBg }]}>
@@ -139,10 +184,10 @@ export default function AccountScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.page }]} edges={['top']}>
       <DemoBanner />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.h1}>Tài khoản</Text>
+        <Text style={[styles.h1, { color: palette.ink }]}>Tài khoản</Text>
 
         {!profile ? (
           <View style={[styles.guestCard, Shadows.card]}>
@@ -190,6 +235,98 @@ export default function AccountScreen() {
           </View>
         )}
 
+        {/* Seasonal Theme Controls (Tài khoản -> Giao diện) */}
+        <View style={[styles.privacyCard, { backgroundColor: palette.surface, borderColor: palette.line }, Shadows.card]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="color-palette-outline" size={18} color={palette.primary} />
+              <Text style={[styles.title, { color: palette.ink }]}>Giao diện theo mùa</Text>
+            </View>
+            <StatusBadge
+              label={activeTheme === 'noel' ? 'Đang bật Giáng sinh' : 'Giao diện thường'}
+              tone={activeTheme === 'noel' ? 'success' : 'neutral'}
+            />
+          </View>
+          <Text style={[styles.sub, { color: palette.muted }]}>
+            Chế độ Tự động kích hoạt Giáng sinh từ 01/12 đến hết 26/12 (giờ Việt Nam). Chọn thủ công luôn ưu tiên hơn lịch.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+            {(
+              [
+                { id: 'auto' as SeasonThemeMode, label: 'Tự động' },
+                { id: 'classic' as SeasonThemeMode, label: 'Giao diện thường' },
+                { id: 'noel' as SeasonThemeMode, label: 'Giáng sinh' },
+              ] as const
+            ).map((opt) => {
+              const active = themeMode === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  onPress={() => setThemeMode(opt.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={{
+                    flex: 1,
+                    minHeight: 42,
+                    borderRadius: Radius.pill,
+                    borderWidth: 1,
+                    borderColor: active ? palette.primary : palette.line,
+                    backgroundColor: active ? palette.primary : palette.page,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingHorizontal: 8,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: active ? palette.onPrimary : palette.ink,
+                      textAlign: 'center',
+                    }}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginTop: 12,
+              paddingTop: 10,
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+            }}
+          >
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }}>
+                Hiệu ứng lễ hội
+              </Text>
+              <Text style={{ fontSize: 11.5, color: palette.muted, marginTop: 2 }}>
+                {osReducedMotion
+                  ? 'Hệ điều hành đang bật Giảm chuyển động (ưu tiên tĩnh).'
+                  : 'Bật/tắt hiệu ứng sáng nhẹ trên banner & mở quà.'}
+              </Text>
+            </View>
+            <Switch
+              value={festiveEffects && !osReducedMotion}
+              disabled={osReducedMotion}
+              onValueChange={setFestiveEffects}
+              trackColor={{ false: palette.line, true: palette.primary }}
+              accessibilityLabel="Bật tắt hiệu ứng lễ hội"
+            />
+          </View>
+          {storageNotice ? (
+            <Text style={{ fontSize: 11, color: palette.muted, marginTop: 6 }}>{storageNotice}</Text>
+          ) : null}
+        </View>
+
+        {renderGroup('Quà tặng & Đã lưu', giftMenus)}
         {renderGroup('Mua sắm & Giao nhận', orderMenus)}
         {renderGroup('Kênh Người bán', sellerMenus)}
         {renderGroup('Công cụ Quyết định & AI', researchMenus)}

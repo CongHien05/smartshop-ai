@@ -11,7 +11,8 @@ import {
 } from 'react-native-safe-area-context';
 import { AppStoreProvider, useAppStore } from '@/features/store/app-store';
 import { GlobalToast } from '@/components/ui/MobileUI';
-import { Palette } from '@/theme/tokens';
+import { NoelProvider, useNoel } from '@/lib/noel/noel-store';
+import { NOEL_FONT_ASSETS } from '@/lib/noel/demo-media';
 
 if (Platform.OS !== 'web') {
   SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -19,6 +20,7 @@ if (Platform.OS !== 'web') {
 
 function RootShell({ fontsReady }: { fontsReady: boolean }) {
   const { toast } = useAppStore();
+  const { palette } = useNoel();
 
   useEffect(() => {
     if (Platform.OS !== 'web' && fontsReady) {
@@ -26,7 +28,7 @@ function RootShell({ fontsReady }: { fontsReady: boolean }) {
     }
   }, [fontsReady]);
 
-  // On Web SSR, Expo Router preloads Ionicons.ttf via <link rel="preload">.
+  // On Web SSR, Expo Router preloads fonts via <link rel="preload">.
   // Never return null on Web while fonts load, otherwise Server renders the full tree
   // while Client initial hydration renders null -> React hydration mismatch!
   if (Platform.OS !== 'web' && !fontsReady) {
@@ -34,7 +36,7 @@ function RootShell({ fontsReady }: { fontsReady: boolean }) {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: Palette.background }}>
+    <View style={{ flex: 1, backgroundColor: palette.page }}>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
         <Stack.Screen name="(tabs)" />
@@ -47,6 +49,7 @@ function RootShell({ fontsReady }: { fontsReady: boolean }) {
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     ...Ionicons.font,
+    ...NOEL_FONT_ASSETS,
   });
   const [splashTimedOut, setSplashTimedOut] = React.useState(false);
 
@@ -60,7 +63,9 @@ export default function RootLayout() {
 
   const content = (
     <AppStoreProvider>
-      <RootShell fontsReady={fontsReady} />
+      <NoelProvider>
+        <RootShell fontsReady={fontsReady} />
+      </NoelProvider>
     </AppStoreProvider>
   );
 

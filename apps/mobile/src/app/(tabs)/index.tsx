@@ -1,20 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
+  Animated,
+  Image,
+  RefreshControl,
   ScrollView,
+  StyleSheet,
+  Text,
   TextInput,
   TouchableOpacity,
-  StyleSheet,
-  RefreshControl,
+  View,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
+import { Palette, Radius, Shadows, Spacing } from '@/theme/tokens';
 import { MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { getClaimsForVideo } from '@/lib/recommendation-engine';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
@@ -25,15 +27,24 @@ import {
   useHydratedDimensions,
 } from '@/lib/ui/responsive';
 import { useAppStore } from '@/features/store/app-store';
+import { useNoel } from '@/lib/noel/noel-store';
+import { NOEL_HERO_ASSET } from '@/lib/noel/demo-media';
+import { NOEL_MOTION_MS } from '@/lib/noel/theme-season';
 import {
-  DemoBanner,
-  SectionHeader,
+  EmptyStateView,
   ProductCardView,
   ProductVisual,
-  EmptyStateView,
+  SectionHeader,
   getProductVisualSpec,
 } from '@/components/ui/MobileUI';
-import { formatVND, formatDurationMs } from '@/lib/utils';
+import { formatDurationMs, formatVND } from '@/lib/utils';
+
+const BUDGET_QUICK_FILTERS = [
+  { label: 'Tất cả', maxPrice: '' },
+  { label: 'Đến 300k', maxPrice: '300000' },
+  { label: 'Đến 500k', maxPrice: '500000' },
+  { label: 'Đến 1 triệu', maxPrice: '1000000' },
+] as const;
 
 export default function HomeScreen() {
   const { width, fontScale } = useHydratedDimensions();
@@ -48,14 +59,27 @@ export default function HomeScreen() {
     updateHomeFilterState,
     resetHomeFilterState,
   } = useAppStore();
+  const {
+    palette,
+    isNoel,
+    effectiveReducedMotion,
+    wishlistIds,
+    lastRemovedWishlistId,
+    undoLastWishlistRemoval,
+    giftBox,
+  } = useNoel();
 
   const [refreshing, setRefreshing] = useState(false);
   const [measuredWidth, setMeasuredWidth] = useState<number>(0);
   const [priceFilterOpen, setPriceFilterOpen] = useState(
     Boolean(homeFilterState.minPrice || homeFilterState.maxPrice)
   );
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [heroImgError, setHeroImgError] = useState(false);
+
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const restoredScrollRef = useRef(false);
+  const [sparkleOpacity] = useState(() => new Animated.Value(1));
 
   const searchQuery = homeFilterState.query;
   const selectedCat = homeFilterState.categoryId;
@@ -67,16 +91,19 @@ export default function HomeScreen() {
   const effectiveContainerWidth =
     measuredWidth > 0 ? measuredWidth : Math.min(width, LAYOUT_MAX_WIDTH.home);
   const isNarrow = effectiveContainerWidth < 360;
+  const isDesktop = effectiveContainerWidth >= 760;
+  const isSearching = searchQuery.trim().length > 0;
+
   const gridMetrics = useMemo(
     () =>
       computeProductGridMetrics({
         containerWidth: effectiveContainerWidth,
         fontScale,
         horizontalPadding: Spacing.lg,
-        gap: Spacing.md,
+        gap: isDesktop ? 16 : Spacing.md,
         maxContainerWidth: LAYOUT_MAX_WIDTH.home,
       }),
-    [effectiveContainerWidth, fontScale]
+    [effectiveContainerWidth, fontScale, isDesktop]
   );
 
   const handleContainerLayout = (e: LayoutChangeEvent) => {
@@ -85,6 +112,28 @@ export default function HomeScreen() {
       setMeasuredWidth(w);
     }
   };
+
+  // One-shot gentle hero sparkle (max 2.4s, disabled under Reduced Motion or Classic theme)
+  useEffect(() => {
+    if (!isNoel || effectiveReducedMotion) {
+      sparkleOpacity.setValue(1);
+      return;
+    }
+    const anim = Animated.sequence([
+      Animated.timing(sparkleOpacity, {
+        toValue: 0.45,
+        duration: Math.round(NOEL_MOTION_MS.heroSparkle / 2),
+        useNativeDriver: true,
+      }),
+      Animated.timing(sparkleOpacity, {
+        toValue: 1,
+        duration: Math.round(NOEL_MOTION_MS.heroSparkle / 2),
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [isNoel, effectiveReducedMotion, sparkleOpacity]);
 
   useEffect(() => {
     if (!restoredScrollRef.current && homeFilterState.scrollY > 0) {
@@ -159,415 +208,799 @@ export default function HomeScreen() {
     showToast('Đã đồng bộ lại danh mục Demo', 'info');
   };
 
+  const shortcutItems: {
+    id: string;
+    mobileLabel: string;
+    desktopLabel: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    tintBg: string;
+    iconColor: string;
+    route: '/(tabs)/video' | '/gifts/box' | '/gifts/card' | '/research/compare';
+  }[] = [
+    {
+      id: 'video',
+      mobileLabel: 'Khám phá',
+      desktopLabel: 'Mua qua video →',
+      icon: 'play-circle-outline',
+      tintBg: isNoel ? '#E6EFEA' : '#EEF2FF',
+      iconColor: palette.primary,
+      route: '/(tabs)/video',
+    },
+    {
+      id: 'box',
+      mobileLabel: 'Hộp quà',
+      desktopLabel: 'Ghép hộp quà →',
+      icon: 'gift-outline',
+      tintBg: isNoel ? '#F8E7EA' : '#FFF1F2',
+      iconColor: palette.saved,
+      route: '/gifts/box',
+    },
+    {
+      id: 'card',
+      mobileLabel: 'Viết thiệp',
+      desktopLabel: 'Viết thiệp →',
+      icon: 'mail-open-outline',
+      tintBg: isNoel ? '#F6EDD9' : '#FEF3C7',
+      iconColor: '#9A6B22',
+      route: '/gifts/card',
+    },
+    {
+      id: 'compare',
+      mobileLabel: 'So sánh',
+      desktopLabel: 'So sánh quà →',
+      icon: 'swap-horizontal',
+      tintBg: palette.aiBg,
+      iconColor: palette.ai,
+      route: '/research/compare',
+    },
+  ];
+
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <DemoBanner />
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.page }]} edges={['top']}>
       <ScrollView
         ref={scrollRef}
-        style={styles.scroll}
+        style={[styles.scroll, { backgroundColor: palette.page }]}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         onScrollEndDrag={handleScrollEnd}
         onMomentumScrollEnd={handleScrollEnd}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Palette.primary} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
+        }
       >
         <View style={styles.desktopShell} onLayout={handleContainerLayout}>
-        {/* Clean Responsive Brand Header (safe on 320px width & large fonts) */}
-        <View style={styles.headerRow}>
-          <View style={styles.brandRow}>
-            <View style={styles.logoBox}>
-              <Ionicons name="sparkles" size={17} color={Palette.white} />
+          {/* Editorial Brand Header (mirrors mobile.webp & web.webp) */}
+          <View style={styles.headerRow}>
+            <View style={styles.brandRow}>
+              <View style={[styles.logoBox, { backgroundColor: palette.primary }]}>
+                <Ionicons name="sparkles" size={17} color={isNoel ? palette.heroGold : Palette.white} />
+              </View>
+              <View style={styles.brandTextWrap}>
+                <View style={styles.brandTitleLine}>
+                  <Text
+                    style={[
+                      styles.brandTitle,
+                      { color: palette.ink },
+                      isNarrow && { fontSize: 16 },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    SmartShop AI
+                  </Text>
+                  {effectiveContainerWidth >= 430 && (
+                    <>
+                      <View style={[styles.demoDot, { backgroundColor: isNoel ? '#C7A266' : palette.primary }]} />
+                      <Text style={[styles.demoTagText, { color: palette.muted }]}>Demo</Text>
+                    </>
+                  )}
+                </View>
+              </View>
             </View>
-            <View style={styles.brandTextWrap}>
-              <Text
-                style={[styles.brandTitle, isNarrow && { fontSize: 15.5 }]}
-                numberOfLines={1}
-              >
-                SmartShop AI
-              </Text>
-              <Text style={styles.brandSub} numberOfLines={1}>
-                Video &amp; AI Shopping
-              </Text>
-            </View>
-          </View>
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              onPress={() => router.push('/orders')}
-              style={styles.headerIconBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Đơn hàng của tôi"
-              testID="home-orders-btn"
-            >
-              <Ionicons name="receipt-outline" size={18} color={Palette.text} />
-              {orders.length > 0 && <View style={styles.headerBadgeDot} />}
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => router.push('/research/trustlens')}
-              style={[styles.trustChip, isNarrow && { paddingHorizontal: 8, paddingVertical: 8 }]}
-              accessibilityRole="button"
-              accessibilityLabel="Mở TrustLens Hub"
-              testID="home-trustlens-btn"
-            >
-              <Ionicons name="shield-checkmark" size={14} color={Palette.emerald} />
-              <Text style={[styles.trustChipText, isNarrow && { fontSize: 11 }]} numberOfLines={1}>
-                TrustLens
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
 
-        {/* Search Input + Quick AI Action */}
-        <View style={[styles.searchWrap, Shadows.card]}>
-          <Ionicons name="search-outline" size={18} color={Palette.muted} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={(text) => updateHomeFilterState({ query: text })}
-            placeholder="Tìm ao thun, dong ho, tai nghe..."
-            placeholderTextColor={Palette.muted}
-            style={styles.searchInput}
-            returnKeyType="search"
-            accessibilityLabel="Tìm kiếm sản phẩm tiếng Việt có hoặc không dấu"
-          />
-          {searchQuery.length > 0 ? (
-            <TouchableOpacity
-              onPress={() => updateHomeFilterState({ query: '' })}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Xóa từ khóa tìm kiếm"
-            >
-              <Ionicons name="close-circle" size={18} color={Palette.muted} />
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity onPress={() => router.push('/(tabs)/ai')} style={styles.searchAiPill}>
-              <Ionicons name="sparkles" size={12} color={Palette.primary} />
-              <Text style={styles.searchAiText}>Hỏi AI</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Compact Category Navigation Near Top */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
-          <TouchableOpacity
-            onPress={() => updateHomeFilterState({ categoryId: 'all' })}
-            style={[styles.catPill, selectedCat === 'all' && styles.catPillActive]}
-          >
-            <Text style={[styles.catText, selectedCat === 'all' && styles.catTextActive]}>Tất cả</Text>
-          </TouchableOpacity>
-          {MOCK_CATEGORIES.map((c) => {
-            const active = selectedCat === c.id;
-            return (
+            <View style={styles.headerActions}>
               <TouchableOpacity
-                key={c.id}
-                onPress={() => updateHomeFilterState({ categoryId: c.id })}
-                style={[styles.catPill, active && styles.catPillActive]}
+                onPress={() => router.push('/gifts/wishlist')}
+                style={[styles.headerIconBtn, { backgroundColor: palette.surface, borderColor: palette.line }]}
+                accessibilityRole="button"
+                accessibilityLabel={`Danh sách Đã lưu (${wishlistIds.length} sản phẩm)`}
               >
-                <Text style={[styles.catText, active && styles.catTextActive]}>{c.name}</Text>
+                <Ionicons
+                  name={wishlistIds.length > 0 ? 'heart' : 'heart-outline'}
+                  size={18}
+                  color={wishlistIds.length > 0 ? palette.saved : palette.ink}
+                />
+                {wishlistIds.length > 0 && (
+                  <View style={[styles.countPillDot, { backgroundColor: palette.saved }]}>
+                    <Text style={styles.countPillText}>{wishlistIds.length}</Text>
+                  </View>
+                )}
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
 
-        {/* Slim Editorial Video Shopping Banner */}
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onPress={() => router.push('/(tabs)/video')}
-          style={[
-            styles.slimBanner,
-            gridMetrics.columns >= 4 && styles.slimBannerDesktop,
-            Shadows.card,
-          ]}
-        >
-          <View style={styles.slimBannerLeft}>
-            <View style={styles.slimPill}>
-              <Ionicons name="videocam" size={11} color="#A7F3D0" />
-              <Text style={styles.slimPillText}>VIDEO SHOPPING 9:16</Text>
-            </View>
-            <Text style={styles.slimTitle}>Lướt video thực tế &amp; soi bằng chứng TrustLens</Text>
-          </View>
-          <View style={styles.slimPlayCircle}>
-            <Ionicons name="play" size={18} color={Palette.white} style={{ marginLeft: 2 }} />
-          </View>
-        </TouchableOpacity>
-
-        {/* Video Discovery Strip */}
-        <SectionHeader
-          title="Video nổi bật"
-          subtitle="Chạm poster để mở toàn màn hình"
-          actionLabel="Xem tất cả"
-          onAction={() => router.push('/(tabs)/video')}
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.videoStrip}>
-          {catalogVideos.slice(0, 5).map((vid) => {
-            const firstProd = catalogProducts.find((p) => vid.product_ids.includes(p.id));
-            const shop = MOCK_SHOPS.find((s) => s.id === vid.shop_id);
-            const claimCount = getClaimsForVideo(vid.id).length;
-            const visualSpec = firstProd
-              ? getProductVisualSpec(firstProd.id, firstProd.category_id)
-              : null;
-
-            return (
               <TouchableOpacity
-                key={vid.id}
-                activeOpacity={0.88}
-                onPress={() => router.push(`/(tabs)/video?v=${vid.id}`)}
+                onPress={() => router.push('/gifts/box')}
+                style={[styles.headerIconBtn, { backgroundColor: palette.surface, borderColor: palette.line }]}
+                accessibilityRole="button"
+                accessibilityLabel={`Hộp quà (${giftBox.productIds.length} món)`}
+              >
+                <Ionicons name="gift-outline" size={18} color={palette.primary} />
+                {giftBox.productIds.length > 0 && (
+                  <View style={[styles.countPillDot, { backgroundColor: palette.primary }]}>
+                    <Text style={styles.countPillText}>{giftBox.productIds.length}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              {effectiveContainerWidth >= 480 && (
+                <TouchableOpacity
+                  onPress={() => router.push('/orders')}
+                  style={[styles.headerIconBtn, { backgroundColor: palette.surface, borderColor: palette.line }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Đơn hàng của tôi"
+                  testID="home-orders-btn"
+                >
+                  <Ionicons name="receipt-outline" size={18} color={palette.ink} />
+                  {orders.length > 0 && (
+                    <View style={[styles.headerBadgeDot, { backgroundColor: palette.saved }]} />
+                  )}
+                </TouchableOpacity>
+              )}
+
+              {isDesktop && (
+                <TouchableOpacity
+                  onPress={() => router.push('/research/trustlens')}
+                  style={[
+                    styles.trustChip,
+                    { backgroundColor: palette.surface, borderColor: palette.line },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Mở TrustLens Hub"
+                  testID="home-trustlens-btn"
+                >
+                  <Ionicons name="shield-checkmark" size={14} color={palette.primary} />
+                  <Text style={[styles.trustChipText, { color: palette.primary }]} numberOfLines={1}>
+                    TrustLens
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
+          {/* Wishlist Undo toast strip if user just unsaved */}
+          {lastRemovedWishlistId && (
+            <View style={[styles.undoStrip, { backgroundColor: palette.heroSurface }]}>
+              <Text style={{ color: palette.heroInk, fontSize: 12, flex: 1 }}>
+                Đã bỏ lưu 1 món khỏi Đã lưu.
+              </Text>
+              <TouchableOpacity
+                onPress={undoLastWishlistRemoval}
+                accessibilityRole="button"
+                style={[styles.undoStripBtn, { backgroundColor: palette.heroAction }]}
+              >
+                <Text style={{ color: palette.onHeroAction, fontSize: 12, fontWeight: '800' }}>
+                  Hoàn tác
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Real Search Input + Quick AI Action */}
+          <View
+            style={[
+              styles.searchWrap,
+              { backgroundColor: palette.surface, borderColor: palette.line },
+              Shadows.card,
+            ]}
+          >
+            <Ionicons name="search-outline" size={18} color={palette.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={(text) => updateHomeFilterState({ query: text })}
+              placeholder={isNoel ? 'Tìm món quà bạn thích' : 'Tìm ao thun, dong ho, tai nghe...'}
+              placeholderTextColor={palette.muted}
+              style={[styles.searchInput, { color: palette.ink }]}
+              returnKeyType="search"
+              accessibilityLabel="Tìm kiếm sản phẩm tiếng Việt có hoặc không dấu"
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => updateHomeFilterState({ query: '' })}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Xóa từ khóa tìm kiếm"
+              >
+                <Ionicons name="close-circle" size={18} color={palette.muted} />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => router.push('/(tabs)/ai')}
+                style={[styles.searchAiPill, { backgroundColor: palette.aiBg }]}
+                accessibilityRole="button"
+                accessibilityLabel="Mở Trợ lý AI"
+              >
+                <Ionicons name="sparkles" size={12} color={palette.ai} />
+                <Text style={[styles.searchAiText, { color: palette.ai }]}>Hỏi AI</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Single Editorial Hero Banner (collapses cleanly while actively typing search) */}
+          {!isSearching && (
+            <View
+              style={[
+                styles.heroCard,
+                {
+                  backgroundColor: palette.heroSurface,
+                  borderRadius: isDesktop ? 24 : 19,
+                  minHeight: isDesktop ? 280 : 204,
+                },
+                Shadows.floating,
+              ]}
+            >
+              {isNoel && !heroImgError && (
+                <>
+                  <Image
+                    source={NOEL_HERO_ASSET}
+                    resizeMode="cover"
+                    onError={() => setHeroImgError(true)}
+                    style={[
+                      styles.heroBgImage,
+                      isDesktop ? styles.heroBgImageDesktop : styles.heroBgImageMobile,
+                    ]}
+                    accessibilityIgnoresInvertColors
+                  />
+                  {/* Left soft pine fade so text remains >= 7:1 contrast over artwork */}
+                  <View
+                    style={[
+                      styles.heroLeftScrim,
+                      {
+                        backgroundColor: palette.heroSurface,
+                        width: isDesktop ? '48%' : '62%',
+                      },
+                    ]}
+                  />
+                </>
+              )}
+
+              <View style={[styles.heroContent, isDesktop && styles.heroContentDesktop]}>
+                <View style={styles.heroEyebrowRow}>
+                  <Animated.Text
+                    style={[styles.heroEyebrowStar, { color: palette.heroGold, opacity: sparkleOpacity }]}
+                  >
+                    ✦
+                  </Animated.Text>
+                  <Text style={[styles.heroEyebrow, { color: palette.heroGold }]}>
+                    {isNoel ? 'GIÁNG SINH' : 'SMARTSHOP AI · CHỌN QUÀ THÔNG MINH'}
+                  </Text>
+                </View>
+
+                <Text
+                  style={[
+                    styles.heroHeadline,
+                    {
+                      color: palette.heroInk,
+                      fontSize: isDesktop ? 46 : isNarrow ? 25 : 29,
+                      lineHeight: isDesktop ? 54 : isNarrow ? 31 : 36,
+                    },
+                  ]}
+                >
+                  Quà đúng gu,{'\n'}
+                  <Text style={[styles.heroHeadlineItalic, { color: palette.heroGold }]}>
+                    trao đúng ý.
+                  </Text>
+                </Text>
+
+                <TouchableOpacity
+                  onPress={() => router.push('/gifts' as Href)}
+                  activeOpacity={0.9}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tìm quà ngay theo 3 bước"
+                  style={[styles.heroCtaBtn, { backgroundColor: palette.heroAction }]}
+                >
+                  <Text style={[styles.heroCtaText, { color: palette.onHeroAction }]}>
+                    Tìm quà ngay →
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* 4 Editorial Shortcuts (Circular icons on mobile like mobile.webp, sleek horizontal pills on desktop like web.webp) */}
+          {!isSearching && (
+            <View style={isDesktop ? styles.desktopShortcutsRow : styles.mobileShortcutsRow}>
+              {shortcutItems.map((sc) =>
+                isDesktop ? (
+                  <TouchableOpacity
+                    key={sc.id}
+                    onPress={() => router.push(sc.route)}
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    style={[
+                      styles.desktopShortcutPill,
+                      { backgroundColor: palette.surface, borderColor: palette.line },
+                    ]}
+                  >
+                    <View style={[styles.desktopShortcutIcon, { backgroundColor: sc.tintBg }]}>
+                      <Ionicons name={sc.icon} size={16} color={sc.iconColor} />
+                    </View>
+                    <Text style={[styles.desktopShortcutLabel, { color: palette.ink }]}>
+                      {sc.desktopLabel}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    key={sc.id}
+                    onPress={() => router.push(sc.route)}
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    style={styles.mobileShortcutItem}
+                  >
+                    <View style={[styles.mobileShortcutCircle, { backgroundColor: sc.tintBg }]}>
+                      <Ionicons name={sc.icon} size={20} color={sc.iconColor} />
+                    </View>
+                    <Text style={[styles.mobileShortcutLabel, { color: palette.ink }]} numberOfLines={1}>
+                      {sc.mobileLabel}
+                    </Text>
+                  </TouchableOpacity>
+                )
+              )}
+            </View>
+          )}
+
+          {/* "Gợi ý quà tặng" Section Header + Real Budget Threshold Chips (Tất cả / Đến 300k / 500k / 1 triệu) */}
+          <View style={styles.giftSectionHead}>
+            <Text
+              style={[
+                styles.giftSectionTitle,
+                { color: palette.ink, fontSize: isDesktop ? 32 : 24, lineHeight: isDesktop ? 40 : 30 },
+              ]}
+            >
+              {isSearching ? `Kết quả (${filteredProducts.length})` : 'Gợi ý quà tặng'}
+            </Text>
+
+            <View style={styles.giftHeadRight}>
+              <TouchableOpacity
+                onPress={() => setShowAdvancedFilters((v) => !v)}
+                accessibilityRole="button"
                 style={[
-                  styles.videoPreviewCard,
-                  gridMetrics.columns >= 4 && {
-                    width: gridMetrics.cardWidth,
-                    height: 118,
+                  styles.filterTogglePill,
+                  {
+                    backgroundColor: showAdvancedFilters ? palette.primaryLight : palette.surface,
+                    borderColor: showAdvancedFilters ? palette.primary : palette.line,
                   },
+                ]}
+              >
+                <Ionicons name="options-outline" size={14} color={palette.primary} />
+                <Text style={[styles.filterToggleText, { color: palette.primary }]}>Bộ lọc</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  resetHomeFilterState();
+                  setShowAdvancedFilters(true);
+                }}
+                accessibilityRole="button"
+                style={styles.seeAllLink}
+              >
+                <Text style={[styles.seeAllText, { color: palette.primary }]}>Xem tất cả →</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Real Budget Threshold Pills */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.budgetRow}>
+            {BUDGET_QUICK_FILTERS.map((b) => {
+              const active = minPrice === '' && maxPrice === b.maxPrice;
+              return (
+                <TouchableOpacity
+                  key={b.label}
+                  onPress={() =>
+                    updateHomeFilterState({ minPrice: '', maxPrice: b.maxPrice })
+                  }
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.budgetChip,
+                    {
+                      backgroundColor: active ? palette.chipActive : palette.chipInactive,
+                      borderColor: active ? palette.chipActive : palette.line,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.budgetChipText,
+                      { color: active ? palette.onPrimary : palette.ink },
+                    ]}
+                  >
+                    {b.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {/* Full Category / Sort / Stock / Custom Price Filter Drawer (always accessible & open when searching or toggled) */}
+          {(showAdvancedFilters || isSearching || activeFilterChips.length > 0) && (
+            <View style={[styles.advancedFilterCard, { backgroundColor: palette.surface, borderColor: palette.line }]}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
+                <TouchableOpacity
+                  onPress={() => updateHomeFilterState({ categoryId: 'all' })}
+                  style={[
+                    styles.catPill,
+                    {
+                      backgroundColor: selectedCat === 'all' ? palette.primary : palette.page,
+                      borderColor: selectedCat === 'all' ? palette.primary : palette.line,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.catText,
+                      { color: selectedCat === 'all' ? palette.onPrimary : palette.ink },
+                    ]}
+                  >
+                    Tất cả
+                  </Text>
+                </TouchableOpacity>
+                {MOCK_CATEGORIES.map((c) => {
+                  const active = selectedCat === c.id;
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      onPress={() => updateHomeFilterState({ categoryId: c.id })}
+                      style={[
+                        styles.catPill,
+                        {
+                          backgroundColor: active ? palette.primary : palette.page,
+                          borderColor: active ? palette.primary : palette.line,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.catText, { color: active ? palette.onPrimary : palette.ink }]}>
+                        {c.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.sortRow}>
+                {(
+                  [
+                    { id: 'default' as const, label: 'Mặc định', icon: 'apps-outline' as const },
+                    { id: 'price_asc' as const, label: 'Giá tăng dần', icon: 'trending-up-outline' as const },
+                    { id: 'price_desc' as const, label: 'Giá giảm dần', icon: 'trending-down-outline' as const },
+                  ] as const
+                ).map((s) => {
+                  const active = sortBy === s.id;
+                  return (
+                    <TouchableOpacity
+                      key={s.id}
+                      onPress={() => updateHomeFilterState({ sortBy: s.id })}
+                      style={[
+                        styles.sortPill,
+                        {
+                          backgroundColor: active ? palette.primaryLight : palette.page,
+                          borderColor: active ? palette.primary : palette.line,
+                        },
+                      ]}
+                    >
+                      <Ionicons name={s.icon} size={13} color={active ? palette.primary : palette.muted} />
+                      <Text
+                        style={[
+                          styles.sortText,
+                          { color: active ? palette.primary : palette.muted },
+                        ]}
+                      >
+                        {s.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                <TouchableOpacity
+                  onPress={() => updateHomeFilterState({ inStockOnly: !inStockOnly })}
+                  style={[
+                    styles.sortPill,
+                    {
+                      backgroundColor: inStockOnly ? palette.primaryLight : palette.page,
+                      borderColor: inStockOnly ? palette.primary : palette.line,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={inStockOnly ? 'checkmark-circle' : 'cube-outline'}
+                    size={13}
+                    color={inStockOnly ? palette.primary : palette.muted}
+                  />
+                  <Text style={[styles.sortText, { color: inStockOnly ? palette.primary : palette.muted }]}>
+                    Còn hàng
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setPriceFilterOpen((v) => !v)}
+                  style={[
+                    styles.sortPill,
+                    {
+                      backgroundColor:
+                        priceFilterOpen || minPrice || maxPrice ? palette.primaryLight : palette.page,
+                      borderColor:
+                        priceFilterOpen || minPrice || maxPrice ? palette.primary : palette.line,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="pricetag-outline"
+                    size={13}
+                    color={priceFilterOpen || minPrice || maxPrice ? palette.primary : palette.muted}
+                  />
+                  <Text
+                    style={[
+                      styles.sortText,
+                      {
+                        color:
+                          priceFilterOpen || minPrice || maxPrice ? palette.primary : palette.muted,
+                      },
+                    ]}
+                  >
+                    Khoảng giá
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {priceFilterOpen && (
+                <View style={styles.priceBox}>
+                  <View style={styles.priceInputsRow}>
+                    <TextInput
+                      value={minPrice}
+                      onChangeText={(text) => updateHomeFilterState({ minPrice: text })}
+                      placeholder="Giá tối thiểu (VND)"
+                      placeholderTextColor={palette.muted}
+                      keyboardType="numeric"
+                      style={[
+                        styles.priceInput,
+                        { backgroundColor: palette.page, borderColor: palette.line, color: palette.ink },
+                      ]}
+                    />
+                    <Text style={{ color: palette.muted, fontWeight: '700' }}>–</Text>
+                    <TextInput
+                      value={maxPrice}
+                      onChangeText={(text) => updateHomeFilterState({ maxPrice: text })}
+                      placeholder="Giá tối đa (VND)"
+                      placeholderTextColor={palette.muted}
+                      keyboardType="numeric"
+                      style={[
+                        styles.priceInput,
+                        { backgroundColor: palette.page, borderColor: palette.line, color: palette.ink },
+                      ]}
+                    />
+                  </View>
+                  {priceError ? (
+                    <Text style={[styles.priceErrorText, { color: palette.saved }]}>{priceError}</Text>
+                  ) : null}
+                </View>
+              )}
+
+              {activeFilterChips.length > 0 && (
+                <View style={styles.activeChipsWrap}>
+                  {activeFilterChips.map((chip) => (
+                    <TouchableOpacity
+                      key={chip.id}
+                      onPress={chip.onRemove}
+                      style={[
+                        styles.activeChip,
+                        { backgroundColor: palette.primaryLight, borderColor: palette.line },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Xóa bộ lọc ${chip.label}`}
+                    >
+                      <Text style={[styles.activeChipText, { color: palette.primary }]}>
+                        {chip.label}
+                      </Text>
+                      <Ionicons name="close" size={12} color={palette.primary} />
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity onPress={resetHomeFilterState} style={styles.clearAllChip}>
+                    <Text style={[styles.clearAllText, { color: palette.saved }]}>Xóa hết</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* Responsive Product Grid (1-5 columns, real studio photos + Wishlist + Quick Add) */}
+          {filteredProducts.length === 0 ? (
+            <View style={{ gap: 10 }}>
+              <EmptyStateView
+                icon="search-outline"
+                title="Không tìm thấy sản phẩm"
+                description={
+                  priceError
+                    ? priceError
+                    : 'Thử điều chỉnh từ khóa, ngưỡng giá hoặc dùng Tìm quà ngay.'
+                }
+                actionLabel="Xóa bộ lọc"
+                onAction={resetHomeFilterState}
+              />
+              <TouchableOpacity
+                onPress={() => router.push('/(tabs)/ai')}
+                style={[styles.zeroAiFallback, { backgroundColor: palette.aiBg, borderColor: palette.line }]}
+              >
+                <Ionicons name="sparkles-outline" size={15} color={palette.ai} />
+                <Text style={[styles.zeroAiFallbackText, { color: palette.ai }]}>
+                  Hỏi Trợ lý AI tìm giúp sản phẩm →
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={[styles.grid, { gap: gridMetrics.gap }]}>
+              {filteredProducts.map((p) => {
+                const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
+                const ev = getProductEvidenceBreakdown(p.id);
+                return (
+                  <ProductCardView
+                    key={p.id}
+                    product={p}
+                    categoryName={cat?.name}
+                    hasVideoEvidence={ev.visualSupportedCount > 0}
+                    catalogVerified={ev.catalogSupportedCount > 0}
+                    widthStyle={{ width: gridMetrics.cardWidth }}
+                    thumbHeight={gridMetrics.thumbHeight}
+                    onPress={() => router.push(`/product/${p.id}`)}
+                    onQuickAdd={() => addToCart(p, 1)}
+                  />
+                );
+              })}
+            </View>
+          )}
+
+          {/* Honest subtle Demo illustration disclosure (mirrors web.webp bottom caption) */}
+          <Text style={[styles.demoFootNote, { color: palette.muted }]}>
+            Sản phẩm Demo · Ảnh minh họa
+          </Text>
+
+          {/* Video Discovery Strip below first gift suggestions (design.md §5) */}
+          <SectionHeader
+            title="Video nổi bật"
+            subtitle="Clip mẫu kỹ thuật · Chạm để mở toàn màn hình"
+            actionLabel="Xem tất cả"
+            onAction={() => router.push('/(tabs)/video')}
+          />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.videoStrip}>
+            {catalogVideos.slice(0, 5).map((vid) => {
+              const firstProd = catalogProducts.find((p) => vid.product_ids.includes(p.id));
+              const shop = MOCK_SHOPS.find((s) => s.id === vid.shop_id);
+              const claimCount = getClaimsForVideo(vid.id).length;
+              const visualSpec = firstProd
+                ? getProductVisualSpec(firstProd.id, firstProd.category_id)
+                : null;
+
+              return (
+                <TouchableOpacity
+                  key={vid.id}
+                  activeOpacity={0.88}
+                  onPress={() => router.push(`/(tabs)/video?v=${vid.id}`)}
+                  style={[
+                    styles.videoPreviewCard,
+                    { backgroundColor: palette.heroSurface },
+                    gridMetrics.columns >= 4 && {
+                      width: gridMetrics.cardWidth,
+                      height: 122,
+                    },
+                    Shadows.card,
+                  ]}
+                >
+                  {visualSpec ? (
+                    <View style={styles.videoPosterBgIcon}>
+                      <Ionicons name={visualSpec.icon} size={58} color="rgba(255,255,255,0.1)" />
+                    </View>
+                  ) : null}
+
+                  <View style={styles.videoTopRow}>
+                    <View style={styles.videoDurationPill}>
+                      <Text style={styles.videoDurationText}>
+                        {formatDurationMs(vid.duration_ms)} · Minh họa
+                      </Text>
+                    </View>
+                    {claimCount > 0 ? (
+                      <View style={styles.videoTrustPill}>
+                        <Ionicons name="shield-checkmark" size={10} color={palette.heroGold} />
+                        <Text style={[styles.videoTrustText, { color: palette.heroGold }]}>
+                          {claimCount}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.videoCenterPlay}>
+                    <View style={[styles.videoPlayBadge, { backgroundColor: palette.primary }]}>
+                      <Ionicons name="play" size={14} color={Palette.white} style={{ marginLeft: 2 }} />
+                    </View>
+                  </View>
+
+                  <View style={styles.videoBottomMeta}>
+                    <Text style={[styles.videoShopText, { color: palette.heroGold }]} numberOfLines={1}>
+                      @{shop?.name ?? vid.shop_id}
+                    </Text>
+                    <Text style={styles.videoPreviewCaption} numberOfLines={2}>
+                      {vid.caption}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {/* Explainable Personalized Strip */}
+          <SectionHeader
+            title="Gợi ý có giải thích"
+            subtitle="Tính từ danh mục Demo minh bạch"
+            actionLabel="Mở AI"
+            onAction={() => router.push('/(tabs)/ai')}
+          />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recStrip}>
+            {recommendations.slice(0, 4).map((rec, index) => (
+              <TouchableOpacity
+                key={rec.product.id}
+                activeOpacity={0.88}
+                onPress={() => router.push(`/product/${rec.product.id}`)}
+                style={[
+                  styles.recCard,
+                  { backgroundColor: palette.surface, borderColor: palette.line },
                   Shadows.card,
                 ]}
               >
-                {visualSpec ? (
-                  <View style={styles.videoPosterBgIcon}>
-                    <Ionicons
-                      name={visualSpec.icon}
-                      size={62}
-                      color="rgba(255,255,255,0.12)"
-                    />
-                  </View>
-                ) : null}
-
-                <View style={styles.videoTopRow}>
-                  <View style={styles.videoDurationPill}>
-                    <Text style={styles.videoDurationText}>
-                      {formatDurationMs(vid.duration_ms)}
+                <View style={styles.recTopRow}>
+                  <ProductVisual
+                    productId={rec.product.id}
+                    categoryId={rec.product.category_id}
+                    imageUrl={rec.product.thumbnail_url}
+                    size={46}
+                    borderRadius={Radius.md}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.recName, { color: palette.ink }]} numberOfLines={1}>
+                      #{index + 1} · {rec.product.name}
+                    </Text>
+                    <Text style={[styles.recPrice, { color: palette.primary }]}>
+                      {formatVND(rec.product.price_amount)} · {Math.round(rec.score * 100)}%
                     </Text>
                   </View>
-                  {claimCount > 0 ? (
-                    <View style={styles.videoTrustPill}>
-                      <Ionicons name="shield-checkmark" size={10} color="#34D399" />
-                      <Text style={styles.videoTrustText}>{claimCount}</Text>
-                    </View>
-                  ) : null}
                 </View>
-
-                <View style={styles.videoCenterPlay}>
-                  <View style={styles.videoPlayBadge}>
-                    <Ionicons name="play" size={15} color={Palette.white} style={{ marginLeft: 2 }} />
-                  </View>
-                </View>
-
-                <View style={styles.videoBottomMeta}>
-                  <Text style={styles.videoShopText} numberOfLines={1}>
-                    @{shop?.name ?? vid.shop_id}
-                  </Text>
-                  <Text style={styles.videoPreviewCaption} numberOfLines={2}>
-                    {vid.caption}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* Product Grid Header & Sort + Filters */}
-        <SectionHeader
-          title="Sản phẩm nổi bật"
-          subtitle={`${filteredProducts.length} sản phẩm`}
-          actionLabel="Mở AI"
-          onAction={() => router.push('/(tabs)/ai')}
-        />
-        <View style={styles.sortRow}>
-          {[
-            { id: 'default' as const, label: 'Mặc định', icon: 'apps-outline' as const },
-            { id: 'price_asc' as const, label: 'Giá tăng dần', icon: 'trending-up-outline' as const },
-            { id: 'price_desc' as const, label: 'Giá giảm dần', icon: 'trending-down-outline' as const },
-          ].map((s) => (
-            <TouchableOpacity
-              key={s.id}
-              onPress={() => updateHomeFilterState({ sortBy: s.id })}
-              style={[styles.sortPill, sortBy === s.id && styles.sortPillActive]}
-            >
-              <Ionicons
-                name={s.icon}
-                size={12}
-                color={sortBy === s.id ? Palette.primaryDark : Palette.muted}
-              />
-              <Text style={[styles.sortText, sortBy === s.id && styles.sortTextActive]}>{s.label}</Text>
-            </TouchableOpacity>
-          ))}
-          <TouchableOpacity
-            onPress={() => updateHomeFilterState({ inStockOnly: !inStockOnly })}
-            style={[styles.sortPill, inStockOnly && styles.sortPillActive]}
-          >
-            <Ionicons
-              name={inStockOnly ? 'checkmark-circle' : 'cube-outline'}
-              size={12}
-              color={inStockOnly ? Palette.primaryDark : Palette.muted}
-            />
-            <Text style={[styles.sortText, inStockOnly && styles.sortTextActive]}>Còn hàng</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setPriceFilterOpen((v) => !v)}
-            style={[styles.sortPill, (priceFilterOpen || Boolean(minPrice || maxPrice)) && styles.sortPillActive]}
-          >
-            <Ionicons
-              name="pricetag-outline"
-              size={12}
-              color={priceFilterOpen || Boolean(minPrice || maxPrice) ? Palette.primaryDark : Palette.muted}
-            />
-            <Text
-              style={[
-                styles.sortText,
-                (priceFilterOpen || Boolean(minPrice || maxPrice)) && styles.sortTextActive,
-              ]}
-            >
-              Khoảng giá
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {priceFilterOpen && (
-          <View style={[styles.priceFilterBox, Shadows.card]}>
-            <View style={styles.priceInputRow}>
-              <TextInput
-                value={minPrice}
-                onChangeText={(t) => updateHomeFilterState({ minPrice: t.replace(/[^\d]/g, '') })}
-                placeholder="Giá từ (VND)"
-                placeholderTextColor={Palette.muted}
-                keyboardType="numeric"
-                style={styles.priceInput}
-              />
-              <Text style={{ color: Palette.muted, fontWeight: '700' }}>–</Text>
-              <TextInput
-                value={maxPrice}
-                onChangeText={(t) => updateHomeFilterState({ maxPrice: t.replace(/[^\d]/g, '') })}
-                placeholder="Đến (VND)"
-                placeholderTextColor={Palette.muted}
-                keyboardType="numeric"
-                style={styles.priceInput}
-              />
-            </View>
-            {priceError ? <Text style={styles.priceErrorText}>{priceError}</Text> : null}
-          </View>
-        )}
-
-        {activeFilterChips.length > 0 && (
-          <View style={styles.activeChipsWrap}>
-            {activeFilterChips.map((chip) => (
-              <TouchableOpacity
-                key={chip.id}
-                onPress={chip.onRemove}
-                style={styles.activeChip}
-                accessibilityRole="button"
-                accessibilityLabel={`Xóa bộ lọc ${chip.label}`}
-              >
-                <Text style={styles.activeChipText}>{chip.label}</Text>
-                <Ionicons name="close" size={12} color={Palette.primaryDark} />
+                <Text style={[styles.recReason, { color: palette.muted }]} numberOfLines={2}>
+                  {rec.reason}
+                </Text>
               </TouchableOpacity>
             ))}
-            <TouchableOpacity onPress={resetHomeFilterState} style={styles.clearAllChip}>
-              <Text style={styles.clearAllText}>Xóa hết</Text>
-            </TouchableOpacity>
-          </View>
-        )}
+          </ScrollView>
 
-        {/* Responsive Product Grid (1-5 columns based on actual container width) */}
-        {filteredProducts.length === 0 ? (
-          <View style={{ gap: 10 }}>
-            <EmptyStateView
-              icon="search-outline"
-              title="Không tìm thấy sản phẩm"
-              description={
-                priceError
-                  ? priceError
-                  : 'Thử điều chỉnh từ khóa, khoảng giá hoặc chuyển sang hỏi Trợ lý AI.'
-              }
-              actionLabel="Xóa bộ lọc"
-              onAction={resetHomeFilterState}
-            />
-            <TouchableOpacity
-              onPress={() => router.push('/(tabs)/ai')}
-              style={styles.zeroAiFallback}
-            >
-              <Ionicons name="sparkles-outline" size={15} color={Palette.primaryDark} />
-              <Text style={styles.zeroAiFallbackText}>Hỏi Trợ lý AI tìm giúp sản phẩm →</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={[styles.grid, { gap: gridMetrics.gap }]}>
-            {filteredProducts.map((p) => {
-              const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
-              const ev = getProductEvidenceBreakdown(p.id);
-              return (
-                <ProductCardView
-                  key={p.id}
-                  product={p}
-                  categoryName={cat?.name}
-                  hasVideoEvidence={ev.visualSupportedCount > 0}
-                  catalogVerified={ev.catalogSupportedCount > 0}
-                  widthStyle={{ width: gridMetrics.cardWidth }}
-                  thumbHeight={gridMetrics.thumbHeight}
-                  onPress={() => router.push(`/product/${p.id}`)}
-                  onQuickAdd={() => addToCart(p, 1)}
-                />
-              );
-            })}
-          </View>
-        )}
-
-        {/* Explainable Personalized Strip below grid */}
-        <SectionHeader
-          title="Gợi ý có giải thích"
-          subtitle="Tính từ AI Engine minh bạch"
-          actionLabel="Xem thêm"
-          onAction={() => router.push('/(tabs)/ai')}
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recStrip}>
-          {recommendations.slice(0, 4).map((rec, index) => (
-            <TouchableOpacity
-              key={rec.product.id}
-              activeOpacity={0.88}
-              onPress={() => router.push(`/product/${rec.product.id}`)}
-              style={[styles.recCard, Shadows.card]}
-            >
-              <View style={styles.recTopRow}>
-                <ProductVisual
-                  productId={rec.product.id}
-                  categoryId={rec.product.category_id}
-                  size={44}
-                  iconSize={21}
-                  borderRadius={Radius.md}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.recName} numberOfLines={1}>
-                    #{index + 1} · {rec.product.name}
-                  </Text>
-                  <Text style={styles.recPrice}>
-                    {formatVND(rec.product.price_amount)} · {Math.round(rec.score * 100)}%
-                  </Text>
+          {/* Compact Decision Tools Dock */}
+          <View
+            style={[
+              styles.quickDock,
+              { backgroundColor: palette.surface, borderColor: palette.line },
+              Shadows.card,
+            ]}
+          >
+            {[
+              { label: 'Ngân sách', icon: 'wallet-outline' as const, route: '/research/budget' as const },
+              { label: 'TrustLens', icon: 'shield-checkmark-outline' as const, route: '/research/trustlens' as const },
+              { label: 'IntentPilot', icon: 'compass-outline' as const, route: '/research/intent-pilot' as const },
+              { label: 'Cửa hàng', icon: 'storefront-outline' as const, route: '/seller' as const },
+            ].map((item) => (
+              <TouchableOpacity
+                key={item.route}
+                onPress={() => router.push(item.route)}
+                style={styles.dockItem}
+                accessibilityRole="button"
+              >
+                <View style={[styles.dockIconWrap, { backgroundColor: palette.primaryLight }]}>
+                  <Ionicons name={item.icon} size={17} color={palette.primary} />
                 </View>
-              </View>
-              <Text style={styles.recReason} numberOfLines={2}>
-                {rec.reason}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {/* Compact Decision Quick Links */}
-        <View style={[styles.quickDock, Shadows.card]}>
-          {[
-            { label: 'IntentPilot', icon: 'compass-outline' as const, bg: '#F5F3FF', tint: '#7C3AED', route: '/research/intent-pilot' as const },
-            { label: 'So sánh', icon: 'git-compare-outline' as const, bg: '#EEF2FF', tint: '#4F46E5', route: '/research/compare' as const },
-            { label: 'Ngân sách', icon: 'wallet-outline' as const, bg: '#ECFDF5', tint: '#059669', route: '/research/budget' as const },
-            { label: 'TrustLens', icon: 'shield-checkmark-outline' as const, bg: '#ECFEFF', tint: '#0891B2', route: '/research/trustlens' as const },
-          ].map((tool) => (
-            <TouchableOpacity
-              key={tool.route}
-              activeOpacity={0.82}
-              onPress={() => router.push(tool.route)}
-              style={styles.dockItem}
-            >
-              <View style={[styles.dockIconWrap, { backgroundColor: tool.bg }]}>
-                <Ionicons name={tool.icon} size={19} color={tool.tint} />
-              </View>
-              <Text style={styles.dockLabel}>{tool.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+                <Text style={[styles.dockLabel, { color: palette.ink }]} numberOfLines={1}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -575,40 +1008,46 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Palette.background },
+  safe: { flex: 1 },
   scroll: { flex: 1 },
-  content: { paddingBottom: 32, alignItems: 'center' },
+  content: { paddingBottom: 36 },
   desktopShell: {
     width: '100%',
     maxWidth: LAYOUT_MAX_WIDTH.home,
+    alignSelf: 'center',
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.lg,
-    gap: Spacing.md,
+    paddingTop: Spacing.md,
+    gap: 14,
   },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
-  brandTextWrap: { flex: 1, minWidth: 0 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
   logoBox: {
     width: 36,
     height: 36,
     borderRadius: Radius.md,
-    backgroundColor: Palette.obsidian,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  brandTitle: { ...Typography.h1, color: Palette.text, fontSize: 17 },
-  brandSub: { fontSize: 11, color: Palette.muted, fontWeight: '600' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  brandTextWrap: { flex: 1, minWidth: 0 },
+  brandTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  brandTitle: { fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
+  demoDot: { width: 5, height: 5, borderRadius: 999 },
+  demoTagText: { fontSize: 12, fontWeight: '600' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   headerIconBtn: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: Radius.pill,
-    backgroundColor: Palette.surface,
     borderWidth: 1,
-    borderColor: Palette.border,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
   headerBadgeDot: {
     position: 'absolute',
@@ -616,221 +1055,336 @@ const styles = StyleSheet.create({
     right: 9,
     width: 7,
     height: 7,
-    borderRadius: 99,
-    backgroundColor: Palette.rose,
+    borderRadius: 999,
   },
+  countPillDot: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  countPillText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
   trustChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    gap: 5,
+    paddingHorizontal: 12,
+    minHeight: 42,
     borderRadius: Radius.pill,
-    backgroundColor: Palette.emeraldBg,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
   },
-  trustChipText: { fontSize: 12, fontWeight: '700', color: Palette.emerald },
+  trustChipText: { fontSize: 12, fontWeight: '700' },
+  undoStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: Radius.lg,
+  },
+  undoStripBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+  },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: Palette.surface,
     borderWidth: 1,
-    borderColor: Palette.borderSubtle,
-    borderRadius: Radius.xl,
+    borderRadius: Radius.pill,
     paddingLeft: 14,
     paddingRight: 8,
     height: 46,
   },
-  searchInput: { flex: 1, fontSize: 14, color: Palette.text },
+  searchInput: { flex: 1, fontSize: 14 },
   searchAiPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Palette.primaryLight,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: Radius.pill,
   },
-  searchAiText: { fontSize: 11, fontWeight: '800', color: Palette.primaryDark },
-  catRow: { gap: Spacing.sm },
+  searchAiText: { fontSize: 12, fontWeight: '800' },
+  heroCard: {
+    position: 'relative',
+    overflow: 'hidden',
+    justifyContent: 'center',
+  },
+  heroBgImage: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    height: '100%',
+  },
+  heroBgImageDesktop: {
+    width: '78%',
+  },
+  heroBgImageMobile: {
+    width: '86%',
+    right: -24,
+  },
+  heroLeftScrim: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    opacity: 0.9,
+  },
+  heroContent: {
+    padding: 20,
+    gap: 12,
+    maxWidth: '72%',
+    zIndex: 2,
+  },
+  heroContentDesktop: {
+    paddingHorizontal: 40,
+    paddingVertical: 32,
+    gap: 16,
+    maxWidth: '52%',
+  },
+  heroEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  heroEyebrowStar: { fontSize: 13 },
+  heroEyebrow: { fontSize: 11, fontWeight: '800', letterSpacing: 1.4 },
+  heroHeadline: {
+    fontFamily: 'Lora_400Regular',
+    letterSpacing: -0.3,
+  },
+  heroHeadlineItalic: {
+    fontFamily: 'Lora_400Regular_Italic',
+  },
+  heroCtaBtn: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingHorizontal: 20,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  heroCtaText: { fontSize: 14, fontWeight: '800' },
+  mobileShortcutsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  mobileShortcutItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+  mobileShortcutCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mobileShortcutLabel: { fontSize: 12, fontWeight: '700' },
+  desktopShortcutsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 14,
+    paddingVertical: 4,
+  },
+  desktopShortcutPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingLeft: 8,
+    paddingRight: 18,
+    minHeight: 46,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  desktopShortcutIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopShortcutLabel: { fontSize: 14, fontWeight: '700' },
+  giftSectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 4,
+  },
+  giftSectionTitle: {
+    fontFamily: 'Lora_400Regular',
+  },
+  giftHeadRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  filterTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    minHeight: 36,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  filterToggleText: { fontSize: 12, fontWeight: '700' },
+  seeAllLink: { minHeight: 36, justifyContent: 'center' },
+  seeAllText: { fontSize: 13, fontWeight: '700' },
+  budgetRow: { gap: 8, paddingRight: 4 },
+  budgetChip: {
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  budgetChipText: { fontSize: 13, fontWeight: '700' },
+  advancedFilterCard: {
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  catRow: { gap: 8 },
   catPill: {
     paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: Radius.pill,
-    backgroundColor: Palette.surface,
     borderWidth: 1,
-    borderColor: Palette.border,
   },
-  catPillActive: { backgroundColor: Palette.obsidian, borderColor: Palette.obsidian },
-  catText: { fontSize: 12, fontWeight: '600', color: Palette.textSecondary },
-  catTextActive: { color: Palette.white },
-  slimBanner: {
+  catText: { fontSize: 12, fontWeight: '600' },
+  sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sortPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: Palette.obsidian,
-    borderRadius: Radius.xl,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  slimBannerDesktop: {
-    paddingVertical: 10,
-  },
-  slimBannerLeft: { flex: 1, gap: 4 },
-  slimPill: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  slimPillText: { fontSize: 10, fontWeight: '800', color: '#A7F3D0', letterSpacing: 0.6 },
-  slimTitle: { fontSize: 14, fontWeight: '700', color: Palette.white, lineHeight: 19 },
-  slimPlayCircle: {
-    width: 40,
-    height: 40,
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: Radius.pill,
-    backgroundColor: Palette.primary,
+    borderWidth: 1,
+  },
+  sortText: { fontSize: 12, fontWeight: '700' },
+  priceBox: { gap: 6 },
+  priceInputsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  priceInput: {
+    flex: 1,
+    height: 40,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 13,
+  },
+  priceErrorText: { fontSize: 12, fontWeight: '700' },
+  activeChipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  activeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  activeChipText: { fontSize: 11.5, fontWeight: '700' },
+  clearAllChip: { paddingHorizontal: 8, paddingVertical: 6 },
+  clearAllText: { fontSize: 12, fontWeight: '800' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  zeroAiFallback: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  videoStrip: { gap: Spacing.md, paddingRight: 4 },
-  videoPreviewCard: {
-    width: 128,
-    height: 178,
+    gap: 6,
+    paddingVertical: 12,
     borderRadius: Radius.xl,
-    backgroundColor: '#111827',
-    padding: Spacing.md,
+    borderWidth: 1,
+  },
+  zeroAiFallbackText: { fontSize: 13, fontWeight: '800' },
+  demoFootNote: {
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  videoStrip: { gap: 12, paddingRight: 4 },
+  videoPreviewCard: {
+    width: 132,
+    height: 176,
+    borderRadius: Radius.xl,
+    padding: 12,
     justifyContent: 'space-between',
     overflow: 'hidden',
   },
   videoPosterBgIcon: {
     position: 'absolute',
     right: -10,
-    top: 38,
+    top: 34,
     transform: [{ rotate: '-10deg' }],
   },
-  videoTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  videoTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 4 },
   videoDurationPill: {
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.52)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: Radius.sm,
   },
-  videoDurationText: { color: Palette.white, fontSize: 10, fontWeight: '700' },
+  videoDurationText: { color: Palette.white, fontSize: 9.5, fontWeight: '700' },
   videoTrustPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(5,150,105,0.28)',
+    backgroundColor: 'rgba(237,206,147,0.18)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: Radius.pill,
   },
-  videoTrustText: { color: '#A7F3D0', fontSize: 10, fontWeight: '800' },
+  videoTrustText: { fontSize: 10, fontWeight: '800' },
   videoCenterPlay: { alignItems: 'center', justifyContent: 'center' },
   videoPlayBadge: {
     width: 34,
     height: 34,
     borderRadius: Radius.pill,
-    backgroundColor: 'rgba(79,70,229,0.88)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   videoBottomMeta: { gap: 2 },
-  videoShopText: { fontSize: 10, fontWeight: '700', color: '#A5B4FC' },
+  videoShopText: { fontSize: 10, fontWeight: '700' },
   videoPreviewCaption: { color: Palette.white, fontSize: 11, fontWeight: '700', lineHeight: 15 },
-  sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  sortPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radius.md,
-    backgroundColor: Palette.surface,
-    borderWidth: 1,
-    borderColor: Palette.borderSubtle,
-  },
-  sortPillActive: { backgroundColor: Palette.primaryLight, borderColor: '#C7D2FE' },
-  sortText: { fontSize: 11, fontWeight: '600', color: Palette.muted },
-  sortTextActive: { color: Palette.primaryDark, fontWeight: '700' },
-  priceFilterBox: {
-    backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Palette.borderSubtle,
-    padding: 10,
-    gap: 6,
-  },
-  priceInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  priceInput: {
-    flex: 1,
-    minHeight: 40,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: Radius.md,
-    paddingHorizontal: 10,
-    fontSize: 12,
-    color: Palette.text,
-    backgroundColor: Palette.background,
-  },
-  priceErrorText: { fontSize: 11, fontWeight: '700', color: Palette.rose },
-  activeChipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
-  activeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.pill,
-    backgroundColor: Palette.primaryLight,
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-  },
-  activeChipText: { fontSize: 11, fontWeight: '700', color: Palette.primaryDark },
-  clearAllChip: { paddingHorizontal: 8, paddingVertical: 5 },
-  clearAllText: { fontSize: 11, fontWeight: '800', color: Palette.rose },
-  zeroAiFallback: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 11,
-    borderRadius: Radius.lg,
-    backgroundColor: Palette.primaryLight,
-  },
-  zeroAiFallbackText: { fontSize: 12, fontWeight: '800', color: Palette.primaryDark },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
-  recStrip: { gap: Spacing.md, paddingRight: 4 },
+  recStrip: { gap: 12, paddingRight: 4 },
   recCard: {
-    width: 240,
-    backgroundColor: Palette.surface,
+    width: 244,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.borderSubtle,
-    padding: Spacing.md,
-    gap: 7,
+    padding: 12,
+    gap: 8,
   },
   recTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  recName: { fontSize: 13, fontWeight: '700', color: Palette.text },
-  recPrice: { fontSize: 12, fontWeight: '800', color: Palette.primaryDark, marginTop: 2 },
-  recReason: { fontSize: 11, color: Palette.textSecondary, lineHeight: 15 },
+  recName: { fontSize: 13, fontWeight: '700' },
+  recPrice: { fontSize: 12, fontWeight: '800', marginTop: 2 },
+  recReason: { fontSize: 11.5, lineHeight: 16 },
   quickDock: {
     flexDirection: 'row',
-    backgroundColor: Palette.surface,
+    justifyContent: 'space-between',
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.borderSubtle,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
-    justifyContent: 'space-around',
+    paddingVertical: 12,
+    paddingHorizontal: 8,
   },
-  dockItem: { alignItems: 'center', gap: 4, flex: 1 },
+  dockItem: { flex: 1, alignItems: 'center', gap: 6 },
   dockIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.lg,
+    width: 38,
+    height: 38,
+    borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dockLabel: { fontSize: 11, fontWeight: '700', color: Palette.text },
+  dockLabel: { fontSize: 11.5, fontWeight: '700' },
 });

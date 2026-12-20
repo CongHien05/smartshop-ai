@@ -7,6 +7,8 @@ import { formatVND } from '@/lib/utils';
 import { parseVndInteger } from '@/lib/commerce-store';
 import { useToast } from '@/components/ui/Toast';
 import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
+import { useWebNoel } from '@/components/providers/WebNoelProvider';
+import ProductPhoto from '@/components/noel/ProductPhoto';
 
 interface ProductBottomSheetProps {
   isOpen: boolean;
@@ -41,6 +43,7 @@ export default function ProductBottomSheet({
     compareIds,
     toggleCompareId,
   } = useWebCommerce();
+  const { isWishlisted, toggleWishlist, addProductToGiftBox } = useWebNoel();
 
   // Manage Escape, body scroll lock & restore focus cleanly on close (W03)
   useEffect(() => {
@@ -173,11 +176,14 @@ export default function ProductBottomSheet({
                     <Link
                       href={`/san-pham/${product.id}`}
                       onClick={() => onProductClick?.(product)}
-                      className="w-14 h-14 rounded-xl bg-indigo-100 flex items-center justify-center shrink-0"
+                      className="w-16 h-16 rounded-xl overflow-hidden shrink-0"
                     >
-                      <span className="text-xl font-black text-indigo-400">
-                        {product.name.charAt(0)}
-                      </span>
+                      <ProductPhoto
+                        productId={product.id}
+                        productName={product.name}
+                        imageUrl={product.thumbnail_url}
+                        className="w-16 h-16 rounded-xl"
+                      />
                     </Link>
 
                     <div className="min-w-0 flex-1">
@@ -245,8 +251,27 @@ export default function ProductBottomSheet({
                     </button>
                   </div>
 
-                  {/* Row actions: Compare + Similar AI + Detail */}
+                  {/* Row actions: Gift Box + Wishlist + Compare + Similar AI + Detail */}
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!product.in_stock}
+                      onClick={() => addProductToGiftBox(product.id)}
+                      className="px-2.5 py-1 rounded-lg border border-[#093E33]/25 bg-[#E7F1ED] text-[#093E33] hover:bg-[#d7e9e2] text-[11px] font-semibold transition disabled:opacity-40"
+                    >
+                      + Hộp quà
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleWishlist(product.id, product.name)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                        isWishlisted(product.id)
+                          ? 'bg-[#FBECEE] text-[#A52638] border-[#A52638]/30'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-[#A52638]/40'
+                      }`}
+                    >
+                      {isWishlisted(product.id) ? '♥ Đã lưu' : '♡ Lưu'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

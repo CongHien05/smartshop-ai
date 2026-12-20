@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -67,7 +67,7 @@ const FAIRFEED_PRESETS: { label: string; values: Partial<FairFeedControls> }[] =
 
 export default function AiShoppingScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ contextProductId?: string; fromVideoId?: string }>();
+  const params = useLocalSearchParams<{ contextProductId?: string; fromVideoId?: string; q?: string }>();
   const {
     consentGranted,
     setConsentGranted,
@@ -92,7 +92,22 @@ export default function AiShoppingScreen() {
     setAiContext,
   } = useAppStore();
 
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(() => (params.q ? params.q.trim() : ''));
+
+  // Prefill editable question from Gift Finder "Hỏi AI thêm" without auto-sending
+  useEffect(() => {
+    const trimmed = params.q?.trim();
+    if (!trimmed) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setQuestion(trimmed);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [params.q]);
   const [answer, setAnswer] = useState<AiAnswer | null>(null);
   const [expandedProdId, setExpandedProdId] = useState<string | null>(null);
   const [controlsSheetOpen, setControlsSheetOpen] = useState(false);
