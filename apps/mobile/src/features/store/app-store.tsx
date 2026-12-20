@@ -31,6 +31,7 @@ import {
 import {
   clampCartQuantity,
   executeSellerScopedCheckout,
+  setCartProductQuantityAbsolute,
   upsertCartItemList,
 } from '@/lib/commerce/cart-logic';
 import {
@@ -38,10 +39,38 @@ import {
   mergeCatalogVideos,
   syncCartWithCatalog,
 } from '@/lib/commerce/catalog-sync';
+import {
+  pruneVideoProductDrafts,
+  resetVideoProductDraftQty,
+  setVideoProductDraftQty,
+  type VideoProductDraftMap,
+  type VideoResumeContext,
+} from '@/lib/video/video-session-store';
+import type { AddToCartOutcome } from '@/components/video/VideoProductSheet';
 import { saveSecureValue, getSecureValue, deleteSecureValue } from '@/lib/api/secure-storage';
 import { generateIdempotencyKey } from '@/lib/utils';
 
 const SESSION_KEY = 'smartshop_demo_session_v5';
+
+export interface HomeFilterState {
+  query: string;
+  categoryId: string;
+  minPrice: string;
+  maxPrice: string;
+  inStockOnly: boolean;
+  sortBy: 'default' | 'price_asc' | 'price_desc';
+  scrollY: number;
+}
+
+const DEFAULT_HOME_FILTER_STATE: HomeFilterState = {
+  query: '',
+  categoryId: 'all',
+  minPrice: '',
+  maxPrice: '',
+  inStockOnly: false,
+  sortBy: 'default',
+  scrollY: 0,
+};
 
 interface ToastState {
   message: string;
@@ -55,9 +84,17 @@ interface AppStoreValue {
   signOutDemo: () => Promise<void>;
   // Cart & Addresses & Orders
   cartItems: CartItem[];
-  addToCart: (product: ProductCard, qty?: number) => void;
+  addToCart: (product: ProductCard, qty?: number) => AddToCartOutcome;
+  setCartProductQty: (
+    product: ProductCard,
+    absoluteQty: number
+  ) => { ok: boolean; cartItemId?: string; nextQty: number; reason?: string };
   updateCartQty: (cartItemId: string, qty: number) => void;
   removeCartItem: (cartItemId: string) => void;
+  selectedCartItemIds: string[];
+  setSelectedCartItemIds: (ids: string[]) => void;
+  toggleSelectCartItem: (cartItemId: string) => void;
+  selectAvailableItemsInShop: (shopId: string) => void;
   addresses: Address[];
   addAddress: (addr: Omit<Address, 'id'>) => void;
   updateAddress: (id: string, patch: Omit<Address, 'id'>) => void;
@@ -66,11 +103,28 @@ interface AppStoreValue {
   orders: OrderDetail[];
   placeSellerCheckout: (params: {
     shopId: string;
+    selectedCartItemIds?: string[];
     addressId: string;
     paymentMethod: PaymentMethod;
     idempotencyKey?: string;
   }) => { ok: boolean; orderId?: string; error?: string };
   cancelOrder: (orderId: string) => void;
+  // Video Session Resume & Per-Product Drafts (M01-M04)
+  videoDraftQuantities: VideoProductDraftMap;
+  setVideoDraftQty: (videoId: string, productId: string, qty: number) => void;
+  resetVideoDraftQty: (videoId: string, productId: string) => void;
+  lastActiveVideoId: string | null;
+  setLastActiveVideoId: (videoId: string | null) => void;
+  videoResumeMap: Record<string, VideoResumeContext>;
+  saveVideoResume: (ctx: VideoResumeContext) => void;
+  // Home Search/Filter Context (T01) & Similar AI Context (T03)
+  homeFilterState: HomeFilterState;
+  updateHomeFilterState: (patch: Partial<HomeFilterState>) => void;
+  resetHomeFilterState: () => void;
+  aiContextProductId: string | null;
+  aiContextFromVideoId: string | null;
+  setAiContext: (productId: string | null, fromVideoId?: string | null) => void;
+  clearCompareIds: () => void;
   // Personalization, FairFeed, Budget, Compare
   consentGranted: boolean;
   setConsentGranted: (val: boolean) => void;
@@ -135,7 +189,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [budgetLimitVnd, setBudgetLimitVnd] = useState<number | null>(null);
   const [mustHaveRequirements, setMustHaveRequirements] = useState<string[]>([]);
   const [fairFeed, setFairFeed] = useState<FairFeedControls>(DEFAULT_FAIRFEED);
-  const [savedCompareIds, setSavedCompareIds] = useState<string[]>(['prod-01', 'prod-09']);
+  const [savedCompareIds, setSavedCompareIds] = useState<string[]>([]);
+  const [selectedCartItemIds, setSelectedCartItemIdsState] = useState<string[]>([]);
+  const [videoDraftQuantities, setVideoDraftQuantities] = useState<VideoProductDraftMap>({});
+  const [lastActiveVideoId, setLastActiveVideoId] = useState<string | null>(null);
+  const [videoResumeMap, setVideoResumeMap] = useState<Record<string, VideoResumeContext>>({});
+  const [homeFilterState, setHomeFilterState] = useState<HomeFilterState>(DEFAULT_HOME_FILTER_STATE);
+  const [aiContextProductId, setAiContextProductId] = useState<string | null>(null);
+  const [aiContextFromVideoId, setAiContextFromVideoId] = useState<string | null>(null);
 
   const [sellerApplicationStatus, setSellerApplicationStatus] = useState<'none' | 'pending'>('none');
   const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>(INITIAL_SELLER_PRODUCTS);
@@ -166,6 +227,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const signInDemo = useCallback(
     async (displayName?: string) => {
       await saveSecureValue(SESSION_KEY, 'demo_active');
+      submittedKeysRef.current.clear();
+      setSelectedCartItemIdsState([]);
+      setVideoDraftQuantities({});
+      setVideoResumeMap({});
       setProfile({
         ...DEMO_CUSTOMER_PROFILE,
         display_name: displayName?.trim() || DEMO_CUSTOMER_PROFILE.display_name,
@@ -179,24 +244,89 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     await deleteSecureValue(SESSION_KEY);
     await saveSecureValue(SESSION_KEY, 'signed_out');
     submittedKeysRef.current.clear();
+    setSelectedCartItemIdsState([]);
+    setVideoDraftQuantities({});
+    setVideoResumeMap({});
+    setLastActiveVideoId(null);
     setProfile(null);
     showToast('Đã đăng xuất', 'info');
   }, [showToast]);
 
+  const cartItemsRef = useRef<CartItem[]>(cartItems);
+  useEffect(() => {
+    cartItemsRef.current = cartItems;
+  }, [cartItems]);
+
   const addToCart = useCallback(
-    (product: ProductCard, qty = 1) => {
+    (product: ProductCard, qty = 1): AddToCartOutcome => {
       if (!product.in_stock) {
         showToast('Sản phẩm tạm hết hàng', 'warning');
-        return;
+        return {
+          ok: false,
+          addedQty: 0,
+          nextQty: 0,
+          reason: 'OUT_OF_STOCK',
+          message: 'Sản phẩm hiện tạm hết hàng.',
+        };
       }
-      setCartItems((prev) => {
-        const res = upsertCartItemList(prev, product, qty, () => {
+      const res = upsertCartItemList(cartItemsRef.current, product, qty, () => {
+        idSeqRef.current += 1;
+        return `ci-${Date.now()}-${idSeqRef.current}`;
+      });
+      if (!res.added) {
+        const msg =
+          res.reason === 'LIMIT_REACHED'
+            ? `"${product.name}" đã đạt giới hạn tối đa 10 sản phẩm trong giỏ.`
+            : 'Không thể thêm sản phẩm vào giỏ hàng.';
+        showToast(msg, 'warning');
+        return {
+          ok: false,
+          cartItemId: res.cartItemId,
+          addedQty: 0,
+          nextQty: res.nextQty,
+          reason: res.reason,
+          message: msg,
+        };
+      }
+      cartItemsRef.current = res.items;
+      setCartItems(res.items);
+      showToast(
+        res.addedQty < qty
+          ? `Đã thêm ${res.addedQty} "${product.name}" (đạt trần 10 sản phẩm)`
+          : `Đã thêm ${res.addedQty} "${product.name}" vào giỏ hàng`,
+        'success'
+      );
+      return {
+        ok: true,
+        cartItemId: res.cartItemId,
+        addedQty: res.addedQty,
+        nextQty: res.nextQty,
+      };
+    },
+    [showToast]
+  );
+
+  const setCartProductQty = useCallback(
+    (product: ProductCard, absoluteQty: number) => {
+      const res = setCartProductQuantityAbsolute(
+        cartItemsRef.current,
+        product,
+        absoluteQty,
+        () => {
           idSeqRef.current += 1;
           return `ci-${Date.now()}-${idSeqRef.current}`;
-        });
-        return res.items;
-      });
-      showToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
+        }
+      );
+      if (!res.ok) {
+        showToast('Sản phẩm tạm hết hàng', 'warning');
+        return { ok: false, cartItemId: res.cartItemId, nextQty: res.nextQty, reason: res.reason };
+      }
+      cartItemsRef.current = res.items;
+      setCartItems(res.items);
+      if (res.nextQty <= 0 && res.cartItemId) {
+        setSelectedCartItemIdsState((prev) => prev.filter((id) => id !== res.cartItemId));
+      }
+      return { ok: true, cartItemId: res.cartItemId, nextQty: res.nextQty, reason: res.reason };
     },
     [showToast]
   );
@@ -204,16 +334,24 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const updateCartQty = useCallback((cartItemId: string, qty: number) => {
     const safeQty = clampCartQuantity(qty);
     if (safeQty <= 0) {
-      setCartItems((prev) => prev.filter((i) => i.id !== cartItemId));
+      const next = cartItemsRef.current.filter((i) => i.id !== cartItemId);
+      cartItemsRef.current = next;
+      setCartItems(next);
+      setSelectedCartItemIdsState((prev) => prev.filter((id) => id !== cartItemId));
       return;
     }
-    setCartItems((prev) =>
-      prev.map((i) => (i.id === cartItemId ? { ...i, quantity: safeQty } : i))
+    const next = cartItemsRef.current.map((i) =>
+      i.id === cartItemId ? { ...i, quantity: safeQty } : i
     );
+    cartItemsRef.current = next;
+    setCartItems(next);
   }, []);
 
   const removeCartItem = useCallback((cartItemId: string) => {
-    setCartItems((prev) => prev.filter((i) => i.id !== cartItemId));
+    const next = cartItemsRef.current.filter((i) => i.id !== cartItemId);
+    cartItemsRef.current = next;
+    setCartItems(next);
+    setSelectedCartItemIdsState((prev) => prev.filter((id) => id !== cartItemId));
   }, []);
 
   const addAddress = useCallback(
@@ -259,9 +397,102 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [cartItems, mergedCatalog]
   );
 
+  const setSelectedCartItemIds = useCallback((ids: string[]) => {
+    setSelectedCartItemIdsState(Array.from(new Set(ids.filter(Boolean))));
+  }, []);
+
+  const toggleSelectCartItem = useCallback(
+    (cartItemId: string) => {
+      const target = syncedCartItems.find((i) => i.id === cartItemId);
+      if (!target) return;
+      if (target.availability !== 'available' || !target.product?.in_stock) {
+        showToast('Món này hiện hết hàng hoặc ngừng bán, không thể chọn thanh toán.', 'warning');
+        return;
+      }
+      setSelectedCartItemIdsState((prev) => {
+        if (prev.includes(cartItemId)) {
+          return prev.filter((id) => id !== cartItemId);
+        }
+        const existingShopId = prev
+          .map((id) => syncedCartItems.find((x) => x.id === id)?.shop_id)
+          .find(Boolean);
+        if (existingShopId && existingShopId !== target.shop_id) {
+          showToast(
+            'Đã chuyển phạm vi chọn sang cửa hàng mới (mỗi đơn thanh toán thuộc 1 Seller).',
+            'info'
+          );
+          return [cartItemId];
+        }
+        return [...prev, cartItemId];
+      });
+    },
+    [syncedCartItems, showToast]
+  );
+
+  const selectAvailableItemsInShop = useCallback(
+    (shopId: string) => {
+      const ids = syncedCartItems
+        .filter((i) => i.shop_id === shopId && i.availability === 'available' && i.product?.in_stock)
+        .map((i) => i.id);
+      if (ids.length === 0) {
+        showToast('Cửa hàng này hiện không có sản phẩm còn hàng để chọn.', 'warning');
+        return;
+      }
+      setSelectedCartItemIdsState((prev) => {
+        const allSelected = ids.every((id) => prev.includes(id)) && prev.length === ids.length;
+        return allSelected ? [] : ids;
+      });
+    },
+    [syncedCartItems, showToast]
+  );
+
+  const setVideoDraftQty = useCallback((videoId: string, productId: string, qty: number) => {
+    setVideoDraftQuantities((prev) => setVideoProductDraftQty(prev, videoId, productId, qty));
+  }, []);
+
+  const resetVideoDraftQty = useCallback((videoId: string, productId: string) => {
+    setVideoDraftQuantities((prev) => resetVideoProductDraftQty(prev, videoId, productId));
+  }, []);
+
+  const saveVideoResume = useCallback((ctx: VideoResumeContext) => {
+    setLastActiveVideoId(ctx.videoId);
+    setVideoResumeMap((prev) => ({ ...prev, [ctx.videoId]: ctx }));
+  }, []);
+
+  const updateHomeFilterState = useCallback((patch: Partial<HomeFilterState>) => {
+    setHomeFilterState((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const resetHomeFilterState = useCallback(() => {
+    setHomeFilterState(DEFAULT_HOME_FILTER_STATE);
+  }, []);
+
+  const setAiContext = useCallback((productId: string | null, fromVideoId?: string | null) => {
+    setAiContextProductId(productId);
+    setAiContextFromVideoId(fromVideoId ?? null);
+  }, []);
+
+  const clearCompareIds = useCallback(() => {
+    setSavedCompareIds([]);
+    showToast('Đã xóa toàn bộ danh sách so sánh', 'info');
+  }, [showToast]);
+
+  // Derive pruned video product drafts purely without setState-in-effect
+  const effectiveVideoDraftQuantities = useMemo(() => {
+    let current = videoDraftQuantities;
+    for (const vid of catalogVideos) {
+      const visibleIds = mergedCatalog.visibleProducts
+        .filter((p) => vid.product_ids.includes(p.id))
+        .map((p) => p.id);
+      current = pruneVideoProductDrafts(current, vid.id, visibleIds);
+    }
+    return current;
+  }, [videoDraftQuantities, catalogVideos, mergedCatalog.visibleProducts]);
+
   const placeSellerCheckout = useCallback(
     (params: {
       shopId: string;
+      selectedCartItemIds?: string[];
       addressId: string;
       paymentMethod: PaymentMethod;
       idempotencyKey?: string;
@@ -271,6 +502,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       const result = executeSellerScopedCheckout({
         cartItems: syncedCartItems,
         shopId: params.shopId,
+        selectedCartItemIds: params.selectedCartItemIds,
         address: addr,
         paymentMethod: params.paymentMethod,
         idempotencyKey: key,
@@ -286,7 +518,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       }
       if (!result.deduplicated && result.newOrder) {
         setOrders((prev) => [result.newOrder!, ...prev]);
+        cartItemsRef.current = result.nextCartItems;
         setCartItems(result.nextCartItems);
+        const purchasedSet = new Set(params.selectedCartItemIds ?? []);
+        setSelectedCartItemIdsState((prev) =>
+          purchasedSet.size > 0
+            ? prev.filter((id) => !purchasedSet.has(id))
+            : prev.filter((id) => result.nextCartItems.some((c) => c.id === id))
+        );
       }
       return { ok: true, orderId: result.orderId };
     },
@@ -568,8 +807,13 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     signOutDemo,
     cartItems: syncedCartItems,
     addToCart,
+    setCartProductQty,
     updateCartQty,
     removeCartItem,
+    selectedCartItemIds,
+    setSelectedCartItemIds,
+    toggleSelectCartItem,
+    selectAvailableItemsInShop,
     addresses,
     addAddress,
     updateAddress,
@@ -578,6 +822,20 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     orders,
     placeSellerCheckout,
     cancelOrder,
+    videoDraftQuantities: effectiveVideoDraftQuantities,
+    setVideoDraftQty,
+    resetVideoDraftQty,
+    lastActiveVideoId,
+    setLastActiveVideoId,
+    videoResumeMap,
+    saveVideoResume,
+    homeFilterState,
+    updateHomeFilterState,
+    resetHomeFilterState,
+    aiContextProductId,
+    aiContextFromVideoId,
+    setAiContext,
+    clearCompareIds,
     consentGranted,
     setConsentGranted,
     signals,

@@ -20,6 +20,10 @@ import {
   validateSeekTarget,
   type SeekRequest,
 } from '@/lib/video/playback-coordinator';
+import {
+  computeOrganicWatchDeltaSec,
+  type VideoResumeContext,
+} from '@/lib/video/video-session-store';
 import { formatVND } from '@/lib/utils';
 import { Palette, Radius, Spacing } from '@/theme/tokens';
 import { ProductVisual } from '@/components/ui/MobileUI';
@@ -39,6 +43,7 @@ interface NativeVideoItemProps {
   allocated: boolean;
   isScreenFocused: boolean;
   appStateActive: boolean;
+  resumeContext: VideoResumeContext | null;
   getSavedPosition: (videoId: string) => number;
   externalSeekRequest: SeekRequest | null;
   onFirstFrameReady: (videoId: string, ttffMs: number) => void;
@@ -62,20 +67,32 @@ export default function NativeVideoItem({
   allocated,
   isScreenFocused,
   appStateActive,
+  resumeContext,
   getSavedPosition,
   externalSeekRequest,
   onFirstFrameReady,
   onPositionUpdate,
 }: NativeVideoItemProps) {
   const insets = useSafeAreaInsets();
-  const { addToCart, toggleCompareProduct, savedCompareIds, recordSignal, catalogProducts } =
-    useAppStore();
+  const {
+    cartItems,
+    addToCart,
+    toggleCompareProduct,
+    savedCompareIds,
+    recordSignal,
+    catalogProducts,
+    videoDraftQuantities,
+    setVideoDraftQty,
+    resetVideoDraftQty,
+    saveVideoResume,
+    setAiContext,
+  } = useAppStore();
 
-  const [muted, setMuted] = useState(true);
-  const [userPaused, setUserPaused] = useState(false);
+  const [muted, setMuted] = useState(resumeContext?.muted ?? true);
+  const [userPaused, setUserPaused] = useState(resumeContext?.userPaused ?? false);
   const [likedLocal, setLikedLocal] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(resumeContext?.positionSec ?? 0);
   const [duration, setDuration] = useState(video.duration_ms ? video.duration_ms / 1000 : 10);
 
   const [productSheetOpen, setProductSheetOpen] = useState(false);
@@ -88,8 +105,26 @@ export default function NativeVideoItem({
   const [manualRetryNonce, setManualRetryNonce] = useState(0);
 
   const seekSeqRef = useRef(0);
-  const lastRecordedSecRef = useRef(0);
+  const lastRawTickSecRef = useRef(resumeContext?.positionSec ?? 0);
+  const organicWatchedSecRef = useRef(0);
+  const lastRecordedOrganicSecRef = useRef(0);
+  const currentTimeRef = useRef(resumeContext?.positionSec ?? 0);
+  const userPausedRef = useRef(resumeContext?.userPaused ?? false);
+  const mutedRef = useRef(resumeContext?.muted ?? true);
+  const isScrubbingRef = useRef(false);
   const prevActiveRef = useRef(isActive);
+
+  useEffect(() => {
+    userPausedRef.current = userPaused;
+  }, [userPaused]);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    isScrubbingRef.current = isScrubbing;
+  }, [isScrubbing]);
 
   const shop = MOCK_SHOPS.find((s) => s.id === video.shop_id);
   const linkedProducts: ProductDetail[] = useMemo(
@@ -111,22 +146,51 @@ export default function NativeVideoItem({
   const activeSeekRequest = localSeekRequest ?? externalSeekRequest;
   const hasAudio = evidence.isFallbackActive ? true : evidence.manifest.hasAudioTrack;
 
-  // Record quick skip (<3s) when swiping away from previously active video
+  const persistResume = (selectedProductId?: string | null) => {
+    saveVideoResume({
+      videoId: video.id,
+      mediaVersion: evidence.manifest.mediaVersion,
+      positionSec: currentTimeRef.current,
+      userPaused: userPausedRef.current,
+      muted: mutedRef.current,
+      selectedProductId: selectedProductId ?? null,
+      updatedAtMs: Date.now(),
+    });
+  };
+
+  // Record quick skip (<3s organic watch) & save resume when swiping away or losing focus
   useEffect(() => {
     if (prevActiveRef.current && !isActive) {
-      if (lastRecordedSecRef.current > 0 && lastRecordedSecRef.current < 3) {
+      saveVideoResume({
+        videoId: video.id,
+        mediaVersion: evidence.manifest.mediaVersion,
+        positionSec: currentTimeRef.current,
+        userPaused: userPausedRef.current,
+        muted: mutedRef.current,
+        selectedProductId: null,
+        updatedAtMs: Date.now(),
+      });
+      if (organicWatchedSecRef.current > 0 && organicWatchedSecRef.current < 3) {
         recordSignal({
           videoId: video.id,
           type: 'skip',
-          watchSeconds: lastRecordedSecRef.current,
+          watchSeconds: organicWatchedSecRef.current,
         });
       }
     }
     prevActiveRef.current = isActive;
-  }, [isActive, video.id, recordSignal]);
+  }, [isActive, video.id, evidence.manifest.mediaVersion, recordSignal, saveVideoResume]);
 
   const handleTimeUpdate = (vidId: string, curSec: number, durSec: number) => {
-    if (!isScrubbing) {
+    const delta = computeOrganicWatchDeltaSec(
+      lastRawTickSecRef.current,
+      curSec,
+      isScrubbingRef.current
+    );
+    lastRawTickSecRef.current = curSec;
+    currentTimeRef.current = curSec;
+
+    if (!isScrubbingRef.current) {
       setCurrentTime(curSec);
     }
     if (durSec > 0) {
@@ -134,12 +198,19 @@ export default function NativeVideoItem({
     }
     onPositionUpdate(vidId, curSec);
 
-    if (isActive && Math.floor(curSec) - Math.floor(lastRecordedSecRef.current) >= 2) {
-      lastRecordedSecRef.current = curSec;
+    if (delta > 0) {
+      organicWatchedSecRef.current += delta;
+    }
+
+    if (
+      isActive &&
+      Math.floor(organicWatchedSecRef.current) - Math.floor(lastRecordedOrganicSecRef.current) >= 2
+    ) {
+      lastRecordedOrganicSecRef.current = organicWatchedSecRef.current;
       recordSignal({
         videoId: video.id,
         type: 'watch_progress',
-        watchSeconds: curSec,
+        watchSeconds: organicWatchedSecRef.current,
         durationSeconds: durSec,
       });
     }
@@ -149,6 +220,8 @@ export default function NativeVideoItem({
     const check = validateSeekTarget({ seconds, durationSec: duration, kind });
     if (!check.ok) return;
     seekSeqRef.current += 1;
+    lastRawTickSecRef.current = check.clampedSec;
+    currentTimeRef.current = check.clampedSec;
     setCurrentTime(check.clampedSec);
     setLocalSeekRequest({
       requestId: createOpaqueSeekRequestId(seekSeqRef.current),
@@ -158,7 +231,20 @@ export default function NativeVideoItem({
   };
 
   const handleTogglePlayPause = () => {
-    setUserPaused((p) => !p);
+    setUserPaused((p) => {
+      const next = !p;
+      userPausedRef.current = next;
+      saveVideoResume({
+        videoId: video.id,
+        mediaVersion: evidence.manifest.mediaVersion,
+        positionSec: currentTimeRef.current,
+        userPaused: next,
+        muted: mutedRef.current,
+        selectedProductId: null,
+        updatedAtMs: Date.now(),
+      });
+      return next;
+    });
   };
 
   const handleLike = () => {
@@ -184,9 +270,20 @@ export default function NativeVideoItem({
   };
 
   const handleOpenProduct = (prod: ProductDetail) => {
+    persistResume(prod.id);
     recordSignal({ videoId: video.id, type: 'product_click', productId: prod.id });
     setProductSheetOpen(false);
     router.push(`/product/${prod.id}`);
+  };
+
+  const handleAskSimilarAi = (prod: ProductDetail) => {
+    persistResume(prod.id);
+    setAiContext(prod.id, video.id);
+    setProductSheetOpen(false);
+    router.push({
+      pathname: '/(tabs)/ai',
+      params: { contextProductId: prod.id, fromVideoId: video.id },
+    });
   };
 
   const sheetBottomPad = Math.max(insets.bottom, 16);
@@ -346,7 +443,21 @@ export default function NativeVideoItem({
           )}
           <TouchableOpacity
             onPress={() => {
-              if (hasAudio) setMuted((m) => !m);
+              if (!hasAudio) return;
+              setMuted((m) => {
+                const next = !m;
+                mutedRef.current = next;
+                saveVideoResume({
+                  videoId: video.id,
+                  mediaVersion: evidence.manifest.mediaVersion,
+                  positionSec: currentTimeRef.current,
+                  userPaused: userPausedRef.current,
+                  muted: next,
+                  selectedProductId: null,
+                  updatedAtMs: Date.now(),
+                });
+                return next;
+              });
             }}
             style={[styles.muteBtn, !hasAudio && { opacity: 0.72 }]}
             accessibilityRole="button"
@@ -369,7 +480,10 @@ export default function NativeVideoItem({
         liked={likedLocal}
         linkedProductCount={linkedProducts.length}
         askAvailable={evidence.claims.length > 0 && !evidence.isFallbackActive}
-        onOpenShop={() => router.push(`/shop/${video.shop_id}`)}
+        onOpenShop={() => {
+          persistResume(null);
+          router.push(`/shop/${video.shop_id}`);
+        }}
         onToggleLike={handleLike}
         onOpenProducts={() => setProductSheetOpen(true)}
         onOpenAsk={() => handleOpenEvidence('ask')}
@@ -377,7 +491,12 @@ export default function NativeVideoItem({
 
       {/* Bottom Info, Single Primary Product Card & Interactive Scrubber */}
       <View style={styles.bottomArea}>
-        <TouchableOpacity onPress={() => router.push(`/shop/${video.shop_id}`)}>
+        <TouchableOpacity
+          onPress={() => {
+            persistResume(null);
+            router.push(`/shop/${video.shop_id}`);
+          }}
+        >
           <Text style={styles.sellerName}>@{shop?.name ?? video.shop_id}</Text>
         </TouchableOpacity>
         {video.caption ? (
@@ -435,19 +554,29 @@ export default function NativeVideoItem({
             setIsScrubbing(false);
             issueSeek(sec, sec === 0 ? 'restart_zero' : 'scrub');
           }}
+          onScrubCancel={() => {
+            setIsScrubbing(false);
+            setCurrentTime(currentTimeRef.current);
+          }}
           onSeekToMarker={(sec) => issueSeek(sec, 'evidence_tap')}
         />
       </View>
 
       <VideoProductSheet
         visible={productSheetOpen}
+        videoId={video.id}
         products={linkedProducts}
+        cartItems={cartItems}
         savedCompareIds={savedCompareIds}
+        draftQuantities={videoDraftQuantities}
         sheetBottomPad={sheetBottomPad}
         onClose={() => setProductSheetOpen(false)}
+        onChangeDraftQty={setVideoDraftQty}
+        onResetDraftQty={resetVideoDraftQty}
         onAddToCart={(prod, qty) => addToCart(prod, qty)}
         onOpenProduct={handleOpenProduct}
         onToggleCompare={(pid) => toggleCompareProduct(pid)}
+        onAskSimilarAi={handleAskSimilarAi}
       />
 
       <VideoEvidenceSheet

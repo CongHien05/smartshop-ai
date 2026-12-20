@@ -4,32 +4,28 @@ import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_PRODUCTS, mockApi } from '@/lib/mocks';
+import { MOCK_PRODUCTS } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
 import { buildComparisonAnalysis } from '@/lib/comparison-helper';
 import { formatTimestampMmSs } from '@/lib/v3-fixtures';
 import {
   getUserPreferences,
-  setComparisonProductIds,
-  toggleComparisonProduct,
   subscribeRecommendationState,
   REQUIREMENT_OPTIONS,
 } from '@/lib/recommendation-demo-engine';
 import { useToast } from '@/components/ui/Toast';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 
 export default function ComparePage() {
-  const [selectedIds, setSelectedIds] = useState<string[]>(['prod-01', 'prod-09']);
+  const { compareIds, toggleCompareId, clearCompareIds, addToCart } = useWebCommerce();
   const [budgetLimit, setBudgetLimit] = useState<number | null>(null);
   const [requirements, setRequirements] = useState<string[]>([]);
-  const [addingId, setAddingId] = useState<string | null>(null);
+  const [diffOnly, setDiffOnly] = useState(false);
   const { addToast } = useToast();
 
   useEffect(() => {
     const sync = () => {
       const prefs = getUserPreferences();
-      if (prefs.savedComparisonIds.length > 0) {
-        setSelectedIds(prefs.savedComparisonIds);
-      }
       setBudgetLimit(prefs.budgetLimitVnd);
       setRequirements(
         Array.from(new Set([...prefs.mustHaveRequirements, ...prefs.optionalRequirements]))
@@ -42,27 +38,26 @@ export default function ComparePage() {
   const { rows, decision } = useMemo(
     () =>
       buildComparisonAnalysis({
-        productIds: selectedIds,
+        productIds: compareIds,
         budgetLimitVnd: budgetLimit,
         requirements,
       }),
-    [selectedIds, budgetLimit, requirements]
+    [compareIds, budgetLimit, requirements]
+  );
+
+  const visibleAlignedAttrs = useMemo(
+    () =>
+      diffOnly
+        ? decision.alignedAttributes.filter((a) => a.differs)
+        : decision.alignedAttributes,
+    [decision.alignedAttributes, diffOnly]
   );
 
   const handleToggleProduct = (id: string) => {
-    if (selectedIds.includes(id)) {
-      const next = selectedIds.filter((x) => x !== id);
-      setSelectedIds(next);
-      setComparisonProductIds(next);
-      return;
-    }
-    if (selectedIds.length >= 4) {
+    const res = toggleCompareId(id);
+    if (res.limitReached) {
       addToast('Chỉ có thể so sánh tối đa 4 sản phẩm cùng lúc.', 'warning');
-      return;
     }
-    const next = [...selectedIds, id];
-    setSelectedIds(next);
-    setComparisonProductIds(next);
   };
 
   const handleToggleReq = (reqId: string) => {
@@ -71,15 +66,16 @@ export default function ComparePage() {
     );
   };
 
-  const handleAddToCart = async (productId: string, name: string) => {
-    setAddingId(productId);
-    try {
-      await mockApi.putCart({ product_id: productId, quantity: 1 });
-      addToast(`Đã thêm "${name}" vào giỏ hàng (Demo)`, 'success');
-    } catch {
-      addToast('Không thể thêm vào giỏ hàng', 'error');
-    } finally {
-      setAddingId(null);
+  const handleAddToCart = (productId: string) => {
+    const product = MOCK_PRODUCTS.find((p) => p.id === productId);
+    if (!product) return;
+    const res = addToCart(product, 1);
+    if (res.ok) {
+      addToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
+    } else if (res.reason === 'LIMIT_REACHED') {
+      addToast(`"${product.name}" đã đạt giới hạn tối đa 10 sản phẩm trong giỏ.`, 'warning');
+    } else {
+      addToast('Sản phẩm tạm hết hàng.', 'warning');
     }
   };
 
@@ -87,8 +83,13 @@ export default function ComparePage() {
     if (rows.length < 2) return;
     const lines = [
       `[SmartShop AI — Tóm tắt so sánh ${rows.length} sản phẩm]`,
-      ...rows.map((r) => `- ${r.product.name}: ${formatVND(r.product.price_amount)} (${r.shopName})`),
-      `1. Phù hợp yêu cầu nhất: ${decision.bestForRequirements?.productName ?? 'Chưa xác định'}`,
+      ...rows.map(
+        (r) =>
+          `- ${r.product.name}: ${formatVND(r.product.price_amount)} (${r.budgetFitLabel}, ${r.shopName})`
+      ),
+      decision.isCrossCategory
+        ? '* Lưu ý: Các sản phẩm khác danh mục — chỉ đối chiếu giá, tồn kho, ngân sách và nguồn dữ liệu.'
+        : `1. Phù hợp yêu cầu nhất: ${decision.bestForRequirements?.productName ?? 'Chưa xác định'}`,
       `2. Phù hợp ngân sách nhất: ${decision.bestForBudget?.productName ?? 'Chưa xác định'}`,
       ...decision.tradeOffs.map((t) => `* Đánh đổi: ${t}`),
     ];
@@ -110,10 +111,10 @@ export default function ComparePage() {
               Quyết định mua sắm thông minh
             </p>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-              So sánh sản phẩm (2–4 sản phẩm)
+              So sánh sản phẩm ({compareIds.length}/4)
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              So sánh trực tiếp thông số xác thực, mức độ phù hợp ngân sách và bằng chứng video giữa các sản phẩm bạn đã chọn.
+              Đối chiếu trực tiếp giá, chênh lệch ngân sách theo VND thật, thông số và bằng chứng video — không dùng điểm phần trăm bịa đặt.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -121,7 +122,7 @@ export default function ComparePage() {
               href="/ngan-sach"
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
             >
-              Đặt ngân sách
+              {budgetLimit ? `Ngân sách: ${formatVND(String(budgetLimit))}` : 'Đặt ngân sách'}
             </Link>
             <Link
               href="/video"
@@ -137,40 +138,22 @@ export default function ComparePage() {
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-bold text-slate-900">
-                Chọn sản phẩm so sánh ({selectedIds.length}/4)
+                Chọn sản phẩm so sánh ({compareIds.length}/4)
               </h2>
-              {selectedIds.length > 0 && (
+              {compareIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedIds([]);
-                    setComparisonProductIds([]);
-                  }}
-                  className="text-xs text-slate-500 hover:text-slate-800 underline"
+                  onClick={clearCompareIds}
+                  className="text-xs font-semibold text-rose-600 hover:underline"
                 >
-                  Bỏ chọn tất cả
+                  Xóa tất cả
                 </button>
               )}
             </div>
             <div className="flex flex-wrap gap-2">
               {MOCK_PRODUCTS.map((p) => {
-                const active = selectedIds.includes(p.id);
-                const handleCopySummary = () => {
-    if (rows.length < 2) return;
-    const lines = [
-      `[SmartShop AI — Tóm tắt so sánh ${rows.length} sản phẩm]`,
-      ...rows.map((r) => `- ${r.product.name}: ${formatVND(r.product.price_amount)} (${r.shopName})`),
-      `1. Phù hợp yêu cầu nhất: ${decision.bestForRequirements?.productName ?? 'Chưa xác định'}`,
-      `2. Phù hợp ngân sách nhất: ${decision.bestForBudget?.productName ?? 'Chưa xác định'}`,
-      ...decision.tradeOffs.map((t) => `* Đánh đổi: ${t}`),
-    ];
-    navigator.clipboard.writeText(lines.join('\n')).then(
-      () => addToast('Đã sao chép tóm tắt quyết định vào bộ nhớ tạm.', 'success'),
-      () => addToast('Không thể sao chép tự động trên trình duyệt này.', 'error')
-    );
-  };
-
-  return (
+                const active = compareIds.includes(p.id);
+                return (
                   <button
                     key={p.id}
                     type="button"
@@ -191,30 +174,15 @@ export default function ComparePage() {
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
             <h2 className="text-sm font-bold text-slate-900 mb-2">
-              Nhu cầu của bạn
+              Nhu cầu đối chiếu
             </h2>
             <p className="text-xs text-slate-500 mb-3">
-              Chọn tiêu chí để hệ thống đánh giá độ phù hợp.
+              Chọn tiêu chí để lọc và đối chiếu khớp thông số thật.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {REQUIREMENT_OPTIONS.map((opt) => {
                 const active = requirements.includes(opt.id);
-                const handleCopySummary = () => {
-    if (rows.length < 2) return;
-    const lines = [
-      `[SmartShop AI — Tóm tắt so sánh ${rows.length} sản phẩm]`,
-      ...rows.map((r) => `- ${r.product.name}: ${formatVND(r.product.price_amount)} (${r.shopName})`),
-      `1. Phù hợp yêu cầu nhất: ${decision.bestForRequirements?.productName ?? 'Chưa xác định'}`,
-      `2. Phù hợp ngân sách nhất: ${decision.bestForBudget?.productName ?? 'Chưa xác định'}`,
-      ...decision.tradeOffs.map((t) => `* Đánh đổi: ${t}`),
-    ];
-    navigator.clipboard.writeText(lines.join('\n')).then(
-      () => addToast('Đã sao chép tóm tắt quyết định vào bộ nhớ tạm.', 'success'),
-      () => addToast('Không thể sao chép tự động trên trình duyệt này.', 'error')
-    );
-  };
-
-  return (
+                return (
                   <button
                     key={opt.id}
                     type="button"
@@ -234,17 +202,23 @@ export default function ComparePage() {
           </div>
         </section>
 
-        {/* AI-Assisted Decision Panel */}
+        {/* Truthful Decision Panel */}
         <section className="bg-gradient-to-br from-indigo-50 via-white to-violet-50 rounded-2xl border border-indigo-200 p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-1 rounded-full bg-indigo-600 text-white text-[11px] font-bold">
-                Hỗ trợ quyết định AI (Rule-based Demo)
+                {decision.isCrossCategory
+                  ? 'So sánh khác danh mục (Demo)'
+                  : 'Đối chiếu dữ liệu thật (Demo)'}
               </span>
-              {budgetLimit !== null && (
-                <span className="text-xs font-medium text-indigo-700">
-                  Ngân sách đang áp dụng: {formatVND(String(budgetLimit))}
+              {budgetLimit !== null ? (
+                <span className="text-xs font-semibold text-indigo-700">
+                  Ngân sách đối chiếu: {formatVND(String(budgetLimit))}
                 </span>
+              ) : (
+                <Link href="/ngan-sach" className="text-xs font-semibold text-indigo-600 hover:underline">
+                  Chưa đặt ngân sách · Đặt ngay →
+                </Link>
               )}
             </div>
             {rows.length >= 2 && (
@@ -253,32 +227,43 @@ export default function ComparePage() {
                 onClick={handleCopySummary}
                 className="px-3 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition"
               >
-                Sao chép tóm tắt quyết định
+                Sao chép tóm tắt
               </button>
             )}
           </div>
 
           {rows.length < 2 ? (
             <p className="text-sm text-slate-600">
-              Vui lòng chọn ít nhất <strong>2 sản phẩm</strong> ở phía trên để xem phân tích so sánh và đánh đổi.
+              Chọn ít nhất <strong>2 sản phẩm</strong> ở phía trên hoặc từ Video / Chi tiết sản phẩm để mở bảng so sánh trực diện.
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
-              <div className="bg-white rounded-xl p-4 border border-indigo-100">
-                <p className="text-xs font-bold uppercase text-indigo-600">
-                  1. Phù hợp yêu cầu nhất
-                </p>
-                <p className="font-bold text-slate-900 mt-1">
-                  {decision.bestForRequirements?.productName}
-                </p>
-                <p className="text-xs text-slate-600 mt-1">
-                  {decision.bestForRequirements?.reason}
-                </p>
-              </div>
+              {decision.isCrossCategory ? (
+                <div className="bg-amber-50 rounded-xl p-4 border border-amber-200">
+                  <p className="text-xs font-bold uppercase text-amber-700">
+                    Lưu ý khác danh mục
+                  </p>
+                  <p className="text-xs text-amber-900 mt-1 leading-relaxed">
+                    Các sản phẩm thuộc nhóm khác nhau nên chỉ đối chiếu giá, tình trạng kho, chênh lệch ngân sách và nguồn bằng chứng — không kết luận món tốt hơn toàn diện.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-white rounded-xl p-4 border border-indigo-100">
+                  <p className="text-xs font-bold uppercase text-indigo-600">
+                    1. Khớp nhu cầu &amp; dữ liệu tốt nhất
+                  </p>
+                  <p className="font-bold text-slate-900 mt-1">
+                    {decision.bestForRequirements?.productName}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {decision.bestForRequirements?.reason}
+                  </p>
+                </div>
+              )}
 
               <div className="bg-white rounded-xl p-4 border border-emerald-100">
                 <p className="text-xs font-bold uppercase text-emerald-600">
-                  2. Phù hợp ngân sách nhất
+                  2. Chi phí tối ưu nhất còn hàng
                 </p>
                 <p className="font-bold text-slate-900 mt-1">
                   {decision.bestForBudget?.productName}
@@ -298,73 +283,6 @@ export default function ComparePage() {
                   ))}
                 </ul>
               </div>
-
-              <div className="bg-white rounded-xl p-4 border border-slate-200 md:col-span-1">
-                <p className="text-xs font-bold uppercase text-slate-600">
-                  4. Thông tin còn thiếu
-                </p>
-                {decision.missingInformation.length === 0 ? (
-                  <p className="text-xs text-emerald-600 mt-1">
-                    Các sản phẩm đều có thông tin cơ bản và bằng chứng video.
-                  </p>
-                ) : (
-                  <ul className="mt-1 space-y-1 text-xs text-slate-600 list-disc pl-4">
-                    {decision.missingInformation.map((m, i) => (
-                      <li key={i}>{m}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div className="bg-white rounded-xl p-4 border border-indigo-100 md:col-span-2">
-                <p className="text-xs font-bold uppercase text-indigo-600">
-                  5. Lý do đề xuất
-                </p>
-                <ul className="mt-1 space-y-1 text-xs text-slate-600 list-disc pl-4">
-                  {decision.recommendationReasons.map((r, i) => (
-                    <li key={i}>{r}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          )}
-
-          {/* Multi-axis Visual Score Comparison */}
-          {rows.length >= 2 && (
-            <div className="mt-5 pt-5 border-t border-indigo-100 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {rows.map((r) => {
-                const reqPct =
-                  requirements.length > 0
-                    ? Math.round((r.matchedRequirements.length / requirements.length) * 100)
-                    : r.product.in_stock
-                    ? 60
-                    : 20;
-                const specPct = Math.min(100, r.specsSummary.length * 25);
-                const evPct = Math.min(100, r.evidenceMarkers.length * 35);
-                const budgetPct =
-                  r.isWithinBudget === true ? 100 : r.isWithinBudget === false ? 35 : 70;
-                return (
-                  <div key={r.product.id} className="bg-white rounded-xl p-3.5 border border-slate-200 space-y-2">
-                    <p className="text-xs font-bold text-slate-900 truncate">{r.product.name}</p>
-                    {[
-                      { label: 'Độ khớp nhu cầu', pct: reqPct, color: 'bg-indigo-600' },
-                      { label: 'Mức độ hợp ngân sách', pct: budgetPct, color: 'bg-emerald-500' },
-                      { label: 'Độ đầy đủ thông số', pct: specPct, color: 'bg-violet-500' },
-                      { label: 'Bằng chứng video', pct: evPct, color: 'bg-amber-500' },
-                    ].map((bar) => (
-                      <div key={bar.label} className="space-y-0.5">
-                        <div className="flex justify-between text-[10px] text-slate-600">
-                          <span>{bar.label}</span>
-                          <span className="font-mono font-semibold">{bar.pct}%</span>
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                          <div className={`h-full rounded-full ${bar.color}`} style={{ width: `${bar.pct}%` }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })}
             </div>
           )}
         </section>
@@ -372,12 +290,30 @@ export default function ComparePage() {
         {/* Comparison Table */}
         {rows.length > 0 && (
           <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            {rows.length >= 2 && !decision.isCrossCategory && (
+              <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                <span className="text-xs font-bold text-slate-700">Bảng so sánh chi tiết</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={diffOnly}
+                  onClick={() => setDiffOnly((v) => !v)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition border ${
+                    diffOnly
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
+                  }`}
+                >
+                  {diffOnly ? '✓ Đang chỉ hiện khác biệt' : 'Chỉ xem khác biệt'}
+                </button>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[640px]">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50">
                     <th className="p-4 text-xs font-bold uppercase text-slate-500 w-44">
-                      Tiêu chí so sánh
+                      Tiêu chí
                     </th>
                     {rows.map((r) => (
                       <th key={r.product.id} className="p-4 align-top min-w-[200px]">
@@ -390,8 +326,8 @@ export default function ComparePage() {
                           </Link>
                           <button
                             type="button"
-                            onClick={() => toggleComparisonProduct(r.product.id)}
-                            className="text-xs text-slate-400 hover:text-rose-600"
+                            onClick={() => toggleCompareId(r.product.id)}
+                            className="text-xs text-slate-400 hover:text-rose-600 px-1"
                             aria-label={`Xóa ${r.product.name}`}
                           >
                             ×
@@ -411,6 +347,24 @@ export default function ComparePage() {
                     ))}
                   </tr>
                   <tr>
+                    <td className="p-4 font-semibold text-slate-700">Chênh lệch ngân sách</td>
+                    {rows.map((r) => (
+                      <td key={r.product.id} className="p-4 text-xs font-semibold">
+                        <span
+                          className={
+                            r.isWithinBudget === true
+                              ? 'text-emerald-700'
+                              : r.isWithinBudget === false
+                              ? 'text-rose-600'
+                              : 'text-slate-500'
+                          }
+                        >
+                          {r.budgetFitLabel}
+                        </span>
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
                     <td className="p-4 font-semibold text-slate-700">Danh mục / Cửa hàng</td>
                     {rows.map((r) => (
                       <td key={r.product.id} className="p-4 text-xs text-slate-600">
@@ -421,14 +375,6 @@ export default function ComparePage() {
                         >
                           {r.shopName}
                         </Link>
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <td className="p-4 font-semibold text-slate-700">Thương hiệu</td>
-                    {rows.map((r) => (
-                      <td key={r.product.id} className="p-4 text-xs text-slate-700">
-                        {r.brand}
                       </td>
                     ))}
                   </tr>
@@ -448,44 +394,18 @@ export default function ComparePage() {
                       </td>
                     ))}
                   </tr>
+                  {visibleAlignedAttrs.map((attr) => (
+                    <tr key={attr.key} className={attr.differs ? 'bg-amber-50/40' : ''}>
+                      <td className="p-4 font-semibold text-slate-700 capitalize">{attr.key}</td>
+                      {attr.values.map((val, i) => (
+                        <td key={`${attr.key}-${i}`} className="p-4 text-xs text-slate-700">
+                          {val}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
                   <tr>
-                    <td className="p-4 font-semibold text-slate-700">Phù hợp ngân sách</td>
-                    {rows.map((r) => (
-                      <td key={r.product.id} className="p-4 text-xs">
-                        <span
-                          className={`font-medium ${
-                            r.isWithinBudget === true
-                              ? 'text-emerald-600'
-                              : r.isWithinBudget === false
-                              ? 'text-amber-600'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          {r.budgetFitLabel}
-                        </span>
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <td className="p-4 font-semibold text-slate-700 align-top">Thông số kỹ thuật</td>
-                    {rows.map((r) => (
-                      <td key={r.product.id} className="p-4 text-xs text-slate-600 align-top">
-                        {r.specsSummary.length === 0 ? (
-                          <span className="text-slate-400 italic">Chưa có thông tin</span>
-                        ) : (
-                          <ul className="space-y-1">
-                            {r.specsSummary.map((s) => (
-                              <li key={s.key}>
-                                <span className="font-medium text-slate-800">{s.key}:</span> {s.value}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <td className="p-4 font-semibold text-slate-700 align-top">Bằng chứng Video</td>
+                    <td className="p-4 font-semibold text-slate-700 align-top">Mốc bằng chứng Video</td>
                     {rows.map((r) => (
                       <td key={r.product.id} className="p-4 text-xs align-top">
                         {r.evidenceMarkers.length === 0 ? (
@@ -516,11 +436,11 @@ export default function ComparePage() {
                         <div className="flex flex-col gap-2">
                           <button
                             type="button"
-                            disabled={!r.product.in_stock || addingId === r.product.id}
-                            onClick={() => handleAddToCart(r.product.id, r.product.name)}
+                            disabled={!r.product.in_stock}
+                            onClick={() => handleAddToCart(r.product.id)}
                             className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold transition"
                           >
-                            {addingId === r.product.id ? 'Đang thêm...' : 'Thêm vào giỏ'}
+                            {r.product.in_stock ? 'Thêm vào giỏ' : 'Hết hàng'}
                           </button>
                           <Link
                             href={`/san-pham/${r.product.id}`}

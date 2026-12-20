@@ -78,7 +78,7 @@ export interface OrderItem {
   quantity: number;
 }
 
-export interface OrderDetail {
+export interface OrderSummary {
   id: string;
   shop_id: string;
   status: OrderStatus;
@@ -86,8 +86,19 @@ export interface OrderDetail {
   total_amount: string;
   currency: string;
   created_at: string;
+}
+
+export interface OrderDetail extends OrderSummary {
   items: OrderItem[];
   shipping: Omit<Address, 'id'>;
+}
+
+export interface VideoFeedDto {
+  id: string;
+  caption: string | null;
+  duration_ms: number | null;
+  published_at: string;
+  shop_id: string;
 }
 
 export type MediaKind =
@@ -137,7 +148,21 @@ export interface AiAnswer {
     price_amount: string;
     currency: string;
     in_stock: boolean;
+    product_path?: string;
   }[];
+}
+
+export interface RealRecommendationItem {
+  product: ProductCard;
+  score?: number;
+  reason?: string;
+}
+
+export interface RealRecommendationResponse {
+  items: RealRecommendationItem[];
+  personalized: boolean;
+  strategy: string;
+  fallback_reason?: string | null;
 }
 
 // ---- V4 / V6.1 Research Types (TrustLens, FairFeed, IntentPilot) ----

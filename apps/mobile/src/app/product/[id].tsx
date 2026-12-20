@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
+  Modal,
+  Pressable,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
@@ -69,16 +71,26 @@ export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     addToCart,
+    setCartProductQty,
+    setSelectedCartItemIds,
+    setAiContext,
     toggleCompareProduct,
     savedCompareIds,
     budgetLimitVnd,
     allCatalogProducts,
     cartItems,
+    showToast,
   } = useAppStore();
   const [qty, setQty] = useState(1);
+  const [buyNowConflictOpen, setBuyNowConflictOpen] = useState(false);
+  const [buyNowBusy, setBuyNowBusy] = useState(false);
+  const buyNowLockRef = useRef(false);
 
   const product = allCatalogProducts.find((p) => p.id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
+  const existingCartItem = product
+    ? cartItems.find((i) => i.product_id === product.id)
+    : undefined;
 
   if (!product) {
     return (
@@ -107,10 +119,69 @@ export default function ProductDetailScreen() {
 
   const attrs = Object.entries(product.attributes ?? {});
 
+  const navigateToSingleItemCheckout = (cartItemId: string) => {
+    setSelectedCartItemIds([cartItemId]);
+    router.push(`/checkout?items=${encodeURIComponent(cartItemId)}`);
+    setTimeout(() => {
+      buyNowLockRef.current = false;
+      setBuyNowBusy(false);
+    }, 500);
+  };
+
   const handleBuyNow = () => {
-    if (!product.in_stock) return;
-    addToCart(product, qty);
-    router.push(`/checkout?shopId=${product.shop_id}`);
+    if (!product.in_stock || buyNowLockRef.current) return;
+
+    if (existingCartItem) {
+      if (existingCartItem.quantity !== qty) {
+        setBuyNowConflictOpen(true);
+        return;
+      }
+      buyNowLockRef.current = true;
+      setBuyNowBusy(true);
+      navigateToSingleItemCheckout(existingCartItem.id);
+      return;
+    }
+
+    buyNowLockRef.current = true;
+    setBuyNowBusy(true);
+    const outcome = addToCart(product, qty);
+    if (outcome.ok && outcome.cartItemId) {
+      navigateToSingleItemCheckout(outcome.cartItemId);
+    } else {
+      buyNowLockRef.current = false;
+      setBuyNowBusy(false);
+    }
+  };
+
+  const handleBuyNowUseExisting = () => {
+    if (!existingCartItem || buyNowLockRef.current) return;
+    setBuyNowConflictOpen(false);
+    buyNowLockRef.current = true;
+    setBuyNowBusy(true);
+    navigateToSingleItemCheckout(existingCartItem.id);
+  };
+
+  const handleBuyNowReplaceQty = () => {
+    if (!existingCartItem || buyNowLockRef.current) return;
+    setBuyNowConflictOpen(false);
+    buyNowLockRef.current = true;
+    setBuyNowBusy(true);
+    const updated = setCartProductQty(product, qty);
+    if (updated.ok && updated.cartItemId) {
+      showToast(`Đã cập nhật số lượng sang ${updated.nextQty} để thanh toán`, 'info');
+      navigateToSingleItemCheckout(updated.cartItemId);
+    } else {
+      buyNowLockRef.current = false;
+      setBuyNowBusy(false);
+    }
+  };
+
+  const handleAskSimilarAi = () => {
+    setAiContext(product.id, null);
+    router.push({
+      pathname: '/(tabs)/ai',
+      params: { contextProductId: product.id },
+    });
   };
 
   return (
@@ -187,13 +258,13 @@ export default function ProductDetailScreen() {
             <Text style={styles.demoPriceNote}>Giá Demo · VAT tính ở Backend</Text>
           </View>
 
-          {withinBudget !== null && (
+          {withinBudget !== null && budgetLimitVnd !== null && (
             <View style={{ marginTop: 10 }}>
               <StatusBadge
                 label={
                   withinBudget
-                    ? `Trong ngân sách (≤ ${formatVND(budgetLimitVnd!)})`
-                    : `Vượt ngân sách (${formatVND(budgetLimitVnd!)})`
+                    ? `Trong ngân sách · Còn ${formatVND(budgetLimitVnd - price)}`
+                    : `Vượt ngân sách ${formatVND(price - budgetLimitVnd)}`
                 }
                 tone={withinBudget ? 'success' : 'warning'}
                 icon={withinBudget ? 'wallet-outline' : 'warning-outline'}
@@ -203,17 +274,45 @@ export default function ProductDetailScreen() {
 
           {/* Quantity Selector */}
           <View style={styles.actionMetaRow}>
-            <Text style={styles.qtyLabel}>Số lượng chọn mua</Text>
+            <View>
+              <Text style={styles.qtyLabel}>Số lượng chọn mua</Text>
+              {existingCartItem ? (
+                <Text style={styles.inCartHint}>
+                  Đang có {existingCartItem.quantity} trong giỏ hàng
+                </Text>
+              ) : null}
+            </View>
             <View style={styles.qtyBox}>
-              <TouchableOpacity onPress={() => setQty((q) => Math.max(1, q - 1))} style={styles.qtyBtn}>
+              <TouchableOpacity
+                onPress={() => setQty((q) => Math.max(1, q - 1))}
+                style={styles.qtyBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Giảm số lượng chọn mua"
+              >
                 <Ionicons name="remove" size={16} color={Palette.text} />
               </TouchableOpacity>
               <Text style={styles.qtyText}>{qty}</Text>
-              <TouchableOpacity onPress={() => setQty((q) => Math.min(10, q + 1))} style={styles.qtyBtn}>
+              <TouchableOpacity
+                onPress={() => setQty((q) => Math.min(10, q + 1))}
+                style={styles.qtyBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Tăng số lượng chọn mua"
+              >
                 <Ionicons name="add" size={16} color={Palette.text} />
               </TouchableOpacity>
             </View>
           </View>
+
+          <TouchableOpacity
+            onPress={handleAskSimilarAi}
+            style={styles.similarAiBtn}
+            accessibilityRole="button"
+            accessibilityLabel={`Tìm sản phẩm tương tự ${product.name} trong ngân sách`}
+          >
+            <Ionicons name="sparkles-outline" size={16} color={Palette.primary} />
+            <Text style={styles.similarAiText}>Tìm món tương tự trong ngân sách</Text>
+            <Ionicons name="chevron-forward" size={14} color={Palette.primary} />
+          </TouchableOpacity>
         </View>
 
         {/* Shop Card */}
@@ -332,14 +431,51 @@ export default function ProductDetailScreen() {
           style={{ flex: 1 }}
         />
         <AppButton
-          title={product.in_stock ? 'Mua ngay' : 'Hết hàng'}
+          title={product.in_stock ? (buyNowBusy ? 'Đang mở...' : 'Mua ngay') : 'Hết hàng'}
           variant="dark"
-          disabled={!product.in_stock}
+          disabled={!product.in_stock || buyNowBusy}
+          loading={buyNowBusy}
           icon="flash-outline"
           onPress={handleBuyNow}
           style={{ flex: 1 }}
         />
       </View>
+
+      {/* Buy Now Quantity Conflict Modal (prevents silently adding on top of existing cart qty) */}
+      <Modal
+        visible={buyNowConflictOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBuyNowConflictOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setBuyNowConflictOpen(false)} />
+          <View style={[styles.modalCard, Shadows.floating]}>
+            <Text style={styles.modalTitle}>Sản phẩm đã có trong giỏ hàng</Text>
+            <Text style={styles.modalDesc}>
+              &quot;{product.name}&quot; hiện đã có {existingCartItem?.quantity ?? 0} sản phẩm trong giỏ,
+              trong khi bạn đang chọn mua {qty}. Mua ngay chỉ thanh toán riêng sản phẩm này và giữ nguyên các món khác.
+            </Text>
+            <View style={{ gap: 8, marginTop: 14 }}>
+              <AppButton
+                title={`Dùng số đang có trong giỏ (${existingCartItem?.quantity ?? 1})`}
+                variant="secondary"
+                onPress={handleBuyNowUseExisting}
+              />
+              <AppButton
+                title={`Đổi sang số lượng mới (${qty})`}
+                variant="dark"
+                onPress={handleBuyNowReplaceQty}
+              />
+              <AppButton
+                title="Hủy"
+                variant="ghost"
+                onPress={() => setBuyNowConflictOpen(false)}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -443,6 +579,40 @@ const styles = StyleSheet.create({
     borderTopColor: Palette.surfaceMuted,
   },
   qtyLabel: { fontSize: 13, fontWeight: '600', color: Palette.textSecondary },
+  inCartHint: { fontSize: 11, fontWeight: '700', color: Palette.primary, marginTop: 2 },
+  similarAiBtn: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.primaryLight,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  similarAiText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '800',
+    color: Palette.primaryDark,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.52)',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.xxl,
+    padding: Spacing.xl,
+  },
+  modalTitle: { ...Typography.h2, color: Palette.text },
+  modalDesc: { ...Typography.body, color: Palette.textSecondary, marginTop: 8, lineHeight: 20 },
   qtyBox: {
     flexDirection: 'row',
     alignItems: 'center',

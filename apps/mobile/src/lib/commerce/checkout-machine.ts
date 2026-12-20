@@ -21,7 +21,56 @@ export type CheckoutFailureAction =
   | 'refresh_quote'
   | 'refresh_key'
   | 'adjust_cart'
+  | 'check_orders'
+  | 'reauth_same_account'
   | 'none';
+
+export const CHECKOUT_BACKOFF_SCHEDULE_MS = [2000, 4000, 8000] as const;
+export const MAX_AUTO_CHECKOUT_RETRIES = 3;
+
+export interface CheckoutQuoteSnapshot {
+  shopId: string;
+  cartItemIds: string[];
+  addressId: string;
+  paymentMethod: PaymentMethod;
+  items: {
+    cart_item_id: string;
+    product_name: string;
+    quantity: number;
+    unit_price: string;
+  }[];
+  totalAmount: string;
+  currency: string;
+  quoteToken: string;
+  expiresAtIso: string;
+  payloadDigest: string;
+}
+
+export function isQuoteValidForPayload(
+  quote: CheckoutQuoteSnapshot | null,
+  payloadDigest: string,
+  nowMs = Date.now()
+): boolean {
+  if (!quote) return false;
+  if (quote.payloadDigest !== payloadDigest) return false;
+  const expMs = Date.parse(quote.expiresAtIso);
+  return Number.isFinite(expMs) && expMs > nowMs;
+}
+
+/**
+ * Computes exact wait before next checkout reconciliation retry.
+ * Honors server `Retry-After` seconds strictly; falls back to repo backoff 2s / 4s / 8s.
+ */
+export function computeCheckoutRetryDelayMs(
+  retryAfterSeconds: number | null | undefined,
+  retryIndex: number
+): number {
+  if (typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+    return Math.ceil(retryAfterSeconds * 1000);
+  }
+  const idx = Math.max(0, Math.min(CHECKOUT_BACKOFF_SCHEDULE_MS.length - 1, retryIndex));
+  return CHECKOUT_BACKOFF_SCHEDULE_MS[idx];
+}
 
 export interface PendingCheckoutAttempt {
   ownerScope: string;
@@ -154,10 +203,11 @@ export function beginCheckoutAttempt(params: {
       };
     }
 
-    // If previous attempt failed with IDEMPOTENCY_CONFLICT or KEY_EXPIRED, force fresh key
+    // If previous attempt failed with IDEMPOTENCY_CONFLICT, KEY_EXPIRED or quote invalidation, force fresh key
     const mustRotateKey =
       prev.failureAction === 'refresh_key' ||
       prev.failureAction === 'refresh_quote' ||
+      prev.failureAction === 'check_orders' ||
       prev.state === 'succeeded' ||
       prev.payloadDigest !== params.payloadDigest;
 
@@ -228,17 +278,35 @@ export function resolveCheckoutOutcome(
     };
   }
 
-  if (outcome.status === 202) {
+  if (outcome.status === 202 || outcome.status === 429) {
     const waitSec = outcome.retryAfterSeconds ?? 2;
     return {
       ...attempt,
       state: 'processing_unknown',
-      lastHttpStatus: 202,
-      lastErrorCode: outcome.errorCode ?? 'PROCESSING',
+      lastHttpStatus: outcome.status,
+      lastErrorCode: outcome.errorCode ?? (outcome.status === 429 ? 'RATE_LIMITED' : 'PROCESSING'),
       retryAfterSeconds: waitSec,
-      errorTitle: '202 Processing — Đang xử lý giao dịch',
-      errorDetail: `Giữ nguyên mã giao dịch (${maskedKey}) và tải trọng cũ để thử lại sau ${waitSec} giây (chống tạo trùng đơn).`,
+      errorTitle:
+        outcome.status === 429
+          ? '429 Rate Limited — Tạm chờ đối soát'
+          : '202 Processing — Đang xử lý giao dịch',
+      errorDetail: `Giữ nguyên mã giao dịch (${maskedKey}) và tải trọng cũ để đối soát sau ${waitSec} giây (chống tạo trùng đơn).`,
       failureAction: 'retry_same_key',
+      updatedAtMs: now,
+    };
+  }
+
+  if (outcome.status === 401 || outcome.errorCode === 'UNAUTHENTICATED') {
+    return {
+      ...attempt,
+      state: 'processing_unknown',
+      lastHttpStatus: 401,
+      lastErrorCode: 'UNAUTHENTICATED',
+      retryAfterSeconds: null,
+      errorTitle: '401 Phiên đăng nhập hết hạn',
+      errorDetail:
+        'Vui lòng đăng nhập lại bằng ĐÚNG tài khoản đã đặt đơn để tiếp tục đối soát giao dịch này.',
+      failureAction: 'reauth_same_account',
       updatedAtMs: now,
     };
   }
@@ -248,18 +316,19 @@ export function resolveCheckoutOutcome(
     outcome.status === 0 ||
     outcome.errorCode === 'CHECKOUT_OUTCOME_UNKNOWN' ||
     outcome.errorCode === 'TIMEOUT' ||
-    outcome.errorCode === 'NETWORK_UNAVAILABLE'
+    outcome.errorCode === 'NETWORK_UNAVAILABLE' ||
+    outcome.errorCode === 'INVALID_RESPONSE'
   ) {
     return {
       ...attempt,
       state: 'processing_unknown',
       lastHttpStatus: outcome.status,
       lastErrorCode: outcome.errorCode ?? 'CHECKOUT_OUTCOME_UNKNOWN',
-      retryAfterSeconds: outcome.retryAfterSeconds ?? 3,
-      errorTitle: '503 / Gián đoạn mạng — Chưa rõ kết quả giao dịch',
+      retryAfterSeconds: outcome.retryAfterSeconds ?? null,
+      errorTitle: 'Chưa xác định kết quả đặt hàng',
       errorDetail:
         outcome.errorMessage ||
-        `Không thể xác nhận máy chủ đã tạo đơn hay chưa. Cần bấm Thử lại với đúng mã ${maskedKey} và không sửa giỏ hàng/địa chỉ.`,
+        `Không thể xác nhận máy chủ đã tạo đơn hay chưa. Giữ nguyên mã ${maskedKey} và tải trọng cũ để đối soát lại hoặc kiểm tra Lịch sử đơn.`,
       failureAction: 'retry_same_key',
       updatedAtMs: now,
     };
@@ -272,9 +341,10 @@ export function resolveCheckoutOutcome(
       lastHttpStatus: 410,
       lastErrorCode: 'IDEMPOTENCY_KEY_EXPIRED',
       retryAfterSeconds: null,
-      errorTitle: '410 Key Expired — Mã giao dịch đã hết hạn',
-      errorDetail: 'Phiên chờ idempotency đã hết hạn trên Backend. Vui lòng tạo báo giá và mã giao dịch mới.',
-      failureAction: 'refresh_key',
+      errorTitle: '410 Key Expired — Hết cửa sổ đối soát giao dịch',
+      errorDetail:
+        'Phiên đối soát đã hết hạn trên Backend. Vui lòng mở Lịch sử đơn kiểm tra trước khi xác nhận đặt đơn mới.',
+      failureAction: 'check_orders',
       updatedAtMs: now,
     };
   }
@@ -288,13 +358,14 @@ export function resolveCheckoutOutcome(
         lastHttpStatus: 409,
         lastErrorCode: code,
         retryAfterSeconds: null,
-        errorTitle: '409 IDEMPOTENCY_CONFLICT — Tải trọng giao dịch thay đổi',
-        errorDetail: 'Mã giao dịch cũ đã gắn với thông tin đơn khác. Vui lòng làm mới báo giá để tiếp tục.',
-        failureAction: 'refresh_key',
+        errorTitle: '409 IDEMPOTENCY_CONFLICT — Tải trọng giao dịch khác bản gốc',
+        errorDetail:
+          'Dừng gửi tự động. Hãy đối soát bản gốc hoặc mở Lịch sử đơn để kiểm tra, không tạo khóa mới đè lên giao dịch đang xung đột.',
+        failureAction: 'check_orders',
         updatedAtMs: now,
       };
     }
-    if (code === 'INSUFFICIENT_STOCK') {
+    if (code === 'INSUFFICIENT_STOCK' || code === 'STOCK_CHANGED') {
       return {
         ...attempt,
         state: 'failed',
@@ -309,15 +380,19 @@ export function resolveCheckoutOutcome(
         updatedAtMs: now,
       };
     }
-    if (code === 'PRICE_CHANGED') {
+    if (code === 'PRICE_CHANGED' || code === 'CART_CHANGED') {
       return {
         ...attempt,
         state: 'failed',
         lastHttpStatus: 409,
         lastErrorCode: code,
         retryAfterSeconds: null,
-        errorTitle: '409 PRICE_CHANGED — Giá sản phẩm đã cập nhật',
-        errorDetail: 'Giá Backend đã thay đổi so với lúc mở trang. Vui lòng lấy báo giá mới trước khi đặt đơn.',
+        errorTitle:
+          code === 'CART_CHANGED'
+            ? '409 CART_CHANGED — Giỏ hàng đã thay đổi'
+            : '409 PRICE_CHANGED — Giá sản phẩm đã cập nhật',
+        errorDetail:
+          'Giá hoặc số lượng trên máy chủ đã thay đổi. Vui lòng tải lại báo giá mới và xác nhận lại.',
         failureAction: 'refresh_quote',
         updatedAtMs: now,
       };
@@ -403,4 +478,108 @@ export async function clearPendingCheckoutAttempt(
   shopId: string
 ): Promise<void> {
   await storage.remove(getPendingStorageKey(ownerScope, shopId));
+}
+
+export interface CheckoutConfirmCallResult {
+  ok: boolean;
+  status: number;
+  state?: 'succeeded' | 'processing';
+  orderId?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  retryAfterSec?: number | null;
+}
+
+/**
+ * Pure deterministic checkout confirmation coordinator (API Design v1.0 Section 7.1 + C03/C04/C05):
+ * - Reuses the EXACT idempotencyKey and payload (including quote_token) across retries
+ * - Honors `Retry-After` strictly (or 2s / 4s / 8s backoff, max 3 automatic retries)
+ * - Stops immediately if unmounted/aborted or account/ownerScope changes mid-flight
+ */
+export async function runCheckoutConfirmationLoop(params: {
+  attempt: PendingCheckoutAttempt;
+  expectedOwnerScope: string;
+  getCurrentOwnerScope: () => string;
+  confirmCall: (idempotencyKey: string, retryIndex: number) => Promise<CheckoutConfirmCallResult>;
+  sleep: (ms: number) => Promise<void>;
+  maxAutoRetries?: number;
+  isCancelled?: () => boolean;
+  onAttemptUpdate?: (next: PendingCheckoutAttempt) => void;
+}): Promise<{
+  finalAttempt: PendingCheckoutAttempt;
+  attemptsExecuted: number;
+  waitedDelaysMs: number[];
+  abortedOrAccountChanged: boolean;
+}> {
+  const maxRetries = params.maxAutoRetries ?? MAX_AUTO_CHECKOUT_RETRIES;
+  let current = params.attempt;
+  let attemptsExecuted = 0;
+  const waitedDelaysMs: number[] = [];
+
+  for (let retryIdx = 0; retryIdx <= maxRetries; retryIdx += 1) {
+    if (params.isCancelled?.() || params.getCurrentOwnerScope() !== params.expectedOwnerScope) {
+      return {
+        finalAttempt: current,
+        attemptsExecuted,
+        waitedDelaysMs,
+        abortedOrAccountChanged: true,
+      };
+    }
+
+    attemptsExecuted += 1;
+    const res = await params.confirmCall(current.idempotencyKey, retryIdx);
+
+    if (params.isCancelled?.() || params.getCurrentOwnerScope() !== params.expectedOwnerScope) {
+      return {
+        finalAttempt: current,
+        attemptsExecuted,
+        waitedDelaysMs,
+        abortedOrAccountChanged: true,
+      };
+    }
+
+    const isSucceeded = res.ok && res.status === 200 && res.state === 'succeeded' && Boolean(res.orderId);
+    const isCreated = res.ok && res.status === 201 && Boolean(res.orderId);
+    const isProcessing202 = res.status === 202 || (res.ok && res.state === 'processing');
+
+    const next = resolveCheckoutOutcome(current, {
+      ok: isSucceeded || isCreated,
+      status: isProcessing202 ? 202 : res.status,
+      orderId: res.orderId,
+      errorCode: res.errorCode ?? (isProcessing202 ? 'PROCESSING' : undefined),
+      errorMessage: res.errorMessage,
+      retryAfterSeconds: res.retryAfterSec ?? null,
+    });
+    current = next;
+    params.onAttemptUpdate?.(next);
+
+    if (next.state === 'succeeded' || next.state === 'failed') {
+      return {
+        finalAttempt: next,
+        attemptsExecuted,
+        waitedDelaysMs,
+        abortedOrAccountChanged: false,
+      };
+    }
+
+    if (next.failureAction !== 'retry_same_key' || retryIdx >= maxRetries) {
+      return {
+        finalAttempt: next,
+        attemptsExecuted,
+        waitedDelaysMs,
+        abortedOrAccountChanged: false,
+      };
+    }
+
+    const waitMs = computeCheckoutRetryDelayMs(next.retryAfterSeconds, retryIdx);
+    waitedDelaysMs.push(waitMs);
+    await params.sleep(waitMs);
+  }
+
+  return {
+    finalAttempt: current,
+    attemptsExecuted,
+    waitedDelaysMs,
+    abortedOrAccountChanged: false,
+  };
 }

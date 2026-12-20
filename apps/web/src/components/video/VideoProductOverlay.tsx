@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { ProductCard } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import { useToast } from '@/components/ui/Toast';
-import { mockApi } from '@/lib/mocks';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 
 interface VideoProductOverlayProps {
   products: ProductCard[];
@@ -20,26 +20,28 @@ export default function VideoProductOverlay({
 }: VideoProductOverlayProps) {
   const [addingId, setAddingId] = useState<string | null>(null);
   const { addToast } = useToast();
+  const { addToCart } = useWebCommerce();
 
   if (products.length === 0) return null;
 
   const primary = products[0];
 
-  const handleQuickAdd = async (e: React.MouseEvent, product: ProductCard) => {
+  const handleQuickAdd = (e: React.MouseEvent, product: ProductCard) => {
     e.preventDefault();
     e.stopPropagation();
     if (!product.in_stock || addingId) return;
 
     setAddingId(product.id);
-    try {
-      await mockApi.putCart({ product_id: product.id, quantity: 1 });
-      onProductClick?.(product);
-      addToast(`Đã thêm "${product.name}" vào giỏ hàng`, 'success');
-    } catch {
-      addToast('Không thể thêm vào giỏ hàng', 'error');
-    } finally {
-      setAddingId(null);
+    const outcome = addToCart(product, 1);
+    onProductClick?.(product);
+    if (outcome.ok) {
+      addToast(`Đã thêm "${product.name}" vào giỏ hàng (${outcome.nextQty} trong giỏ)`, 'success');
+    } else if (outcome.reason === 'LIMIT_REACHED') {
+      addToast(`"${product.name}" đã đạt giới hạn tối đa 10 sản phẩm trong giỏ.`, 'warning');
+    } else {
+      addToast('Không thể thêm sản phẩm này vào giỏ hàng.', 'error');
     }
+    setTimeout(() => setAddingId(null), 250);
   };
 
   return (
@@ -56,6 +58,7 @@ export default function VideoProductOverlay({
       {/* Info */}
       <div className="min-w-0 flex-1">
         <button
+          type="button"
           onClick={onOpenSheet}
           className="text-left w-full group"
         >
@@ -79,6 +82,7 @@ export default function VideoProductOverlay({
       <div className="flex items-center gap-1.5 shrink-0">
         {primary.in_stock ? (
           <button
+            type="button"
             onClick={(e) => handleQuickAdd(e, primary)}
             disabled={addingId === primary.id}
             className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition disabled:opacity-60"
@@ -91,6 +95,7 @@ export default function VideoProductOverlay({
           </span>
         )}
         <button
+          type="button"
           onClick={onOpenSheet}
           aria-label="Xem tất cả sản phẩm trong video"
           className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"

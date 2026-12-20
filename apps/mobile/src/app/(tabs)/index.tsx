@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
   StyleSheet,
   RefreshControl,
   useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -16,6 +18,7 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { getClaimsForVideo } from '@/lib/recommendation-engine';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
+import { filterAndRankProducts } from '@/lib/commerce/search-filter';
 import { useAppStore } from '@/features/store/app-store';
 import {
   DemoBanner,
@@ -29,13 +32,31 @@ import { formatVND, formatDurationMs } from '@/lib/utils';
 
 export default function HomeScreen() {
   const { width, fontScale } = useWindowDimensions();
-  const { addToCart, recommendations, showToast, orders, catalogProducts, catalogVideos } =
-    useAppStore();
+  const {
+    addToCart,
+    recommendations,
+    showToast,
+    orders,
+    catalogProducts,
+    catalogVideos,
+    homeFilterState,
+    updateHomeFilterState,
+    resetHomeFilterState,
+  } = useAppStore();
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCat, setSelectedCat] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'popular' | 'price_asc' | 'price_desc'>('popular');
   const [refreshing, setRefreshing] = useState(false);
+  const [priceFilterOpen, setPriceFilterOpen] = useState(
+    Boolean(homeFilterState.minPrice || homeFilterState.maxPrice)
+  );
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const restoredScrollRef = useRef(false);
+
+  const searchQuery = homeFilterState.query;
+  const selectedCat = homeFilterState.categoryId;
+  const sortBy = homeFilterState.sortBy;
+  const inStockOnly = homeFilterState.inStockOnly;
+  const minPrice = homeFilterState.minPrice;
+  const maxPrice = homeFilterState.maxPrice;
 
   const isNarrow = width < 360;
   const useSingleColumn = (width < 340 && fontScale >= 1.25) || fontScale >= 1.45;
@@ -43,37 +64,89 @@ export default function HomeScreen() {
     ? width - Spacing.lg * 2
     : (width - Spacing.lg * 2 - Spacing.md) / 2;
 
-  const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    let list = catalogProducts.filter((p) => {
-      if (selectedCat !== 'all' && p.category_id !== selectedCat) return false;
-      if (q && !p.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-
-    if (sortBy === 'price_asc') {
-      list = [...list].sort((a, b) => Number(a.price_amount) - Number(b.price_amount));
-    } else if (sortBy === 'price_desc') {
-      list = [...list].sort((a, b) => Number(b.price_amount) - Number(a.price_amount));
+  useEffect(() => {
+    if (!restoredScrollRef.current && homeFilterState.scrollY > 0) {
+      restoredScrollRef.current = true;
+      const y = homeFilterState.scrollY;
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ y, animated: false });
+      }, 40);
     }
-    return list;
-  }, [catalogProducts, searchQuery, selectedCat, sortBy]);
+  }, [homeFilterState.scrollY]);
+
+  const searchResult = useMemo(
+    () =>
+      filterAndRankProducts(catalogProducts, {
+        query: searchQuery,
+        categoryId: selectedCat,
+        minPriceRaw: minPrice,
+        maxPriceRaw: maxPrice,
+        inStockOnly,
+        sortBy,
+      }),
+    [catalogProducts, searchQuery, selectedCat, minPrice, maxPrice, inStockOnly, sortBy]
+  );
+
+  const filteredProducts = searchResult.items;
+  const priceError = searchResult.priceValidation.errorMessage;
+
+  const activeFilterChips = useMemo(() => {
+    const chips: { id: string; label: string; onRemove: () => void }[] = [];
+    if (searchQuery.trim()) {
+      chips.push({
+        id: 'q',
+        label: `Từ khóa: "${searchQuery.trim()}"`,
+        onRemove: () => updateHomeFilterState({ query: '' }),
+      });
+    }
+    if (selectedCat !== 'all') {
+      const catName = MOCK_CATEGORIES.find((c) => c.id === selectedCat)?.name ?? selectedCat;
+      chips.push({
+        id: 'cat',
+        label: `Danh mục: ${catName}`,
+        onRemove: () => updateHomeFilterState({ categoryId: 'all' }),
+      });
+    }
+    if (inStockOnly) {
+      chips.push({
+        id: 'stock',
+        label: 'Chỉ còn hàng',
+        onRemove: () => updateHomeFilterState({ inStockOnly: false }),
+      });
+    }
+    if (minPrice.trim() || maxPrice.trim()) {
+      chips.push({
+        id: 'price',
+        label: `Giá: ${minPrice ? formatVND(minPrice) : '0 ₫'} – ${maxPrice ? formatVND(maxPrice) : '∞'}`,
+        onRemove: () => updateHomeFilterState({ minPrice: '', maxPrice: '' }),
+      });
+    }
+    return chips;
+  }, [searchQuery, selectedCat, inStockOnly, minPrice, maxPrice, updateHomeFilterState]);
+
+  const handleScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = Math.max(0, Math.round(e.nativeEvent.contentOffset.y));
+    if (Math.abs(y - homeFilterState.scrollY) > 12) {
+      updateHomeFilterState({ scrollY: y });
+    }
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
-      showToast('Đã làm mới danh mục Demo', 'info');
-    }, 450);
+    setRefreshing(false);
+    showToast('Đã đồng bộ lại danh mục Demo', 'info');
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <DemoBanner />
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        onScrollEndDrag={handleScrollEnd}
+        onMomentumScrollEnd={handleScrollEnd}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Palette.primary} />}
       >
         {/* Clean Responsive Brand Header (safe on 320px width & large fonts) */}
@@ -125,14 +198,20 @@ export default function HomeScreen() {
           <Ionicons name="search-outline" size={18} color={Palette.muted} />
           <TextInput
             value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Tìm tai nghe, đồng hồ, đèn học..."
+            onChangeText={(text) => updateHomeFilterState({ query: text })}
+            placeholder="Tìm ao thun, dong ho, tai nghe..."
             placeholderTextColor={Palette.muted}
             style={styles.searchInput}
             returnKeyType="search"
+            accessibilityLabel="Tìm kiếm sản phẩm tiếng Việt có hoặc không dấu"
           />
           {searchQuery.length > 0 ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
+            <TouchableOpacity
+              onPress={() => updateHomeFilterState({ query: '' })}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Xóa từ khóa tìm kiếm"
+            >
               <Ionicons name="close-circle" size={18} color={Palette.muted} />
             </TouchableOpacity>
           ) : (
@@ -146,7 +225,7 @@ export default function HomeScreen() {
         {/* Compact Category Navigation Near Top */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
           <TouchableOpacity
-            onPress={() => setSelectedCat('all')}
+            onPress={() => updateHomeFilterState({ categoryId: 'all' })}
             style={[styles.catPill, selectedCat === 'all' && styles.catPillActive]}
           >
             <Text style={[styles.catText, selectedCat === 'all' && styles.catTextActive]}>Tất cả</Text>
@@ -156,7 +235,7 @@ export default function HomeScreen() {
             return (
               <TouchableOpacity
                 key={c.id}
-                onPress={() => setSelectedCat(c.id)}
+                onPress={() => updateHomeFilterState({ categoryId: c.id })}
                 style={[styles.catPill, active && styles.catPillActive]}
               >
                 <Text style={[styles.catText, active && styles.catTextActive]}>{c.name}</Text>
@@ -249,7 +328,7 @@ export default function HomeScreen() {
           })}
         </ScrollView>
 
-        {/* Product Grid Header & Sort */}
+        {/* Product Grid Header & Sort + Filters */}
         <SectionHeader
           title="Sản phẩm nổi bật"
           subtitle={`${filteredProducts.length} sản phẩm`}
@@ -258,13 +337,13 @@ export default function HomeScreen() {
         />
         <View style={styles.sortRow}>
           {[
-            { id: 'popular' as const, label: 'Phổ biến', icon: 'flame-outline' as const },
+            { id: 'default' as const, label: 'Mặc định', icon: 'apps-outline' as const },
             { id: 'price_asc' as const, label: 'Giá tăng dần', icon: 'trending-up-outline' as const },
             { id: 'price_desc' as const, label: 'Giá giảm dần', icon: 'trending-down-outline' as const },
           ].map((s) => (
             <TouchableOpacity
               key={s.id}
-              onPress={() => setSortBy(s.id)}
+              onPress={() => updateHomeFilterState({ sortBy: s.id })}
               style={[styles.sortPill, sortBy === s.id && styles.sortPillActive]}
             >
               <Ionicons
@@ -275,20 +354,104 @@ export default function HomeScreen() {
               <Text style={[styles.sortText, sortBy === s.id && styles.sortTextActive]}>{s.label}</Text>
             </TouchableOpacity>
           ))}
+          <TouchableOpacity
+            onPress={() => updateHomeFilterState({ inStockOnly: !inStockOnly })}
+            style={[styles.sortPill, inStockOnly && styles.sortPillActive]}
+          >
+            <Ionicons
+              name={inStockOnly ? 'checkmark-circle' : 'cube-outline'}
+              size={12}
+              color={inStockOnly ? Palette.primaryDark : Palette.muted}
+            />
+            <Text style={[styles.sortText, inStockOnly && styles.sortTextActive]}>Còn hàng</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setPriceFilterOpen((v) => !v)}
+            style={[styles.sortPill, (priceFilterOpen || Boolean(minPrice || maxPrice)) && styles.sortPillActive]}
+          >
+            <Ionicons
+              name="pricetag-outline"
+              size={12}
+              color={priceFilterOpen || Boolean(minPrice || maxPrice) ? Palette.primaryDark : Palette.muted}
+            />
+            <Text
+              style={[
+                styles.sortText,
+                (priceFilterOpen || Boolean(minPrice || maxPrice)) && styles.sortTextActive,
+              ]}
+            >
+              Khoảng giá
+            </Text>
+          </TouchableOpacity>
         </View>
+
+        {priceFilterOpen && (
+          <View style={[styles.priceFilterBox, Shadows.card]}>
+            <View style={styles.priceInputRow}>
+              <TextInput
+                value={minPrice}
+                onChangeText={(t) => updateHomeFilterState({ minPrice: t.replace(/[^\d]/g, '') })}
+                placeholder="Giá từ (VND)"
+                placeholderTextColor={Palette.muted}
+                keyboardType="numeric"
+                style={styles.priceInput}
+              />
+              <Text style={{ color: Palette.muted, fontWeight: '700' }}>–</Text>
+              <TextInput
+                value={maxPrice}
+                onChangeText={(t) => updateHomeFilterState({ maxPrice: t.replace(/[^\d]/g, '') })}
+                placeholder="Đến (VND)"
+                placeholderTextColor={Palette.muted}
+                keyboardType="numeric"
+                style={styles.priceInput}
+              />
+            </View>
+            {priceError ? <Text style={styles.priceErrorText}>{priceError}</Text> : null}
+          </View>
+        )}
+
+        {activeFilterChips.length > 0 && (
+          <View style={styles.activeChipsWrap}>
+            {activeFilterChips.map((chip) => (
+              <TouchableOpacity
+                key={chip.id}
+                onPress={chip.onRemove}
+                style={styles.activeChip}
+                accessibilityRole="button"
+                accessibilityLabel={`Xóa bộ lọc ${chip.label}`}
+              >
+                <Text style={styles.activeChipText}>{chip.label}</Text>
+                <Ionicons name="close" size={12} color={Palette.primaryDark} />
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity onPress={resetHomeFilterState} style={styles.clearAllChip}>
+              <Text style={styles.clearAllText}>Xóa hết</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Two-column Studio Product Grid */}
         {filteredProducts.length === 0 ? (
-          <EmptyStateView
-            icon="search-outline"
-            title="Không tìm thấy sản phẩm"
-            description="Hãy thử từ khóa khác hoặc đặt lại bộ lọc danh mục."
-            actionLabel="Xem tất cả"
-            onAction={() => {
-              setSearchQuery('');
-              setSelectedCat('all');
-            }}
-          />
+          <View style={{ gap: 10 }}>
+            <EmptyStateView
+              icon="search-outline"
+              title="Không tìm thấy sản phẩm"
+              description={
+                priceError
+                  ? priceError
+                  : 'Thử điều chỉnh từ khóa, khoảng giá hoặc chuyển sang hỏi Trợ lý AI.'
+              }
+              actionLabel="Xóa bộ lọc"
+              onAction={resetHomeFilterState}
+            />
+            <TouchableOpacity
+              onPress={() => router.push('/(tabs)/ai')}
+              style={styles.zeroAiFallback}
+            >
+              <Ionicons name="sparkles-outline" size={15} color={Palette.primaryDark} />
+              <Text style={styles.zeroAiFallbackText}>Hỏi Trợ lý AI tìm giúp sản phẩm →</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
           <View style={styles.grid}>
             {filteredProducts.map((p) => {
@@ -544,6 +707,52 @@ const styles = StyleSheet.create({
   sortPillActive: { backgroundColor: Palette.primaryLight, borderColor: '#C7D2FE' },
   sortText: { fontSize: 11, fontWeight: '600', color: Palette.muted },
   sortTextActive: { color: Palette.primaryDark, fontWeight: '700' },
+  priceFilterBox: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+    padding: 10,
+    gap: 6,
+  },
+  priceInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  priceInput: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radius.md,
+    paddingHorizontal: 10,
+    fontSize: 12,
+    color: Palette.text,
+    backgroundColor: Palette.background,
+  },
+  priceErrorText: { fontSize: 11, fontWeight: '700', color: Palette.rose },
+  activeChipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  activeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.primaryLight,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  activeChipText: { fontSize: 11, fontWeight: '700', color: Palette.primaryDark },
+  clearAllChip: { paddingHorizontal: 8, paddingVertical: 5 },
+  clearAllText: { fontSize: 11, fontWeight: '800', color: Palette.rose },
+  zeroAiFallback: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: Radius.lg,
+    backgroundColor: Palette.primaryLight,
+  },
+  zeroAiFallbackText: { fontSize: 12, fontWeight: '800', color: Palette.primaryDark },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
   recStrip: { gap: Spacing.md, paddingRight: 4 },
   recCard: {

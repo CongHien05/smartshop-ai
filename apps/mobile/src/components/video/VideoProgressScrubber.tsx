@@ -20,6 +20,7 @@ interface VideoProgressScrubberProps {
   onScrubStart: () => void;
   onScrubChange: (sec: number) => void;
   onScrubEnd: (sec: number) => void;
+  onScrubCancel?: () => void;
   onSeekToMarker: (sec: number, claim: TrustLensClaim) => void;
 }
 
@@ -32,16 +33,20 @@ export default function VideoProgressScrubber({
   onScrubStart,
   onScrubChange,
   onScrubEnd,
+  onScrubCancel,
   onSeekToMarker,
 }: VideoProgressScrubberProps) {
   const [trackWidth, setTrackWidth] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [previewSec, setPreviewSec] = useState(0);
   const trackWidthRef = useRef(0);
   const scrubSecRef = useRef(currentTimeSec);
   const startPointRef = useRef<{ x: number; y: number } | null>(null);
+  const canScrub = Number.isFinite(durationSec) && durationSec > 0;
 
   const resolveSecAtX = (locationX: number) => {
     const w = trackWidthRef.current;
-    if (w <= 0 || durationSec <= 0) return 0;
+    if (w <= 0 || !canScrub) return 0;
     const ratio = Math.max(0, Math.min(1, locationX / w));
     return Math.round(ratio * durationSec * 10) / 10;
   };
@@ -55,59 +60,86 @@ export default function VideoProgressScrubber({
   };
 
   const handleGrant = (e: GestureResponderEvent) => {
+    if (!canScrub) return;
+    setDragging(true);
     onScrubStart();
     startPointRef.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
     const sec = resolveSecAtX(e.nativeEvent.locationX);
     scrubSecRef.current = sec;
+    setPreviewSec(sec);
     onScrubChange(sec);
   };
 
   const handleMove = (e: GestureResponderEvent) => {
+    if (!canScrub) return;
     const sec = resolveSecAtX(e.nativeEvent.locationX);
     scrubSecRef.current = sec;
+    setPreviewSec(sec);
     onScrubChange(sec);
   };
 
-  const handleEnd = () => {
+  const handleRelease = () => {
     startPointRef.current = null;
+    setDragging(false);
+    if (!canScrub) return;
     onScrubEnd(scrubSecRef.current);
   };
 
-  const progressRatio =
-    durationSec > 0 ? Math.max(0, Math.min(1, currentTimeSec / durationSec)) : 0;
+  const handleTerminate = () => {
+    startPointRef.current = null;
+    setDragging(false);
+    if (onScrubCancel) {
+      onScrubCancel();
+    } else if (canScrub) {
+      onScrubEnd(scrubSecRef.current);
+    }
+  };
+
+  const shownSec = dragging ? previewSec : currentTimeSec;
+  const progressRatio = canScrub ? Math.max(0, Math.min(1, shownSec / durationSec)) : 0;
 
   return (
-    <View style={styles.progressWrap}>
-      <View
-        style={styles.touchArea}
-        onLayout={handleLayout}
-        onStartShouldSetResponder={() => true}
-        onMoveShouldSetResponder={(e) => {
-          const st = startPointRef.current;
-          if (!st) return false;
-          const dx = Math.abs(e.nativeEvent.pageX - st.x);
-          const dy = Math.abs(e.nativeEvent.pageY - st.y);
-          return dx > dy && dx > 4;
-        }}
-        onResponderTerminationRequest={() => false}
-        onResponderGrant={handleGrant}
-        onResponderMove={handleMove}
-        onResponderRelease={handleEnd}
-        onResponderTerminate={handleEnd}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={`Thanh tua video ${formatTimestampMmSs(currentTimeSec)} trên ${formatTimestampMmSs(durationSec)}`}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={(e) => {
-          const step = Math.max(1, Math.round(durationSec * 0.1));
-          const next =
-            e.nativeEvent.actionName === 'increment'
-              ? Math.min(durationSec, currentTimeSec + step)
-              : Math.max(0, currentTimeSec - step);
-          onScrubEnd(next);
-        }}
-        testID="video-progress-scrubber"
-      >
+    <View style={styles.progressOuter}>
+      {dragging && canScrub && (
+        <View style={styles.scrubPreviewPill} pointerEvents="none">
+          <Text style={styles.scrubPreviewText}>
+            Tua tới {formatTimestampMmSs(previewSec)} / {formatTimestampMmSs(durationSec)}
+          </Text>
+        </View>
+      )}
+      <View style={styles.progressWrap}>
+        <View
+          style={styles.touchArea}
+          onLayout={handleLayout}
+          onStartShouldSetResponder={() => canScrub}
+          onMoveShouldSetResponder={(e) => {
+            if (!canScrub) return false;
+            const st = startPointRef.current;
+            if (!st) return false;
+            const dx = Math.abs(e.nativeEvent.pageX - st.x);
+            const dy = Math.abs(e.nativeEvent.pageY - st.y);
+            return dx > dy && dx > 4;
+          }}
+          onResponderTerminationRequest={() => false}
+          onResponderGrant={handleGrant}
+          onResponderMove={handleMove}
+          onResponderRelease={handleRelease}
+          onResponderTerminate={handleTerminate}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`Thanh tua video ${formatTimestampMmSs(shownSec)} trên ${canScrub ? formatTimestampMmSs(durationSec) : 'chưa rõ thời lượng'}`}
+          accessibilityActions={canScrub ? [{ name: 'increment' }, { name: 'decrement' }] : []}
+          onAccessibilityAction={(e) => {
+            if (!canScrub) return;
+            const step = Math.max(1, Math.round(durationSec * 0.1));
+            const next =
+              e.nativeEvent.actionName === 'increment'
+                ? Math.min(durationSec, currentTimeSec + step)
+                : Math.max(0, currentTimeSec - step);
+            onScrubEnd(next);
+          }}
+          testID="video-progress-scrubber"
+        >
         <View style={styles.progressTrack}>
           <View
             style={[
@@ -153,13 +185,33 @@ export default function VideoProgressScrubber({
 
       <Text style={styles.timeText} numberOfLines={1}>
         {isBuffering ? 'Đệm... ' : ''}
-        {formatTimestampMmSs(currentTimeSec)} / {formatTimestampMmSs(durationSec)}
+        {formatTimestampMmSs(shownSec)} / {canScrub ? formatTimestampMmSs(durationSec) : '--:--'}
       </Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  progressOuter: {
+    position: 'relative',
+  },
+  scrubPreviewPill: {
+    alignSelf: 'center',
+    backgroundColor: 'rgba(11,16,28,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+    marginBottom: 4,
+  },
+  scrubPreviewText: {
+    color: Palette.white,
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
   progressWrap: {
     flexDirection: 'row',
     alignItems: 'center',

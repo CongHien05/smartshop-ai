@@ -67,10 +67,14 @@ export default function OrdersListScreen() {
         ) : (
           filteredOrders.map((order) => {
             const shop = MOCK_SHOPS.find((s) => s.id === order.shop_id);
-            const firstItem = order.items[0];
+            const firstItem = Array.isArray(order.items) ? order.items[0] : undefined;
             const firstProd = firstItem
               ? allCatalogProducts.find((p) => p.id === firstItem.product_id)
               : undefined;
+            const summaryLine =
+              Array.isArray(order.items) && order.items.length > 0
+                ? order.items.map((i) => `${i.quantity}x ${i.product_name}`).join(', ')
+                : `Thanh toán: ${order.payment_method === 'demo_cod' ? 'COD (Demo)' : 'Trả trước (Demo)'}`;
             const tone =
               order.status === 'delivered'
                 ? 'success'
@@ -106,7 +110,7 @@ export default function OrdersListScreen() {
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={styles.orderId}>Mã đơn #{order.id}</Text>
                     <Text style={styles.items} numberOfLines={2}>
-                      {order.items.map((i) => `${i.quantity}x ${i.product_name}`).join(', ')}
+                      {summaryLine}
                     </Text>
                   </View>
                 </View>

@@ -13,11 +13,11 @@ import VideoEvidencePanel from './VideoEvidencePanel';
 import TrustLensPanel from './TrustLensPanel';
 import {
   recordVideoSignal,
-  toggleComparisonProduct,
 } from '@/lib/recommendation-demo-engine';
 import { getEvidenceForVideo, type VideoEvidenceMarker } from '@/lib/v3-fixtures';
 import { getTrustLensClaimsForVideo, type TrustLensClaim } from '@/lib/trustlens-claims';
 import { useToast } from '@/components/ui/Toast';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 
 interface VideoFeedItemProps {
   video: VideoCard;
@@ -45,6 +45,7 @@ export default function VideoFeedItem({
   const [activeClaimId, setActiveClaimId] = useState<string | null>(null);
   const [urlError, setUrlError] = useState(false);
   const { addToast } = useToast();
+  const { toggleCompareId } = useWebCommerce();
   const lastReportedSecRef = useRef<number>(0);
 
   const evidenceMarkers = getEvidenceForVideo(video.id);
@@ -163,6 +164,7 @@ export default function VideoFeedItem({
           <VideoPlayer
             src={playbackUrl}
             isActive={isActive}
+            isModalOpen={sheetOpen || evidenceOpen || trustLensOpen}
             seekRequest={seekRequest}
             markers={evidenceMarkers}
             onSelectMarker={(m) => setActiveMarkerId(m.id)}
@@ -202,7 +204,7 @@ export default function VideoFeedItem({
               <button
                 type="button"
                 onClick={() => {
-                  const res = toggleComparisonProduct(products[0].id);
+                  const res = toggleCompareId(products[0].id);
                   if (res.limitReached) {
                     addToast('Tối đa 4 sản phẩm trong danh sách so sánh.', 'warning');
                   } else {
@@ -291,6 +293,7 @@ export default function VideoFeedItem({
       <ProductBottomSheet
         isOpen={sheetOpen}
         onClose={() => setSheetOpen(false)}
+        videoId={video.id}
         products={products}
         shopName={shop?.name}
         onProductClick={handleProductClick}

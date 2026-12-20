@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, Modal, Pressable, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
+import { parseVndInteger } from '@/lib/commerce/cart-logic';
 import type { OrderStatus } from '@/lib/types';
 import { AppButton, StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
 
@@ -19,8 +20,9 @@ const ORDER_STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon
 
 export default function OrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { orders, cancelOrder, addToCart, showToast, allCatalogProducts, cartItems } =
+  const { orders, cancelOrder, addToCart, showToast, allCatalogProducts, catalogProducts, cartItems } =
     useAppStore();
+  const [reorderPreviewOpen, setReorderPreviewOpen] = useState(false);
   const order = orders.find((o) => o.id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
@@ -28,21 +30,42 @@ export default function OrderDetailScreen() {
     ? ORDER_STEPS.findIndex((s) => s.key === order.status)
     : -1;
 
-  const handleReorder = () => {
+  const reorderReviewRows = useMemo(() => {
+    if (!order) return [];
+    return order.items.map((item) => {
+      const visibleProd = catalogProducts.find((p) => p.id === item.product_id);
+      const oldPrice = parseVndInteger(item.unit_price);
+      const currentPrice = visibleProd ? parseVndInteger(visibleProd.price_amount) : null;
+      const available = Boolean(visibleProd && visibleProd.in_stock);
+      const priceDelta = currentPrice !== null ? currentPrice - oldPrice : 0;
+      return {
+        item,
+        visibleProd,
+        available,
+        oldPrice,
+        currentPrice,
+        priceDelta,
+      };
+    });
+  }, [order, catalogProducts]);
+
+  const validReorderRows = reorderReviewRows.filter((r) => r.available && r.visibleProd);
+
+  const handleConfirmReorder = () => {
     if (!order) return;
     let added = 0;
-    for (const item of order.items) {
-      const prod = allCatalogProducts.find((p) => p.id === item.product_id);
-      if (prod && prod.in_stock) {
-        addToCart(prod, item.quantity);
-        added += 1;
+    for (const row of validReorderRows) {
+      if (row.visibleProd) {
+        const res = addToCart(row.visibleProd, row.item.quantity);
+        if (res.ok) added += 1;
       }
     }
+    setReorderPreviewOpen(false);
     if (added > 0) {
-      showToast(`Đã thêm ${added} sản phẩm vào giỏ hàng`, 'success');
+      showToast(`Đã thêm ${added} sản phẩm còn hàng vào giỏ theo giá hiện tại`, 'success');
       router.push('/(tabs)/cart');
     } else {
-      showToast('Sản phẩm trong đơn hiện không còn hàng trong Demo', 'warning');
+      showToast('Không thể thêm sản phẩm nào vào giỏ hàng', 'warning');
     }
   };
 
@@ -165,7 +188,7 @@ export default function OrderDetailScreen() {
                 title="Mua lại đơn này"
                 variant="dark"
                 icon="refresh-outline"
-                onPress={handleReorder}
+                onPress={() => setReorderPreviewOpen(true)}
                 style={{ flex: 1 }}
               />
               {order.status === 'pending' && (
@@ -180,6 +203,70 @@ export default function OrderDetailScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Reorder Review Modal (checks current availability & price changes before adding to cart) */}
+      <Modal
+        visible={reorderPreviewOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setReorderPreviewOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setReorderPreviewOpen(false)} />
+          <View style={[styles.modalCard, Shadows.floating]}>
+            <Text style={styles.modalTitle}>Kiểm tra giá &amp; tồn kho trước khi mua lại</Text>
+            <Text style={styles.modalSub}>
+              Đơn cũ không tự biến thành đơn mới — chỉ các sản phẩm còn bán mới được thêm vào giỏ theo giá hiện tại.
+            </Text>
+            <View style={{ gap: 10, marginVertical: 14 }}>
+              {reorderReviewRows.map((row) => (
+                <View key={row.item.product_id} style={styles.reorderRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.itemName} numberOfLines={1}>
+                      {row.item.product_name} (SL: {row.item.quantity})
+                    </Text>
+                    {row.available && row.currentPrice !== null ? (
+                      <Text style={styles.reorderPriceText}>
+                        Giá hiện tại: {formatVND(row.currentPrice)}
+                        {row.priceDelta !== 0
+                          ? ` (${row.priceDelta > 0 ? `+${formatVND(row.priceDelta)}` : `-${formatVND(Math.abs(row.priceDelta))}`} so với đơn cũ)`
+                          : ' · Không đổi'}
+                      </Text>
+                    ) : (
+                      <Text style={styles.reorderUnavailText}>
+                        Sản phẩm đã hết hàng hoặc ngừng bán — sẽ bỏ qua
+                      </Text>
+                    )}
+                  </View>
+                  <StatusBadge
+                    label={row.available ? 'Hợp lệ' : 'Bỏ qua'}
+                    tone={row.available ? 'success' : 'error'}
+                  />
+                </View>
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <AppButton
+                title="Đóng"
+                variant="outline"
+                onPress={() => setReorderPreviewOpen(false)}
+                style={{ flex: 1 }}
+              />
+              <AppButton
+                title={
+                  validReorderRows.length > 0
+                    ? `Thêm ${validReorderRows.length} món vào giỏ`
+                    : 'Không có món hợp lệ'
+                }
+                variant="dark"
+                disabled={validReorderRows.length === 0}
+                onPress={handleConfirmReorder}
+                style={{ flex: 1.4 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -286,4 +373,29 @@ const styles = StyleSheet.create({
   },
   totalLabel: { ...Typography.h3, color: Palette.text },
   totalValue: { fontSize: 19, fontWeight: '900', color: Palette.obsidian },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.52)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: Palette.surface,
+    borderTopLeftRadius: Radius.xxl,
+    borderTopRightRadius: Radius.xxl,
+    padding: Spacing.xl,
+  },
+  modalTitle: { ...Typography.h2, color: Palette.text },
+  modalSub: { fontSize: 12, color: Palette.textSecondary, marginTop: 4, lineHeight: 17 },
+  reorderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.background,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+  },
+  reorderPriceText: { fontSize: 11, color: Palette.primaryDark, fontWeight: '700', marginTop: 2 },
+  reorderUnavailText: { fontSize: 11, color: Palette.rose, fontWeight: '700', marginTop: 2 },
 });

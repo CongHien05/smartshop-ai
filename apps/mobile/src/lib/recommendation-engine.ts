@@ -20,6 +20,8 @@ import {
   getProductEvidenceBreakdown,
   normalizeClaimAgainstVideo,
 } from './evidence/evidence-repository';
+import { parseVndInteger } from './commerce/cart-logic';
+import { normalizeVietnameseText } from './commerce/search-filter';
 
 export interface VideoSignal {
   videoId: string;
@@ -375,27 +377,33 @@ export function buildDemoAiAnswer(
   budgetLimitVnd: number | null,
   catalog: ProductDetail[] = MOCK_PRODUCTS
 ): AiAnswer {
-  const q = question.toLowerCase().trim();
+  const qNorm = normalizeVietnameseText(question);
   let maxPrice = budgetLimitVnd;
-  const kMatch = q.match(/dưới\s+(\d+)\s*k/);
-  const trMatch = q.match(/dưới\s+(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/);
+  const kMatch = qNorm.match(/(?:duoi|<=?)\s*(\d+)\s*k/);
+  const trMatch = qNorm.match(/(?:duoi|<=?)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|trieu)/);
   if (kMatch) maxPrice = Number(kMatch[1]) * 1000;
   else if (trMatch) maxPrice = Math.round(Number(trMatch[1].replace(',', '.')) * 1_000_000);
 
-  const tokens = q
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+  const stopWords = new Set([
+    'duoi', 'cho', 'toi', 'can', 'tim', 'mua', 'san', 'pham', 'gia', 'trieu', 're', 'hon', 'tuong', 'tu', 'trong', 'ngan', 'sach',
+  ]);
+  const tokens = qNorm
     .split(/\s+/)
-    .filter((t) => t.length >= 2 && !['dưới', 'cho', 'tôi', 'cần', 'tìm', 'mua', 'sản', 'phẩm', 'giá', 'triệu'].includes(t));
+    .filter((t) => t.length >= 2 && !stopWords.has(t) && !/^\d+k?$/.test(t));
 
-  const hits = catalog.filter((p) => p.in_stock)
+  const hits = catalog
+    .filter((p) => p.in_stock)
     .map((p) => {
-      const txt = searchText(p);
+      const txt = normalizeVietnameseText(searchText(p));
       const count = tokens.reduce((s, tk) => (txt.includes(tk) ? s + 1 : s), 0);
-      const okPrice = maxPrice === null || Number(p.price_amount) <= maxPrice;
+      const okPrice = maxPrice === null || parseVndInteger(p.price_amount) <= maxPrice;
       return { p, count, okPrice };
     })
     .filter((x) => (tokens.length > 0 ? x.count > 0 : true) && x.okPrice)
-    .sort((a, b) => b.count - a.count || Number(a.p.price_amount) - Number(b.p.price_amount));
+    .sort(
+      (a, b) =>
+        b.count - a.count || parseVndInteger(a.p.price_amount) - parseVndInteger(b.p.price_amount)
+    );
 
   if (hits.length === 0) {
     return {
@@ -414,6 +422,7 @@ export function buildDemoAiAnswer(
       price_amount: p.price_amount,
       currency: 'VND',
       in_stock: p.in_stock,
+      product_path: `/product/${p.id}`,
     })),
   };
 }
@@ -545,7 +554,40 @@ export function planMobileShoppingMission(params: {
   };
 }
 
-// ---- Smart Compare (2-4 Products) ----
+// ---- Smart Compare (2-4 Products, T02 Truthful VND Delta & Diff-Only Support) ----
+
+const COMPARE_SPEC_LABELS: Record<string, string> = {
+  brand: 'Thương hiệu',
+  anc: 'Chống ồn ANC',
+  bluetooth: 'Bluetooth',
+  battery: 'Thời lượng pin',
+  material: 'Chất liệu',
+  fit: 'Kiểu dáng',
+  sizes: 'Kích cỡ',
+  display: 'Màn hình',
+  waterproof: 'Kháng nước',
+  sole: 'Đế giày',
+  weight: 'Trọng lượng',
+  capacity: 'Dung tích',
+  laptop: 'Ngăn laptop',
+  power: 'Công suất',
+  modes: 'Chế độ sáng',
+  usb: 'Cổng USB',
+  rotation: 'Góc xoay',
+  megapixels: 'Độ phân giải',
+  zoom: 'Thu phóng',
+  video: 'Quay video',
+  adjustable: 'Điều chỉnh',
+  stretch: 'Độ co giãn',
+  pockets: 'Túi chứa',
+};
+
+export interface AlignedCompareAttributeRow {
+  key: string;
+  label: string;
+  values: string[];
+  differs: boolean;
+}
 
 export function analyzeMobileComparison(
   productIds: string[],
@@ -563,37 +605,104 @@ export function analyzeMobileComparison(
     const brand = typeof p.attributes?.brand === 'string' ? p.attributes.brand : 'Chưa có thông tin';
     const breakdown = getProductEvidenceBreakdown(p.id);
     const claims = breakdown.claims;
-    const withinBudget = budgetLimitVnd ? Number(p.price_amount) <= budgetLimitVnd : null;
+    const priceVnd = parseVndInteger(p.price_amount);
+    const hasBudget = budgetLimitVnd !== null && budgetLimitVnd > 0;
+    const withinBudget = hasBudget ? priceVnd <= budgetLimitVnd : null;
+    const budgetDeltaVnd = hasBudget ? budgetLimitVnd - priceVnd : null;
+    const budgetDeltaLabel = !hasBudget
+      ? 'Chưa đặt ngân sách'
+      : budgetDeltaVnd! >= 0
+      ? `Còn ${budgetDeltaVnd!.toLocaleString('vi-VN')} ₫`
+      : `Vượt ${Math.abs(budgetDeltaVnd!).toLocaleString('vi-VN')} ₫`;
+
     const missing: string[] = [];
     if (brand === 'Chưa có thông tin') missing.push('Thương hiệu');
     if (breakdown.visualSupportedCount === 0) missing.push('Chưa có video xác thực hình ảnh thực tế');
     if (breakdown.contradictedCount > 0) missing.push(`${breakdown.contradictedCount} điểm mâu thuẫn Seller vs Catalog`);
-    return { product: p, cat, shop, brand, claims, breakdown, withinBudget, missing };
+
+    return {
+      product: p,
+      cat,
+      shop,
+      brand,
+      claims,
+      breakdown,
+      withinBudget,
+      budgetDeltaVnd,
+      budgetDeltaLabel,
+      missing,
+    };
   });
 
+  const distinctCategories = new Set(items.map((i) => i.product.category_id));
+  const isCrossCategory = distinctCategories.size > 1;
+
+  const alignedAttributeRows: AlignedCompareAttributeRow[] = [];
+  if (items.length >= 2 && !isCrossCategory) {
+    const allKeys = Array.from(
+      new Set(items.flatMap((i) => Object.keys(i.product.attributes ?? {})))
+    );
+    for (const key of allKeys) {
+      const values = items.map((i) => {
+        const raw = i.product.attributes?.[key];
+        if (raw === undefined || raw === null || raw === '') return 'Chưa có thông tin';
+        return Array.isArray(raw) ? raw.join(', ') : String(raw);
+      });
+      const differs = new Set(values).size > 1;
+      alignedAttributeRows.push({
+        key,
+        label: COMPARE_SPEC_LABELS[key] ?? key,
+        values,
+        differs,
+      });
+    }
+  }
+
   if (items.length < 2) {
-    return { items, bestBudget: null, bestEvidence: null, note: 'Chọn ít nhất 2 sản phẩm để so sánh.' };
+    return {
+      items,
+      bestBudget: null,
+      bestEvidence: null,
+      isCrossCategory: false,
+      alignedAttributeRows: [],
+      note: 'Chọn ít nhất 2 sản phẩm từ Shop hoặc Video để bắt đầu đối chiếu.',
+    };
   }
 
   const inStock = items.filter((i) => i.product.in_stock);
   const pool = inStock.length > 0 ? inStock : items;
-  const bestBudget = [...pool].sort((a, b) => Number(a.product.price_amount) - Number(b.product.price_amount))[0];
+  const bestBudget = [...pool].sort(
+    (a, b) => parseVndInteger(a.product.price_amount) - parseVndInteger(b.product.price_amount)
+  )[0];
   const bestEvidence = [...pool].sort(
     (a, b) => b.breakdown.evidenceScore - a.breakdown.evidenceScore
   )[0];
 
+  if (isCrossCategory) {
+    return {
+      items,
+      bestBudget: bestBudget.product,
+      bestEvidence: bestEvidence.product,
+      isCrossCategory: true,
+      alignedAttributeRows: [],
+      note: `Bạn đang so sánh sản phẩm khác danh mục (${Array.from(new Set(items.map((i) => i.cat))).join(' vs ')}). Chỉ đối chiếu giá, tồn kho, chênh lệch ngân sách và nguồn bằng chứng — không kết luận một món tốt hơn toàn diện.`,
+    };
+  }
+
   const evidenceTag =
     bestEvidence.breakdown.visualSupportedCount > 0
-      ? 'có bằng chứng video tốt hơn'
-      : 'có thông số Catalog đối chiếu tốt hơn (chưa có clip quay sản phẩm thật)';
+      ? 'có nhiều bằng chứng video xác thực hơn'
+      : 'có nhiều thông số Catalog đối chiếu hơn (chưa có clip quay sản phẩm thật)';
 
   return {
     items,
     bestBudget: bestBudget.product,
     bestEvidence: bestEvidence.product,
+    isCrossCategory: false,
+    alignedAttributeRows,
     note:
       bestBudget.product.id === bestEvidence.product.id
-        ? `${bestBudget.product.name} vừa có giá tốt nhất vừa ${evidenceTag}.`
+        ? `${bestBudget.product.name} vừa tiết kiệm chi phí nhất vừa ${evidenceTag}.`
         : `${bestEvidence.product.name} ${evidenceTag}, trong khi ${bestBudget.product.name} tiết kiệm chi phí hơn.`,
   };
 }

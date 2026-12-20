@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DEMO_MODE } from '@/lib/mocks';
 import { MOCK_CUSTOMER_PROFILE } from '@/lib/mocks';
 import { getInitials } from '@/lib/utils';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 
 // ---- Icons ----
 
@@ -181,7 +182,15 @@ function UserMenu() {
 
 // ---- Mobile Menu ----
 
-function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
+function MobileMenu({
+  open,
+  onClose,
+  totalCartQty,
+}: {
+  open: boolean;
+  onClose: () => void;
+  totalCartQty: number;
+}) {
   const pathname = usePathname();
 
   useEffect(() => { onClose(); }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -203,7 +212,14 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Link href="/ngan-sach" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Ngân sách (Budget Guardian)</Link>
         <Link href="/ai-lab" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>AI Evaluation Lab</Link>
         <div className="border-t border-slate-100 pt-2 mt-2 space-y-1">
-          <Link href="/gio-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Giỏ hàng</Link>
+          <Link href="/gio-hang" className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>
+            <span>Giỏ hàng</span>
+            {totalCartQty > 0 && (
+              <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                {totalCartQty}
+              </span>
+            )}
+          </Link>
           <Link href="/don-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Đơn hàng</Link>
         </div>
       </div>
@@ -216,6 +232,7 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
 export default function Header() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
+  const { totalCartQty, compareIds } = useWebCommerce();
 
   // Hide full header on portal pages (seller/admin use their own sidebar)
   const isPortal = pathname.startsWith('/seller') || pathname.startsWith('/admin');
@@ -270,8 +287,13 @@ export default function Header() {
               <Link href="/video" className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                 <VideoIcon /> Video
               </Link>
-              <Link href="/so-sanh" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
-                So sánh
+              <Link href="/so-sanh" className="inline-flex items-center gap-1.5 px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                <span>So sánh</span>
+                {compareIds.length > 0 && (
+                  <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                    {compareIds.length}
+                  </span>
+                )}
               </Link>
               <Link href="/intent-pilot" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                 IntentPilot
@@ -290,8 +312,12 @@ export default function Header() {
             {/* Right actions */}
             <div className="flex items-center gap-2 ml-auto lg:ml-2">
               {/* Cart */}
-              <Link href="/gio-hang" aria-label="Giỏ hàng (3 sản phẩm)" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition">
-                <CartIcon count={3} />
+              <Link
+                href="/gio-hang"
+                aria-label={`Giỏ hàng (${totalCartQty} sản phẩm)`}
+                className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition"
+              >
+                <CartIcon count={totalCartQty} />
               </Link>
 
               {/* User */}
@@ -318,7 +344,7 @@ export default function Header() {
           </div>
         </div>
 
-        <MobileMenu open={mobileOpen} onClose={() => setMobileOpen(false)} />
+        <MobileMenu open={mobileOpen} onClose={() => setMobileOpen(false)} totalCartQty={totalCartQty} />
       </header>
     </>
   );

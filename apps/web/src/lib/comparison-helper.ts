@@ -19,11 +19,20 @@ export interface ComparedProductRow {
   evidenceMarkers: VideoEvidenceMarker[];
   matchedRequirements: string[];
   budgetFitLabel: string;
+  budgetDeltaVnd: number | null;
   isWithinBudget: boolean | null;
   missingFields: string[];
 }
 
+export interface AlignedWebCompareAttribute {
+  key: string;
+  values: string[];
+  differs: boolean;
+}
+
 export interface ComparisonDecisionSummary {
+  isCrossCategory: boolean;
+  alignedAttributes: AlignedWebCompareAttribute[];
   bestForRequirements: {
     productId: string;
     productName: string;
@@ -76,16 +85,17 @@ export function buildComparisonAnalysis(params: {
       return opt ? opt.keywords.some((kw) => searchText.includes(kw)) : false;
     });
 
-    const price = Number(product.price_amount);
+    const price = Math.round(Number(product.price_amount));
     let budgetFitLabel = 'Chưa đặt ngân sách';
     let isWithinBudget: boolean | null = null;
+    let budgetDeltaVnd: number | null = null;
     if (params.budgetLimitVnd !== null && params.budgetLimitVnd > 0) {
+      budgetDeltaVnd = params.budgetLimitVnd - price;
       if (price <= params.budgetLimitVnd) {
-        budgetFitLabel = 'Phù hợp ngân sách';
+        budgetFitLabel = `Còn ${budgetDeltaVnd.toLocaleString('vi-VN')} ₫`;
         isWithinBudget = true;
       } else {
-        const diff = price - params.budgetLimitVnd;
-        budgetFitLabel = `Vượt ${diff.toLocaleString('vi-VN')} ₫`;
+        budgetFitLabel = `Vượt ${Math.abs(budgetDeltaVnd).toLocaleString('vi-VN')} ₫`;
         isWithinBudget = false;
       }
     }
@@ -105,16 +115,33 @@ export function buildComparisonAnalysis(params: {
       evidenceMarkers,
       matchedRequirements,
       budgetFitLabel,
+      budgetDeltaVnd,
       isWithinBudget,
       missingFields,
     };
   });
+
+  const isCrossCategory = new Set(rows.map((r) => r.product.category_id)).size > 1;
+  const alignedAttributes: AlignedWebCompareAttribute[] = [];
+  if (rows.length >= 2 && !isCrossCategory) {
+    const keys = Array.from(new Set(rows.flatMap((r) => Object.keys(r.product.attributes ?? {}))));
+    for (const key of keys) {
+      const values = rows.map((r) => {
+        const raw = r.product.attributes?.[key];
+        if (raw === undefined || raw === null || raw === '') return 'Chưa có thông tin';
+        return Array.isArray(raw) ? raw.join(', ') : String(raw);
+      });
+      alignedAttributes.push({ key, values, differs: new Set(values).size > 1 });
+    }
+  }
 
   // Build deterministic "AI-assisted decision"
   if (rows.length < 2) {
     return {
       rows,
       decision: {
+        isCrossCategory: false,
+        alignedAttributes: [],
         bestForRequirements: null,
         bestForBudget: null,
         tradeOffs: [],
@@ -199,14 +226,18 @@ export function buildComparisonAnalysis(params: {
   return {
     rows,
     decision: {
-      bestForRequirements: {
-        productId: bestReq.product.id,
-        productName: bestReq.product.name,
-        reason:
-          params.requirements.length > 0
-            ? `Khớp ${bestReq.matchedRequirements.length}/${params.requirements.length} tiêu chí và có ${bestReq.evidenceMarkers.length} mốc bằng chứng video.`
-            : `Còn hàng, có ${bestReq.evidenceMarkers.length} mốc bằng chứng video và mức giá hợp lý.`,
-      },
+      isCrossCategory,
+      alignedAttributes,
+      bestForRequirements: isCrossCategory
+        ? null
+        : {
+            productId: bestReq.product.id,
+            productName: bestReq.product.name,
+            reason:
+              params.requirements.length > 0
+                ? `Khớp ${bestReq.matchedRequirements.length}/${params.requirements.length} tiêu chí và có ${bestReq.evidenceMarkers.length} mốc bằng chứng video.`
+                : `Còn hàng, có ${bestReq.evidenceMarkers.length} mốc bằng chứng video và mức giá hợp lý.`,
+          },
       bestForBudget: {
         productId: bestBudget.product.id,
         productName: bestBudget.product.name,

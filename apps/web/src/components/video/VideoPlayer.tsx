@@ -2,11 +2,13 @@
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { formatTimestampMmSs, type VideoEvidenceMarker } from '@/lib/v3-fixtures';
+import { shouldIgnoreVideoHotkeyTarget } from '@/lib/commerce-store';
 
 interface VideoPlayerProps {
   src: string;
   poster?: string;
   isActive: boolean;
+  isModalOpen?: boolean;
   seekRequest?: { seconds: number; nonce: number } | null;
   markers?: VideoEvidenceMarker[];
   onSelectMarker?: (marker: VideoEvidenceMarker) => void;
@@ -21,6 +23,7 @@ export default function VideoPlayer({
   src,
   poster,
   isActive,
+  isModalOpen = false,
   seekRequest,
   markers = [],
   onSelectMarker,
@@ -42,12 +45,12 @@ export default function VideoPlayer({
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout>>(null);
   const [userPaused, setUserPaused] = useState(false);
 
-  // Auto-play / pause based on visibility
+  // Auto-play / pause based on visibility, modal state, and browser tab visibility (W03)
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
-    if (isActive && !userPaused) {
+    if (isActive && !isModalOpen && !userPaused && document.visibilityState === 'visible') {
       video.play().catch(() => {
         // Autoplay denied — keep muted and try again
         video.muted = true;
@@ -60,7 +63,18 @@ export default function VideoPlayer({
     } else {
       video.pause();
     }
-  }, [isActive, userPaused]);
+  }, [isActive, isModalOpen, userPaused]);
+
+  // Immediately pause audio/video when tab is hidden
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') {
+        videoRef.current?.pause();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   // Video event handlers
   const handlePlay = useCallback(() => {
@@ -173,37 +187,44 @@ export default function VideoPlayer({
     }
   }, [playing]);
 
-  // Keyboard controls
+  // Keyboard controls (W03: never hijack Space/Enter on focused buttons, links, inputs, or while dialog open)
   useEffect(() => {
     if (!isActive) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const target = e.target as HTMLElement | null;
+      const dialogPresent = Boolean(isModalOpen || document.querySelector('[role="dialog"]'));
+      if (shouldIgnoreVideoHotkeyTarget(target, dialogPresent)) return;
 
       switch (e.key) {
         case ' ':
         case 'k':
+        case 'K':
           e.preventDefault();
           togglePlay();
           break;
         case 'm':
+        case 'M':
           e.preventDefault();
           toggleMute();
           break;
         case 'ArrowLeft':
           e.preventDefault();
-          if (videoRef.current) videoRef.current.currentTime -= 5;
+          if (videoRef.current) videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 5);
           break;
         case 'ArrowRight':
           e.preventDefault();
-          if (videoRef.current) videoRef.current.currentTime += 5;
+          if (videoRef.current) {
+            const maxDur = videoRef.current.duration || Infinity;
+            videoRef.current.currentTime = Math.min(maxDur, videoRef.current.currentTime + 5);
+          }
           break;
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isActive, togglePlay, toggleMute]);
+  }, [isActive, isModalOpen, togglePlay, toggleMute]);
 
   // Cleanup
   useEffect(() => {

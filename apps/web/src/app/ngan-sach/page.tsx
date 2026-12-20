@@ -4,8 +4,9 @@ import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_CATEGORIES, MOCK_PRODUCTS, MOCK_CART, MOCK_SHOPS } from '@/lib/mocks';
+import { MOCK_CATEGORIES, MOCK_PRODUCTS, MOCK_SHOPS } from '@/lib/mocks';
 import { formatVND, calculateSelectionTotal } from '@/lib/utils';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 import {
   getUserPreferences,
   setBudgetConfig,
@@ -24,6 +25,7 @@ export default function BudgetGuardianPage() {
   const [mustHave, setMustHave] = useState<string[]>([]);
   const [optionalReqs, setOptionalReqs] = useState<string[]>([]);
   const { addToast } = useToast();
+  const { cartItems } = useWebCommerce();
 
   useEffect(() => {
     const sync = () => {
@@ -44,13 +46,13 @@ export default function BudgetGuardianPage() {
     return Number.isFinite(n) && n > 0 ? n : null;
   }, [budgetInput]);
 
-  // Estimate current cart total from Demo cart + group by Seller
-  const cartTotal = useMemo(() => calculateSelectionTotal(MOCK_CART.items), []);
+  // Estimate current cart total from unified WebCommerceProvider cart + group by Seller
+  const cartTotal = useMemo(() => calculateSelectionTotal(cartItems), [cartItems]);
   const cartOverBudget = parsedBudget !== null && cartTotal > parsedBudget;
 
   const cartBySeller = useMemo(() => {
     const groups = new Map<string, { shopName: string; total: number; itemCount: number }>();
-    for (const item of MOCK_CART.items) {
+    for (const item of cartItems) {
       if (!item.product) continue;
       const shop = MOCK_SHOPS.find((s) => s.id === item.shop_id);
       const prev = groups.get(item.shop_id) ?? {
@@ -63,7 +65,7 @@ export default function BudgetGuardianPage() {
       groups.set(item.shop_id, prev);
     }
     return Array.from(groups.entries()).map(([shopId, info]) => ({ shopId, ...info }));
-  }, []);
+  }, [cartItems]);
 
   // Apply changes to recommendation engine
   const handleApply = () => {
@@ -110,7 +112,7 @@ export default function BudgetGuardianPage() {
       reason: string;
     }> = [];
 
-    for (const item of MOCK_CART.items) {
+    for (const item of cartItems) {
       if (!item.product) continue;
       const itemPrice = Number(item.product.price_amount);
       if (itemPrice <= parsedBudget && !cartOverBudget) continue;
@@ -140,7 +142,7 @@ export default function BudgetGuardianPage() {
       }
     }
     return results;
-  }, [parsedBudget, cartOverBudget]);
+  }, [parsedBudget, cartOverBudget, cartItems]);
 
   // Live recommendations preview
   const recommendedPreview = useMemo(() => getRecommendedProducts(4), [

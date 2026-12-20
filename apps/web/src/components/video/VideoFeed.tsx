@@ -6,6 +6,8 @@ import type { VideoCard } from '@/lib/types';
 import { MOCK_SHOPS } from '@/lib/mocks';
 import VideoFeedItem from './VideoFeedItem';
 import RecommendedProducts from './RecommendedProducts';
+import { shouldIgnoreVideoHotkeyTarget } from '@/lib/commerce-store';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 
 interface VideoFeedProps {
   videos: VideoCard[];
@@ -20,6 +22,7 @@ export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [isTabVisible, setIsTabVisible] = useState(true);
   const [mobileRecOpen, setMobileRecOpen] = useState(false);
+  const { totalCartQty } = useWebCommerce();
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
@@ -77,10 +80,11 @@ export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
     [videos.length]
   );
 
-  // Keyboard navigation (ArrowUp / ArrowDown)
+  // Keyboard navigation (ArrowUp / ArrowDown) — blocked while dialogs/interactive controls have focus
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const dialogPresent = Boolean(mobileRecOpen || document.querySelector('[role="dialog"]'));
+      if (shouldIgnoreVideoHotkeyTarget(e.target as HTMLElement | null, dialogPresent)) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         scrollToIndex(activeIndex + 1);
@@ -91,7 +95,7 @@ export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, scrollToIndex]);
+  }, [activeIndex, mobileRecOpen, scrollToIndex]);
 
   if (videos.length === 0) {
     return (
@@ -195,6 +199,11 @@ export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
               </svg>
               <span>Giỏ hàng</span>
+              {totalCartQty > 0 && (
+                <span className="ml-auto rounded-full bg-indigo-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                  {totalCartQty}
+                </span>
+              )}
             </Link>
             <Link
               href="/tai-khoan"
@@ -308,7 +317,7 @@ export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
             AI
           </Link>
           <Link href="/gio-hang" className="text-[11px] text-white/70 hover:text-white font-medium px-2 py-1">
-            Giỏ hàng
+            Giỏ hàng{totalCartQty > 0 ? ` (${totalCartQty})` : ''}
           </Link>
           <Link href="/tai-khoan" className="text-[11px] text-white/70 hover:text-white font-medium px-2 py-1">
             Tài khoản

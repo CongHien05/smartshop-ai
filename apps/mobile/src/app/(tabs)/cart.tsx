@@ -12,12 +12,25 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
-import { calculateCartSummary, groupCartItemsBySeller } from '@/lib/commerce/cart-logic';
+import {
+  calculateCartSummary,
+  groupCartItemsBySeller,
+  parseVndInteger,
+} from '@/lib/commerce/cart-logic';
 import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 
 export default function CartScreen() {
-  const { cartItems, updateCartQty, removeCartItem, budgetLimitVnd } = useAppStore();
+  const {
+    cartItems,
+    updateCartQty,
+    removeCartItem,
+    selectedCartItemIds,
+    toggleSelectCartItem,
+    selectAvailableItemsInShop,
+    setSelectedCartItemIds,
+    budgetLimitVnd,
+  } = useAppStore();
 
   const sellerGroups = useMemo(
     () =>
@@ -109,116 +122,221 @@ export default function CartScreen() {
             onAction={() => router.push('/(tabs)')}
           />
         ) : (
-          sellerGroups.map((group) => (
-            <View key={group.shopId} style={[styles.shopCard, Shadows.card]}>
-              <View style={styles.shopHeader}>
-                <TouchableOpacity
-                  onPress={() => router.push(`/shop/${group.shopId}`)}
-                  style={styles.shopTitleWrap}
-                >
-                  <View style={styles.shopMiniAvatar}>
-                    <Text style={styles.shopMiniAvatarText}>{group.shopName.charAt(0)}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.shopTitle} numberOfLines={1}>
-                      {group.shopName}
-                    </Text>
-                    <Text style={styles.shopSubCount}>{group.itemQtyCount} sản phẩm</Text>
-                  </View>
-                </TouchableOpacity>
-                <StatusBadge label="1 Seller / 1 Đơn" tone="indigo" />
-              </View>
+          sellerGroups.map((group) => {
+            const availableInGroup = group.items.filter(
+              (i) => i.availability === 'available' && i.product?.in_stock
+            );
+            const selectedInGroup = availableInGroup.filter((i) =>
+              selectedCartItemIds.includes(i.id)
+            );
+            const allAvailableSelected =
+              availableInGroup.length > 0 && selectedInGroup.length === availableInGroup.length;
+            const selectedSubtotal = selectedInGroup.reduce(
+              (sum, i) => sum + parseVndInteger(i.product?.price_amount) * i.quantity,
+              0
+            );
+            const unavailableCount = group.items.length - availableInGroup.length;
 
-              <View style={{ gap: 12 }}>
-                {group.items.map((item) => (
-                  <View key={item.id} style={styles.itemRow}>
-                    <TouchableOpacity
-                      onPress={() => item.product && router.push(`/product/${item.product.id}`)}
-                    >
-                      <ProductVisual
-                        productId={item.product_id}
-                        categoryId={item.product?.category_id ?? 'cat-01'}
-                        size={64}
-                        iconSize={28}
-                        borderRadius={Radius.lg}
-                      />
-                    </TouchableOpacity>
-
+            return (
+              <View key={group.shopId} style={[styles.shopCard, Shadows.card]}>
+                <View style={styles.shopHeader}>
+                  <TouchableOpacity
+                    onPress={() => router.push(`/shop/${group.shopId}`)}
+                    style={styles.shopTitleWrap}
+                  >
+                    <View style={styles.shopMiniAvatar}>
+                      <Text style={styles.shopMiniAvatarText}>{group.shopName.charAt(0)}</Text>
+                    </View>
                     <View style={{ flex: 1 }}>
-                      <TouchableOpacity
-                        onPress={() => item.product && router.push(`/product/${item.product.id}`)}
-                      >
-                        <Text style={styles.itemName} numberOfLines={2}>
-                          {item.product?.name ?? 'Sản phẩm không còn khả dụng'}
-                        </Text>
-                      </TouchableOpacity>
-                      <Text style={styles.itemPrice}>
-                        {item.product ? formatVND(item.product.price_amount) : '—'}
+                      <Text style={styles.shopTitle} numberOfLines={1}>
+                        {group.shopName}
                       </Text>
-                      {item.availability !== 'available' && (
-                        <View style={{ marginTop: 4 }}>
-                          <StatusBadge
-                            label={item.availability === 'out_of_stock' ? 'Hết hàng' : 'Ngừng bán'}
-                            tone="error"
-                            icon="alert-circle"
-                          />
-                        </View>
-                      )}
+                      <Text style={styles.shopSubCount}>
+                        {group.itemQtyCount} sản phẩm
+                        {unavailableCount > 0 ? ` · ${unavailableCount} tạm ngừng` : ''}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => selectAvailableItemsInShop(group.shopId)}
+                    disabled={availableInGroup.length === 0}
+                    style={[
+                      styles.selectShopPill,
+                      allAvailableSelected && styles.selectShopPillActive,
+                      availableInGroup.length === 0 && { opacity: 0.45 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      allAvailableSelected
+                        ? `Bỏ chọn tất cả sản phẩm của ${group.shopName}`
+                        : `Chọn tất cả sản phẩm còn hàng của ${group.shopName}`
+                    }
+                  >
+                    <Ionicons
+                      name={allAvailableSelected ? 'checkbox' : 'square-outline'}
+                      size={14}
+                      color={allAvailableSelected ? Palette.white : Palette.primary}
+                    />
+                    <Text
+                      style={[
+                        styles.selectShopText,
+                        allAvailableSelected && { color: Palette.white },
+                      ]}
+                    >
+                      {allAvailableSelected
+                        ? 'Đã chọn hết'
+                        : `Chọn còn hàng (${availableInGroup.length})`}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
-                      <View style={styles.qtyActions}>
-                        <View style={styles.qtyBox}>
-                          <TouchableOpacity
-                            onPress={() => updateCartQty(item.id, item.quantity - 1)}
-                            hitSlop={4}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Giảm số lượng ${item.product?.name ?? 'sản phẩm'}`}
-                            style={styles.qtyBtn}
-                          >
-                            <Ionicons name="remove" size={16} color={Palette.text} />
-                          </TouchableOpacity>
-                          <Text style={styles.qtyText}>{item.quantity}</Text>
-                          <TouchableOpacity
-                            onPress={() => updateCartQty(item.id, item.quantity + 1)}
-                            hitSlop={4}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Tăng số lượng ${item.product?.name ?? 'sản phẩm'}`}
-                            style={styles.qtyBtn}
-                          >
-                            <Ionicons name="add" size={16} color={Palette.text} />
-                          </TouchableOpacity>
-                        </View>
+                <View style={{ gap: 12 }}>
+                  {group.items.map((item) => {
+                    const isAvailable = item.availability === 'available' && Boolean(item.product?.in_stock);
+                    const isChecked = isAvailable && selectedCartItemIds.includes(item.id);
+                    const unitVnd = parseVndInteger(item.product?.price_amount);
+                    return (
+                      <View
+                        key={item.id}
+                        style={[styles.itemRow, !isAvailable && styles.itemRowUnavailable]}
+                      >
+                        <TouchableOpacity
+                          onPress={() => toggleSelectCartItem(item.id)}
+                          disabled={!isAvailable}
+                          style={[styles.checkboxBtn, !isAvailable && { opacity: 0.35 }]}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: isChecked, disabled: !isAvailable }}
+                          accessibilityLabel={`Chọn ${item.product?.name ?? 'sản phẩm'} để thanh toán`}
+                        >
+                          <Ionicons
+                            name={isChecked ? 'checkbox' : 'square-outline'}
+                            size={22}
+                            color={isChecked ? Palette.primary : Palette.muted}
+                          />
+                        </TouchableOpacity>
 
                         <TouchableOpacity
-                          onPress={() => removeCartItem(item.id)}
-                          hitSlop={4}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Xóa ${item.product?.name ?? 'sản phẩm'} khỏi giỏ`}
-                          style={styles.deleteBtn}
+                          onPress={() => item.product && router.push(`/product/${item.product.id}`)}
                         >
-                          <Ionicons name="trash-outline" size={18} color={Palette.rose} />
+                          <ProductVisual
+                            productId={item.product_id}
+                            categoryId={item.product?.category_id ?? 'cat-01'}
+                            size={60}
+                            iconSize={26}
+                            borderRadius={Radius.lg}
+                          />
                         </TouchableOpacity>
-                      </View>
-                    </View>
-                  </View>
-                ))}
-              </View>
 
-              <View style={styles.groupFooter}>
-                <View>
-                  <Text style={styles.subtotalLabel}>Tạm tính cửa hàng</Text>
-                  <Text style={styles.subtotalValue}>{formatVND(group.subtotal)}</Text>
+                        <View style={{ flex: 1 }}>
+                          <TouchableOpacity
+                            onPress={() => item.product && router.push(`/product/${item.product.id}`)}
+                          >
+                            <Text style={styles.itemName} numberOfLines={2}>
+                              {item.product?.name ?? 'Sản phẩm không còn khả dụng'}
+                            </Text>
+                          </TouchableOpacity>
+                          <View style={styles.priceLineRow}>
+                            <Text style={styles.itemPrice}>
+                              {item.product ? formatVND(unitVnd) : '—'}
+                            </Text>
+                            {item.product && item.quantity > 1 && (
+                              <Text style={styles.itemLineSubtotal}>
+                                Thành tiền: {formatVND(unitVnd * item.quantity)}
+                              </Text>
+                            )}
+                          </View>
+                          {!isAvailable && (
+                            <View style={{ marginTop: 4 }}>
+                              <StatusBadge
+                                label={
+                                  item.availability === 'out_of_stock'
+                                    ? 'Hết hàng · Không thể chọn'
+                                    : 'Ngừng bán · Nên xóa'
+                                }
+                                tone="error"
+                                icon="alert-circle"
+                              />
+                            </View>
+                          )}
+
+                          <View style={styles.qtyActions}>
+                            <View style={styles.qtyBox}>
+                              <TouchableOpacity
+                                onPress={() => updateCartQty(item.id, item.quantity - 1)}
+                                hitSlop={4}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Giảm số lượng ${item.product?.name ?? 'sản phẩm'}`}
+                                style={styles.qtyBtn}
+                              >
+                                <Ionicons name="remove" size={16} color={Palette.text} />
+                              </TouchableOpacity>
+                              <Text style={styles.qtyText}>{item.quantity}</Text>
+                              <TouchableOpacity
+                                onPress={() => updateCartQty(item.id, item.quantity + 1)}
+                                hitSlop={4}
+                                disabled={!isAvailable || item.quantity >= 10}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Tăng số lượng ${item.product?.name ?? 'sản phẩm'}`}
+                                style={[
+                                  styles.qtyBtn,
+                                  (!isAvailable || item.quantity >= 10) && { opacity: 0.4 },
+                                ]}
+                              >
+                                <Ionicons name="add" size={16} color={Palette.text} />
+                              </TouchableOpacity>
+                            </View>
+
+                            <TouchableOpacity
+                              onPress={() => removeCartItem(item.id)}
+                              hitSlop={4}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Xóa ${item.product?.name ?? 'sản phẩm'} khỏi giỏ`}
+                              style={styles.deleteBtn}
+                            >
+                              <Ionicons name="trash-outline" size={18} color={Palette.rose} />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })}
                 </View>
-                <AppButton
-                  title="Thanh toán shop"
-                  variant="dark"
-                  size="sm"
-                  icon="card-outline"
-                  disabled={group.items.some((i) => i.availability !== 'available' || !i.product?.in_stock)}
-                  onPress={() => router.push(`/checkout?shopId=${group.shopId}`)}
-                />
+
+                <View style={styles.groupFooter}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.subtotalLabel}>
+                      {selectedInGroup.length > 0
+                        ? `Đã chọn ${selectedInGroup.length} món (các món khác giữ lại)`
+                        : 'Chạm ô chọn từng món để thanh toán'}
+                    </Text>
+                    <Text style={styles.subtotalValue}>
+                      {formatVND(selectedInGroup.length > 0 ? selectedSubtotal : group.subtotal)}
+                    </Text>
+                  </View>
+                  <AppButton
+                    title={
+                      selectedInGroup.length > 0
+                        ? `Thanh toán (${selectedInGroup.length})`
+                        : 'Chọn món'
+                    }
+                    variant="dark"
+                    size="sm"
+                    icon="card-outline"
+                    disabled={availableInGroup.length === 0}
+                    onPress={() => {
+                      if (selectedInGroup.length === 0) {
+                        selectAvailableItemsInShop(group.shopId);
+                        return;
+                      }
+                      const chosenIds = selectedInGroup.map((i) => i.id);
+                      setSelectedCartItemIds(chosenIds);
+                      router.push(`/checkout?items=${encodeURIComponent(chosenIds.join(','))}`);
+                    }}
+                  />
+                </View>
               </View>
-            </View>
-          ))
+            );
+          })
         )}
       </ScrollView>
     </SafeAreaView>
@@ -300,9 +418,35 @@ const styles = StyleSheet.create({
   shopMiniAvatarText: { color: Palette.white, fontSize: 14, fontWeight: '900' },
   shopTitle: { ...Typography.h3, color: Palette.text },
   shopSubCount: { fontSize: 11, color: Palette.muted },
-  itemRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  selectShopPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    minHeight: 34,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.primaryLight,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  selectShopPillActive: {
+    backgroundColor: Palette.primary,
+    borderColor: Palette.primary,
+  },
+  selectShopText: { fontSize: 11, fontWeight: '700', color: Palette.primaryDark },
+  itemRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  itemRowUnavailable: { opacity: 0.72 },
+  checkboxBtn: {
+    width: 36,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   itemName: { fontSize: 13, fontWeight: '700', color: Palette.text },
-  itemPrice: { fontSize: 14, fontWeight: '900', color: Palette.primaryDark, marginTop: 2 },
+  priceLineRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  itemPrice: { fontSize: 14, fontWeight: '900', color: Palette.primaryDark },
+  itemLineSubtotal: { fontSize: 11, fontWeight: '700', color: Palette.muted },
   qtyActions: {
     flexDirection: 'row',
     alignItems: 'center',

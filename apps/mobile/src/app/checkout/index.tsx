@@ -19,13 +19,20 @@ import type { PaymentMethod } from '@/lib/types';
 import { formatVND, generateIdempotencyKey } from '@/lib/utils';
 import { AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 import {
+  parseVndInteger,
+  resolveCheckoutSelection,
+} from '@/lib/commerce/cart-logic';
+import {
   beginCheckoutAttempt,
   clearPendingCheckoutAttempt,
   createCanonicalCheckoutDigest,
+  isQuoteValidForPayload,
   loadPendingCheckoutAttempt,
   maskIdempotencyKey,
   persistPendingCheckoutAttempt,
-  resolveCheckoutOutcome,
+  runCheckoutConfirmationLoop,
+  type CheckoutConfirmCallResult,
+  type CheckoutQuoteSnapshot,
   type KeyValueStorageAdapter,
   type PendingCheckoutAttempt,
 } from '@/lib/commerce/checkout-machine';
@@ -34,10 +41,13 @@ import { deleteSecureValue, getSecureValue, saveSecureValue } from '@/lib/api/se
 type DemoOutcomeMode =
   | 'succeeded'
   | 'processing_202'
+  | 'rate_limited_429'
   | 'timeout_503'
   | 'price_changed'
+  | 'cart_changed'
   | 'quote_expired'
   | 'stock_conflict'
+  | 'idempotency_conflict'
   | 'key_expired_410';
 
 const SECURE_STORAGE_ADAPTER: KeyValueStorageAdapter = {
@@ -46,10 +56,13 @@ const SECURE_STORAGE_ADAPTER: KeyValueStorageAdapter = {
   remove: deleteSecureValue,
 };
 
+const QUOTE_TTL_MS = 5 * 60 * 1000;
+
 export default function CheckoutScreen() {
-  const { shopId } = useLocalSearchParams<{ shopId?: string }>();
+  const { items: itemsParam } = useLocalSearchParams<{ items?: string }>();
   const {
     cartItems,
+    selectedCartItemIds,
     addresses,
     addAddress,
     checkoutOwnerScope,
@@ -57,11 +70,34 @@ export default function CheckoutScreen() {
     showToast,
   } = useAppStore();
 
-  const targetShopId = shopId ?? cartItems[0]?.shop_id ?? '';
+  const requestedItemIds = useMemo(() => {
+    if (typeof itemsParam === 'string' && itemsParam.trim().length > 0) {
+      return itemsParam
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return selectedCartItemIds;
+  }, [itemsParam, selectedCartItemIds]);
+
+  const selection = useMemo(
+    () =>
+      resolveCheckoutSelection({
+        cartItems,
+        selectedCartItemIds: requestedItemIds,
+      }),
+    [cartItems, requestedItemIds]
+  );
+
+  const targetShopId = selection.ok && selection.shopId ? selection.shopId : '';
   const shop = MOCK_SHOPS.find((s) => s.id === targetShopId);
   const items = useMemo(
-    () => cartItems.filter((i) => i.shop_id === targetShopId && i.product),
-    [cartItems, targetShopId]
+    () => (selection.ok ? selection.validItems : []),
+    [selection]
+  );
+  const selectedIds = useMemo(
+    () => (selection.ok ? selection.validItems.map((i) => i.id) : []),
+    [selection]
   );
 
   const [selectedAddrId, setSelectedAddrId] = useState(addresses[0]?.id ?? '');
@@ -70,15 +106,34 @@ export default function CheckoutScreen() {
     : (addresses[0]?.id ?? '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('demo_cod');
   const [quoteVersion, setQuoteVersion] = useState(1);
+  const [quoteSnapshot, setQuoteSnapshot] = useState<CheckoutQuoteSnapshot | null>(null);
   const [demoOutcome, setDemoOutcome] = useState<DemoOutcomeMode>('succeeded');
   const [attempt, setAttempt] = useState<PendingCheckoutAttempt | null>(null);
+  const [retryingCountdownSec, setRetryingCountdownSec] = useState<number | null>(null);
+
   const submittingLockRef = useRef(false);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelledRef = useRef(false);
+  const ownerScopeRef = useRef(checkoutOwnerScope);
+  const activeTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   const [showAddAddr, setShowAddAddr] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newText, setNewText] = useState('');
+
+  useEffect(() => {
+    ownerScopeRef.current = checkoutOwnerScope;
+  }, [checkoutOwnerScope]);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+    const timers = activeTimersRef.current;
+    return () => {
+      cancelledRef.current = true;
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -94,12 +149,6 @@ export default function CheckoutScreen() {
     };
   }, [checkoutOwnerScope, targetShopId]);
 
-  useEffect(() => {
-    return () => {
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-    };
-  }, []);
-
   const payloadDigest = useMemo(
     () =>
       createCanonicalCheckoutDigest({
@@ -112,10 +161,28 @@ export default function CheckoutScreen() {
     [targetShopId, items, effectiveAddrId, paymentMethod, quoteVersion]
   );
 
-  const totalAmount = items.reduce((s, i) => s + Number(i.product!.price_amount) * i.quantity, 0);
+  const totalAmount = useMemo(
+    () => items.reduce((s, i) => s + parseVndInteger(i.product?.price_amount) * i.quantity, 0),
+    [items]
+  );
+
+  const quoteValid =
+    quoteSnapshot !== null && quoteSnapshot.payloadDigest === payloadDigest;
+
   const isSubmitting = attempt?.state === 'submitting';
   const isProcessingUnknown = attempt?.state === 'processing_unknown';
   const payloadLocked = isSubmitting || isProcessingUnknown;
+
+  const cancellableSleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      setRetryingCountdownSec(Math.ceil(ms / 1000));
+      const timer = setTimeout(() => {
+        activeTimersRef.current.delete(timer);
+        setRetryingCountdownSec(null);
+        resolve();
+      }, ms);
+      activeTimersRef.current.add(timer);
+    });
 
   const handleSaveAddress = () => {
     if (payloadLocked) {
@@ -137,22 +204,64 @@ export default function CheckoutScreen() {
     setNewText('');
   };
 
-  const handleRefreshQuote = async () => {
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
+  const handleGenerateQuote = () => {
+    if (!selection.ok || items.length === 0) {
+      showToast('Không có sản phẩm hợp lệ để lấy báo giá', 'warning');
+      return;
     }
+    if (!effectiveAddrId) {
+      showToast('Vui lòng chọn hoặc thêm địa chỉ giao hàng trước khi lấy báo giá', 'warning');
+      return;
+    }
+    const nextQuote: CheckoutQuoteSnapshot = {
+      shopId: targetShopId,
+      cartItemIds: selectedIds,
+      addressId: effectiveAddrId,
+      paymentMethod,
+      items: items.map((i) => ({
+        cart_item_id: i.id,
+        product_name: i.product!.name,
+        quantity: i.quantity,
+        unit_price: i.product!.price_amount,
+      })),
+      totalAmount: String(totalAmount),
+      currency: 'VND',
+      quoteToken: `qt_demo_${Date.now()}_${quoteVersion}`,
+      expiresAtIso: new Date(Date.now() + QUOTE_TTL_MS).toISOString(),
+      payloadDigest,
+    };
+    setQuoteSnapshot(nextQuote);
+    showToast(`Đã chốt báo giá #${quoteVersion} (${items.length} sản phẩm, hiệu lực 5 phút)`, 'success');
+  };
+
+  const handleRefreshQuote = async () => {
+    activeTimersRef.current.forEach((t) => clearTimeout(t));
+    activeTimersRef.current.clear();
     submittingLockRef.current = false;
+    setRetryingCountdownSec(null);
     setQuoteVersion((v) => v + 1);
+    setQuoteSnapshot(null);
     setDemoOutcome('succeeded');
     if (targetShopId) {
       await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
     }
     setAttempt(null);
-    showToast('Đã làm mới báo giá và mã giao dịch (Demo)', 'info');
+    showToast('Đã làm mới phiên báo giá — bấm "Lấy báo giá" để chốt giá mới', 'info');
   };
 
   const handleConfirm = async () => {
+    if (!selection.ok || items.length === 0) {
+      showToast('Không có sản phẩm hợp lệ để đặt đơn', 'warning');
+      return;
+    }
+    if (!effectiveAddrId) {
+      showToast('Vui lòng chọn địa chỉ nhận hàng', 'warning');
+      return;
+    }
+    if (!isQuoteValidForPayload(quoteSnapshot, payloadDigest, Date.now())) {
+      showToast('Báo giá chưa tạo hoặc đã hết hạn/thay đổi — vui lòng bấm Lấy báo giá trước.', 'warning');
+      return;
+    }
     if (submittingLockRef.current) {
       showToast('Đang xử lý đơn hàng, vui lòng chờ...', 'warning');
       return;
@@ -173,125 +282,150 @@ export default function CheckoutScreen() {
     }
 
     submittingLockRef.current = true;
+    const expectedScope = checkoutOwnerScope;
     setAttempt(start.attempt);
     await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, start.attempt);
 
-    if (demoOutcome === 'quote_expired' || demoOutcome === 'price_changed' || demoOutcome === 'stock_conflict' || demoOutcome === 'key_expired_410') {
-      const outcomeMap = {
-        quote_expired: { ok: false, status: 409, errorCode: 'QUOTE_EXPIRED' },
-        price_changed: { ok: false, status: 409, errorCode: 'PRICE_CHANGED' },
-        stock_conflict: { ok: false, status: 409, errorCode: 'INSUFFICIENT_STOCK' },
-        key_expired_410: { ok: false, status: 410, errorCode: 'IDEMPOTENCY_KEY_EXPIRED' },
-      }[demoOutcome];
-      const next = resolveCheckoutOutcome(start.attempt, outcomeMap);
-      setAttempt(next);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
-      submittingLockRef.current = false;
-      return;
-    }
+    const activeMode = demoOutcome;
 
-    if (demoOutcome === 'timeout_503') {
-      const next = resolveCheckoutOutcome(start.attempt, {
-        ok: false,
-        status: 503,
-        errorCode: 'CHECKOUT_OUTCOME_UNKNOWN',
-        retryAfterSeconds: 3,
+    const confirmCall = async (
+      idempotencyKey: string,
+      retryIndex: number
+    ): Promise<CheckoutConfirmCallResult> => {
+      if (activeMode === 'quote_expired') {
+        return { ok: false, status: 409, errorCode: 'QUOTE_EXPIRED' };
+      }
+      if (activeMode === 'price_changed') {
+        return { ok: false, status: 409, errorCode: 'PRICE_CHANGED' };
+      }
+      if (activeMode === 'cart_changed') {
+        return { ok: false, status: 409, errorCode: 'CART_CHANGED' };
+      }
+      if (activeMode === 'stock_conflict') {
+        return { ok: false, status: 409, errorCode: 'INSUFFICIENT_STOCK' };
+      }
+      if (activeMode === 'idempotency_conflict') {
+        return { ok: false, status: 409, errorCode: 'IDEMPOTENCY_CONFLICT' };
+      }
+      if (activeMode === 'key_expired_410') {
+        return { ok: false, status: 410, errorCode: 'IDEMPOTENCY_KEY_EXPIRED' };
+      }
+      if (activeMode === 'timeout_503') {
+        return {
+          ok: false,
+          status: 503,
+          errorCode: 'CHECKOUT_OUTCOME_UNKNOWN',
+          retryAfterSec: 2,
+        };
+      }
+      if (activeMode === 'rate_limited_429' && retryIndex === 0) {
+        return {
+          ok: false,
+          status: 429,
+          errorCode: 'RATE_LIMITED',
+          retryAfterSec: 2,
+        };
+      }
+      if (activeMode === 'processing_202' && retryIndex === 0) {
+        return {
+          ok: true,
+          status: 202,
+          state: 'processing',
+          errorCode: 'PROCESSING',
+          retryAfterSec: 2,
+        };
+      }
+
+      const res = placeSellerCheckout({
+        shopId: targetShopId,
+        selectedCartItemIds: selectedIds,
+        addressId: effectiveAddrId,
+        paymentMethod,
+        idempotencyKey,
       });
-      setAttempt(next);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
-      submittingLockRef.current = false;
-      showToast('Chuyển trạng thái Chưa rõ kết quả (503) — giữ nguyên mã khi thử lại', 'warning');
-      return;
-    }
+      if (!res.ok || !res.orderId) {
+        return {
+          ok: false,
+          status: 409,
+          errorCode: 'INSUFFICIENT_STOCK',
+          errorMessage: res.error,
+        };
+      }
+      return {
+        ok: true,
+        status: retryIndex > 0 ? 200 : 201,
+        state: 'succeeded',
+        orderId: res.orderId,
+      };
+    };
 
-    if (demoOutcome === 'processing_202') {
-      const waiting = resolveCheckoutOutcome(start.attempt, {
-        ok: false,
-        status: 202,
-        errorCode: 'PROCESSING',
-        retryAfterSeconds: 2,
-      });
-      setAttempt(waiting);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, waiting);
-      submittingLockRef.current = false;
+    // For timeout_503 QA simulation, cap automatic retries to 0 so user can inspect 503 state & manually tap retry_same_key
+    const maxAutoRetries = activeMode === 'timeout_503' ? 0 : 3;
 
-      retryTimerRef.current = setTimeout(async () => {
-        const res = placeSellerCheckout({
-          shopId: targetShopId,
-          addressId: effectiveAddrId,
-          paymentMethod,
-          idempotencyKey: waiting.idempotencyKey,
-        });
-        if (res.ok && res.orderId) {
-          const done = resolveCheckoutOutcome(waiting, {
-            ok: true,
-            status: 201,
-            orderId: res.orderId,
-          });
-          setAttempt(done);
-          await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
-          showToast('Giao dịch 202 hoàn tất sau retry giữ nguyên Idempotency-Key!', 'success');
-          router.replace(`/orders/${res.orderId}`);
-        } else {
-          const fail = resolveCheckoutOutcome(waiting, {
-            ok: false,
-            status: 409,
-            errorCode: 'INSUFFICIENT_STOCK',
-            errorMessage: res.error,
-          });
-          setAttempt(fail);
+    const loopResult = await runCheckoutConfirmationLoop({
+      attempt: start.attempt,
+      expectedOwnerScope: expectedScope,
+      getCurrentOwnerScope: () => ownerScopeRef.current,
+      confirmCall,
+      sleep: cancellableSleep,
+      maxAutoRetries,
+      isCancelled: () => cancelledRef.current,
+      onAttemptUpdate: (next) => {
+        if (!cancelledRef.current && ownerScopeRef.current === expectedScope) {
+          setAttempt(next);
+          void persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
         }
-      }, 1500);
-      return;
-    }
-
-    const res = placeSellerCheckout({
-      shopId: targetShopId,
-      addressId: effectiveAddrId,
-      paymentMethod,
-      idempotencyKey: start.attempt.idempotencyKey,
+      },
     });
-    if (!res.ok || !res.orderId) {
-      const fail = resolveCheckoutOutcome(start.attempt, {
-        ok: false,
-        status: 409,
-        errorCode: 'INSUFFICIENT_STOCK',
-        errorMessage: res.error,
-      });
-      setAttempt(fail);
-      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, fail);
-      submittingLockRef.current = false;
-      showToast(res.error ?? 'Không thể đặt hàng', 'error');
-      return;
-    }
 
-    const done = resolveCheckoutOutcome(start.attempt, {
-      ok: true,
-      status: 201,
-      orderId: res.orderId,
-    });
-    setAttempt(done);
-    await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
     submittingLockRef.current = false;
-    showToast('Đã tạo đơn hàng Demo thành công!', 'success');
-    router.replace(`/orders/${res.orderId}`);
+
+    if (loopResult.abortedOrAccountChanged) {
+      return;
+    }
+
+    const finalAttempt = loopResult.finalAttempt;
+    setAttempt(finalAttempt);
+
+    if (finalAttempt.state === 'succeeded' && finalAttempt.orderId) {
+      await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, expectedScope, targetShopId);
+      showToast(
+        loopResult.waitedDelaysMs.length > 0
+          ? `Đã hoàn tất đối soát đúng Retry-After (${loopResult.waitedDelaysMs.join('ms, ')}ms) · giữ nguyên khóa!`
+          : 'Đã tạo đơn hàng Demo thành công!',
+        'success'
+      );
+      router.replace(`/orders/${finalAttempt.orderId}`);
+      return;
+    }
+
+    await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, finalAttempt);
+    if (finalAttempt.errorTitle) {
+      showToast(finalAttempt.errorTitle, finalAttempt.state === 'failed' ? 'error' : 'warning');
+    }
   };
 
   const stateBadgeLabel =
     attempt?.state === 'submitting'
       ? 'Đang gửi'
       : attempt?.state === 'processing_unknown'
-      ? 'Chưa rõ / 202'
+      ? retryingCountdownSec
+        ? `Chờ ${retryingCountdownSec}s`
+        : 'Chưa rõ / 202'
       : attempt?.state === 'failed'
       ? 'Cần kiểm tra'
-      : `Quote #${quoteVersion}`;
+      : quoteValid
+      ? `Đã chốt Quote #${quoteVersion}`
+      : `Chưa chốt Quote #${quoteVersion}`;
 
   const stateBadgeTone =
     attempt?.state === 'processing_unknown'
       ? 'warning'
       : attempt?.state === 'failed'
       ? 'error'
-      : 'success';
+      : quoteValid
+      ? 'success'
+      : 'indigo';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -317,10 +451,12 @@ export default function CheckoutScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {items.length === 0 ? (
+          {!selection.ok ? (
             <EmptyStateView
-              title="Không có sản phẩm để thanh toán"
-              actionLabel="Về Giỏ hàng"
+              icon="cart-outline"
+              title="Chưa có sản phẩm hợp lệ để thanh toán"
+              description={selection.errorMessage ?? 'Vui lòng chọn sản phẩm hợp lệ trong giỏ hàng.'}
+              actionLabel="Về Giỏ hàng chọn sản phẩm"
               onAction={() => router.replace('/(tabs)/cart')}
             />
           ) : (
@@ -328,17 +464,17 @@ export default function CheckoutScreen() {
               <View style={[styles.heroBanner, Shadows.floating]}>
                 <View style={styles.heroOrb} />
                 <View style={styles.rowBetween}>
-                  <StatusBadge label="1 SELLER / 1 ĐƠN" tone="indigo" icon="shield-checkmark" />
+                  <StatusBadge label="1 SELLER / ĐÚNG MÓN ĐÃ CHỌN" tone="indigo" icon="shield-checkmark" />
                   <StatusBadge label={stateBadgeLabel} tone={stateBadgeTone} />
                 </View>
                 <Text style={styles.heroShop}>{shop?.name ?? targetShopId}</Text>
                 <Text style={styles.heroSub}>
-                  Chế độ Demo (mô phỏng API v1.0) — không phát sinh giao dịch tiền thật.
+                  Chỉ thanh toán {items.length} sản phẩm đã chọn — các món khác trong giỏ (kể cả cùng cửa hàng) vẫn được giữ nguyên.
                 </Text>
                 <View style={styles.keyChip}>
                   <Ionicons name="shield-outline" size={12} color="#A5B4FC" />
                   <Text style={styles.keyChipText} numberOfLines={1}>
-                    Phiên bảo vệ: {attempt ? maskIdempotencyKey(attempt.idempotencyKey) : 'Khởi tạo khi bấm đặt đơn'}
+                    Phiên bảo vệ: {attempt ? maskIdempotencyKey(attempt.idempotencyKey) : 'Khởi tạo khi xác nhận đặt đơn'}
                   </Text>
                 </View>
               </View>
@@ -355,7 +491,7 @@ export default function CheckoutScreen() {
                     {attempt.errorTitle ?? 'Giao dịch đang xử lý'}
                   </Text>
                   <Text style={styles.txDetail}>{attempt.errorDetail}</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                     {attempt.failureAction === 'retry_same_key' && (
                       <AppButton
                         title="Thử lại đúng mã cũ"
@@ -365,6 +501,16 @@ export default function CheckoutScreen() {
                           setDemoOutcome('succeeded');
                           void handleConfirm();
                         }}
+                        style={{ flex: 1 }}
+                      />
+                    )}
+                    {attempt.failureAction === 'check_orders' && (
+                      <AppButton
+                        title="Mở lịch sử đơn"
+                        size="sm"
+                        variant="dark"
+                        icon="receipt-outline"
+                        onPress={() => router.push('/orders')}
                         style={{ flex: 1 }}
                       />
                     )}
@@ -385,12 +531,12 @@ export default function CheckoutScreen() {
                 </View>
               )}
 
-              {/* Address selection */}
+              {/* Step 1: Address selection */}
               <View style={[styles.card, Shadows.card]}>
                 <View style={styles.rowBetween}>
                   <View style={styles.rowTitle}>
                     <Ionicons name="location-outline" size={17} color={Palette.primary} />
-                    <Text style={styles.cardTitle}>Địa chỉ nhận hàng</Text>
+                    <Text style={styles.cardTitle}>1. Địa chỉ nhận hàng</Text>
                   </View>
                   <TouchableOpacity
                     disabled={payloadLocked}
@@ -457,11 +603,11 @@ export default function CheckoutScreen() {
                 </View>
               </View>
 
-              {/* Shop Items */}
+              {/* Step 2: Selected Items */}
               <View style={[styles.card, Shadows.card]}>
                 <View style={styles.rowTitle}>
                   <Ionicons name="bag-handle-outline" size={17} color={Palette.primary} />
-                  <Text style={styles.cardTitle}>Sản phẩm thanh toán ({items.length})</Text>
+                  <Text style={styles.cardTitle}>2. Sản phẩm đã chọn ({items.length})</Text>
                 </View>
                 <View style={{ gap: 10, marginTop: 10 }}>
                   {items.map((i) => (
@@ -477,26 +623,28 @@ export default function CheckoutScreen() {
                         <Text style={styles.itemLine} numberOfLines={1}>
                           {i.product!.name}
                         </Text>
-                        <Text style={styles.itemQty}>Số lượng: {i.quantity}</Text>
+                        <Text style={styles.itemQty}>
+                          Đơn giá: {formatVND(i.product!.price_amount)} · SL: {i.quantity}
+                        </Text>
                       </View>
                       <Text style={styles.itemAmt}>
-                        {formatVND(Number(i.product!.price_amount) * i.quantity)}
+                        {formatVND(parseVndInteger(i.product!.price_amount) * i.quantity)}
                       </Text>
                     </View>
                   ))}
                 </View>
               </View>
 
-              {/* Payment Method */}
+              {/* Step 3: Payment & Quote Snapshot */}
               <View style={[styles.card, Shadows.card]}>
                 <View style={styles.rowTitle}>
                   <Ionicons name="card-outline" size={17} color={Palette.primary} />
-                  <Text style={styles.cardTitle}>Phương thức thanh toán (Demo)</Text>
+                  <Text style={styles.cardTitle}>3. Thanh toán &amp; Báo giá (Quote)</Text>
                 </View>
                 <View style={{ gap: 8, marginTop: 10 }}>
                   {[
-                    { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (Demo COD)', sub: 'Không cần thẻ' },
-                    { id: 'demo_paid' as const, label: 'Thanh toán trước giả lập (Demo Paid)', sub: 'Trạng thái đã thanh toán' },
+                    { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (Demo COD)', sub: 'Không phát sinh giao dịch thật' },
+                    { id: 'demo_paid' as const, label: 'Thanh toán trước giả lập (Demo Paid)', sub: 'Trạng thái đã thanh toán (Demo)' },
                   ].map((pm) => {
                     const active = paymentMethod === pm.id;
                     return (
@@ -519,6 +667,34 @@ export default function CheckoutScreen() {
                     );
                   })}
                 </View>
+
+                <View style={[styles.quoteBox, quoteValid ? styles.quoteBoxReady : styles.quoteBoxStale]}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.quoteTitle}>
+                      {quoteValid
+                        ? `Báo giá #${quoteVersion} đã sẵn sàng`
+                        : 'Cần chốt báo giá trước khi đặt đơn'}
+                    </Text>
+                    <StatusBadge
+                      label={quoteValid ? 'Hiệu lực 5 phút' : 'Chưa chốt'}
+                      tone={quoteValid ? 'success' : 'warning'}
+                    />
+                  </View>
+                  <Text style={styles.quoteSub}>
+                    {quoteValid
+                      ? `Tổng chốt (Demo): ${formatVND(quoteSnapshot.totalAmount)} cho ${quoteSnapshot.items.length} sản phẩm. Đổi địa chỉ hoặc phương thức thanh toán sẽ tự hủy báo giá cũ.`
+                      : 'Hệ thống chốt giá từng dòng sản phẩm (POST /checkout/quote) trước khi mở nút Xác nhận đặt đơn.'}
+                  </Text>
+                  <AppButton
+                    title={quoteValid ? 'Cập nhật lại báo giá' : 'Lấy báo giá (Quote)'}
+                    size="sm"
+                    variant={quoteValid ? 'outline' : 'primary'}
+                    disabled={payloadLocked}
+                    icon="document-text-outline"
+                    onPress={handleGenerateQuote}
+                    style={{ marginTop: 8 }}
+                  />
+                </View>
               </View>
 
               {/* Demo API Contract Simulator */}
@@ -531,11 +707,14 @@ export default function CheckoutScreen() {
                   {(
                     [
                       { id: 'succeeded', label: '201 Thành công' },
-                      { id: 'processing_202', label: '202 Retry-After' },
-                      { id: 'timeout_503', label: '503 Outcome Unknown' },
+                      { id: 'processing_202', label: '202 Retry-After (2s)' },
+                      { id: 'rate_limited_429', label: '429 Rate Limit' },
+                      { id: 'timeout_503', label: '503 Unknown' },
                       { id: 'price_changed', label: '409 PRICE_CHANGED' },
+                      { id: 'cart_changed', label: '409 CART_CHANGED' },
                       { id: 'quote_expired', label: '409 QUOTE_EXPIRED' },
                       { id: 'stock_conflict', label: '409 STOCK' },
+                      { id: 'idempotency_conflict', label: '409 KEY_CONFLICT' },
                       { id: 'key_expired_410', label: '410 KEY_EXPIRED' },
                     ] as const
                   ).map((opt) => (
@@ -563,27 +742,42 @@ export default function CheckoutScreen() {
           )}
         </ScrollView>
 
-        {items.length > 0 && (
+        {selection.ok && items.length > 0 && (
           <View style={[styles.bottomBar, Shadows.floating]}>
             <View style={{ flexShrink: 0 }}>
-              <Text style={styles.totalLabel}>Tổng ước tính (Demo)</Text>
+              <Text style={styles.totalLabel}>
+                {quoteValid ? 'Tổng đã chốt (Demo)' : 'Tổng tạm tính (Demo)'}
+              </Text>
               <Text style={styles.totalVal}>{formatVND(totalAmount)}</Text>
             </View>
-            <AppButton
-              title={
-                isSubmitting
-                  ? 'Đang gửi...'
-                  : isProcessingUnknown
-                  ? 'Thử lại giữ mã cũ'
-                  : 'Xác nhận đặt đơn'
-              }
-              variant="dark"
-              loading={isSubmitting}
-              disabled={isSubmitting}
-              icon="checkmark-circle-outline"
-              onPress={() => void handleConfirm()}
-              style={{ flex: 1 }}
-            />
+            {!quoteValid ? (
+              <AppButton
+                title="Lấy báo giá"
+                variant="primary"
+                icon="document-text-outline"
+                disabled={payloadLocked}
+                onPress={handleGenerateQuote}
+                style={{ flex: 1 }}
+              />
+            ) : (
+              <AppButton
+                title={
+                  isSubmitting
+                    ? 'Đang gửi...'
+                    : retryingCountdownSec
+                    ? `Đang đối soát (${retryingCountdownSec}s)...`
+                    : isProcessingUnknown
+                    ? 'Thử lại giữ mã cũ'
+                    : 'Xác nhận đặt đơn'
+                }
+                variant="dark"
+                loading={isSubmitting || retryingCountdownSec !== null}
+                disabled={isSubmitting || retryingCountdownSec !== null}
+                icon="checkmark-circle-outline"
+                onPress={() => void handleConfirm()}
+                style={{ flex: 1 }}
+              />
+            )}
           </View>
         )}
       </KeyboardAvoidingView>
@@ -688,6 +882,23 @@ const styles = StyleSheet.create({
   itemLine: { fontSize: 13, fontWeight: '700', color: Palette.text },
   itemQty: { fontSize: 11, color: Palette.muted, marginTop: 1 },
   itemAmt: { fontSize: 13, fontWeight: '800', color: Palette.primaryDark },
+  quoteBox: {
+    marginTop: 12,
+    borderRadius: Radius.lg,
+    padding: 12,
+    borderWidth: 1,
+    gap: 4,
+  },
+  quoteBoxReady: {
+    backgroundColor: Palette.emeraldBg,
+    borderColor: '#A7F3D0',
+  },
+  quoteBoxStale: {
+    backgroundColor: Palette.warningBg,
+    borderColor: '#FCD34D',
+  },
+  quoteTitle: { fontSize: 12, fontWeight: '800', color: Palette.text, flex: 1 },
+  quoteSub: { fontSize: 11, color: Palette.textSecondary, lineHeight: 16 },
   outcomeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   outcomeChip: {
     minHeight: 36,

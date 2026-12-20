@@ -4,9 +4,10 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_ORDERS, MOCK_SHOPS } from '@/lib/mocks';
-import { formatVND, formatDate, orderStatusLabel, orderStatusColor, paymentMethodLabel } from '@/lib/utils';
+import { MOCK_SHOPS } from '@/lib/mocks';
+import { formatVND, formatDate, orderStatusLabel, paymentMethodLabel } from '@/lib/utils';
 import { EmptyState, Badge } from '@/components/ui/index';
+import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 import type { OrderStatus } from '@/lib/types';
 
 const STATUS_TABS: { key: OrderStatus | 'all'; label: string }[] = [
@@ -28,8 +29,9 @@ const statusVariant: Record<OrderStatus, 'default' | 'warning' | 'info' | 'prima
 
 export default function OrdersPage() {
   const [activeTab, setActiveTab] = useState<OrderStatus | 'all'>('all');
+  const { orders } = useWebCommerce();
 
-  const filtered = activeTab === 'all' ? MOCK_ORDERS : MOCK_ORDERS.filter(o => o.status === activeTab);
+  const filtered = activeTab === 'all' ? orders : orders.filter((o) => o.status === activeTab);
 
   return (
     <div className="flex min-h-screen flex-col">

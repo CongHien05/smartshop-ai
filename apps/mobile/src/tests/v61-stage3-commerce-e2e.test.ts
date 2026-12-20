@@ -213,7 +213,7 @@ test('Checkout machine handles 409 conflicts, 410 key expiry, and masks raw key 
     errorCode: 'IDEMPOTENCY_KEY_EXPIRED',
   });
   assert.equal(expired410.state, 'failed');
-  assert.equal(expired410.failureAction, 'refresh_key');
+  assert.equal(expired410.failureAction, 'check_orders');
 
   // Next submit after 410 rotates idempotency key cleanly
   let nextSeq = 0;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,11 +11,15 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { buildDemoAiAnswer } from '@/lib/recommendation-engine';
+import {
+  findSimilarProductsInBudget,
+  type SimilarSearchMode,
+} from '@/lib/ai/ai-provider';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import type { AiAnswer, FairFeedControls } from '@/lib/types';
 import { useAppStore } from '@/features/store/app-store';
@@ -63,6 +67,7 @@ const FAIRFEED_PRESETS: { label: string; values: Partial<FairFeedControls> }[] =
 
 export default function AiShoppingScreen() {
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ contextProductId?: string; fromVideoId?: string }>();
   const {
     consentGranted,
     setConsentGranted,
@@ -71,13 +76,20 @@ export default function AiShoppingScreen() {
     preferredCategoryIds,
     togglePreferredCategory,
     budgetLimitVnd,
+    setBudgetLimitVnd,
     fairFeed,
     updateFairFeed,
     resetFairFeed,
     recommendations,
     toggleCompareProduct,
+    setCompareIds,
+    savedCompareIds,
     addToCart,
     catalogProducts,
+    allCatalogProducts,
+    aiContextProductId,
+    aiContextFromVideoId,
+    setAiContext,
   } = useAppStore();
 
   const [question, setQuestion] = useState('');
@@ -85,6 +97,41 @@ export default function AiShoppingScreen() {
   const [expandedProdId, setExpandedProdId] = useState<string | null>(null);
   const [controlsSheetOpen, setControlsSheetOpen] = useState(false);
   const [fairFeedChangeNote, setFairFeedChangeNote] = useState<string | null>(null);
+  const [similarMode, setSimilarMode] = useState<SimilarSearchMode>('cheaper');
+  const [dismissedRouteContextId, setDismissedRouteContextId] = useState<string | null>(null);
+
+  const effectiveContextProductId =
+    aiContextProductId ??
+    (params.contextProductId && params.contextProductId !== dismissedRouteContextId
+      ? params.contextProductId
+      : null);
+  const effectiveFromVideoId = aiContextFromVideoId ?? params.fromVideoId ?? null;
+
+  const originProduct = useMemo(
+    () =>
+      effectiveContextProductId
+        ? allCatalogProducts.find((p) => p.id === effectiveContextProductId) ?? null
+        : null,
+    [allCatalogProducts, effectiveContextProductId]
+  );
+
+  const similarResult = useMemo(() => {
+    if (!originProduct) return null;
+    return findSimilarProductsInBudget({
+      originProduct,
+      catalog: catalogProducts,
+      budgetLimitVnd,
+      mode: similarMode,
+      limit: 4,
+    });
+  }, [originProduct, catalogProducts, budgetLimitVnd, similarMode]);
+
+  const handleClearOriginContext = () => {
+    if (params.contextProductId) {
+      setDismissedRouteContextId(params.contextProductId);
+    }
+    setAiContext(null, null);
+  };
 
   const handleAsk = (q?: string) => {
     const query = (q ?? question).trim();
@@ -135,6 +182,150 @@ export default function AiShoppingScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        {/* Origin Product Context Card (T03: Similar Products in Budget from Video/Product) */}
+        {originProduct && similarResult && (
+          <View style={[styles.contextCard, Shadows.card]}>
+            <View style={styles.contextTopRow}>
+              <ProductVisual
+                productId={originProduct.id}
+                categoryId={originProduct.category_id}
+                size={46}
+                iconSize={22}
+                borderRadius={Radius.md}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.contextEyebrow}>ĐANG TÌM TƯƠNG TỰ CHO</Text>
+                <Text style={styles.contextName} numberOfLines={1}>
+                  {originProduct.name}
+                </Text>
+                <Text style={styles.contextPrice}>
+                  {formatVND(originProduct.price_amount)}
+                  {budgetLimitVnd ? ` · Ngân sách ≤ ${formatVND(budgetLimitVnd)}` : ''}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={handleClearOriginContext}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Xóa sản phẩm tham chiếu"
+                style={styles.contextCloseBtn}
+              >
+                <Ionicons name="close" size={16} color={Palette.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.contextActionRow}>
+              {(
+                [
+                  { id: 'cheaper', label: 'Tìm rẻ hơn' },
+                  { id: 'within_budget', label: 'Trong ngân sách' },
+                  { id: 'similar', label: 'Cùng danh mục' },
+                ] as const
+              ).map((tab) => (
+                <TouchableOpacity
+                  key={tab.id}
+                  onPress={() => setSimilarMode(tab.id)}
+                  style={[styles.contextChip, similarMode === tab.id && styles.contextChipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.contextChipText,
+                      similarMode === tab.id && { color: Palette.white },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+              {effectiveFromVideoId && (
+                <TouchableOpacity
+                  onPress={() => router.push(`/(tabs)/video?v=${effectiveFromVideoId}`)}
+                  style={styles.contextBackVideoBtn}
+                >
+                  <Ionicons name="videocam-outline" size={13} color={Palette.primaryDark} />
+                  <Text style={styles.contextBackVideoText}>Quay lại video</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {similarResult.suggestions.length > 0 ? (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                {similarResult.suggestions.map((sug) => (
+                  <View key={sug.product.id} style={styles.similarRow}>
+                    <TouchableOpacity
+                      onPress={() => router.push(`/product/${sug.product.id}`)}
+                      style={{ flex: 1 }}
+                    >
+                      <Text style={styles.answerProdName} numberOfLines={1}>
+                        {sug.product.name}
+                      </Text>
+                      <Text style={styles.similarPriceLine}>
+                        {formatVND(sug.product.price_amount)} ·{' '}
+                        <Text
+                          style={{
+                            color: sug.priceDeltaVnd < 0 ? Palette.emerald : Palette.primaryDark,
+                            fontWeight: '800',
+                          }}
+                        >
+                          {sug.priceDeltaLabel}
+                        </Text>
+                      </Text>
+                      <Text style={styles.similarTradeOff} numberOfLines={2}>
+                        {sug.tradeOffNote}
+                      </Text>
+                    </TouchableOpacity>
+                    <View style={{ gap: 6, alignItems: 'flex-end' }}>
+                      <TouchableOpacity
+                        onPress={() => addToCart(sug.product, 1)}
+                        style={styles.quickAddSmall}
+                      >
+                        <Text style={styles.quickAddSmallText}>+ Giỏ</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const pair = Array.from(
+                            new Set([originProduct.id, sug.product.id, ...savedCompareIds])
+                          ).slice(0, 4);
+                          setCompareIds(pair);
+                          router.push('/research/compare');
+                        }}
+                        style={styles.comparePairBtn}
+                      >
+                        <Text style={styles.comparePairText}>So sánh</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.similarEmptyBox}>
+                <Text style={styles.similarEmptyText}>{similarResult.emptyReason}</Text>
+                {similarResult.recoveryActions.length > 0 && (
+                  <View style={styles.contextActionRow}>
+                    {similarResult.recoveryActions.map((act) => (
+                      <TouchableOpacity
+                        key={act.id}
+                        onPress={() => {
+                          if (act.id === 'increase_budget' && act.suggestedBudgetVnd) {
+                            setBudgetLimitVnd(act.suggestedBudgetVnd);
+                          } else if (act.id === 'clear_budget') {
+                            setBudgetLimitVnd(null);
+                          } else if (act.id === 'show_all_in_category') {
+                            setSimilarMode('similar');
+                          }
+                        }}
+                        style={styles.recoveryBtn}
+                      >
+                        <Text style={styles.recoveryBtnText}>{act.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Primary Conversational Query Card */}
         <View style={[styles.queryCard, Shadows.card]}>
@@ -560,6 +751,80 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
   },
   tuneBtnText: { fontSize: 12, fontWeight: '800', color: Palette.primaryDark },
+  contextCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1.5,
+    borderColor: '#C7D2FE',
+    padding: Spacing.md,
+    gap: 10,
+  },
+  contextTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  contextEyebrow: { fontSize: 10, fontWeight: '800', color: Palette.primary, letterSpacing: 0.5 },
+  contextName: { fontSize: 13.5, fontWeight: '800', color: Palette.text, marginTop: 1 },
+  contextPrice: { fontSize: 12, fontWeight: '700', color: Palette.primaryDark, marginTop: 1 },
+  contextCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contextActionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  contextChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+  },
+  contextChipActive: { backgroundColor: Palette.obsidian },
+  contextChipText: { fontSize: 11, fontWeight: '700', color: Palette.textSecondary },
+  contextBackVideoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.primaryLight,
+  },
+  contextBackVideoText: { fontSize: 11, fontWeight: '800', color: Palette.primaryDark },
+  similarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: Radius.lg,
+    backgroundColor: Palette.background,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+  },
+  similarPriceLine: { fontSize: 12, fontWeight: '700', color: Palette.text, marginTop: 2 },
+  similarTradeOff: { fontSize: 11, color: Palette.muted, marginTop: 2, lineHeight: 15 },
+  comparePairBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.primaryLight,
+  },
+  comparePairText: { fontSize: 10.5, fontWeight: '800', color: Palette.primaryDark },
+  similarEmptyBox: {
+    padding: 10,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.background,
+    gap: 8,
+  },
+  similarEmptyText: { fontSize: 12, color: Palette.textSecondary, lineHeight: 17 },
+  recoveryBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.primaryLight,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  recoveryBtnText: { fontSize: 11, fontWeight: '800', color: Palette.primaryDark },
   queryCard: {
     backgroundColor: Palette.surface,
     borderRadius: Radius.xl,
