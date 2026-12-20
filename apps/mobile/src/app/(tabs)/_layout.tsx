@@ -1,12 +1,12 @@
-import React from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useSyncExternalStore } from 'react';
+import { Platform, StyleSheet, Text, useWindowDimensions } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 
-function buildTabBarStyle(dark: boolean, bottomInset: number) {
+export function buildTabBarStyle(dark: boolean, bottomInset: number) {
   const safeBottom = Math.max(bottomInset, Platform.OS === 'android' ? 10 : 8);
   return {
     backgroundColor: dark ? Palette.videoBg : Palette.surface,
@@ -20,11 +20,64 @@ function buildTabBarStyle(dark: boolean, bottomInset: number) {
   } as const;
 }
 
+export function getAdaptiveTabLabel(
+  fullLabel: string,
+  shortLabel: string,
+  screenWidth: number,
+  fontScale: number
+): string {
+  if (screenWidth > 0 && screenWidth <= 340) return shortLabel;
+  if (screenWidth > 0 && screenWidth < 365 && fontScale >= 1.2) return shortLabel;
+  if (fontScale >= 1.45) return shortLabel;
+  return fullLabel;
+}
+
+const subscribeNoop = () => () => {};
+
+function renderTabLabel(
+  label: string,
+  color: string,
+  focused: boolean,
+  compactWidth = false
+) {
+  return (
+    <Text
+      numberOfLines={1}
+      maxFontSizeMultiplier={1.2}
+      style={{
+        fontSize: compactWidth ? 10 : 10.5,
+        fontWeight: focused ? '800' : '700',
+        lineHeight: 14,
+        marginTop: 1,
+        color,
+        textAlign: 'center',
+      }}
+    >
+      {label}
+    </Text>
+  );
+}
+
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false
+  );
+  // Defer narrow-viewport abbreviation until after SSR hydration so Web initial DOM matches 100%.
+  const layoutWidth = hydrated ? width : 375;
+  const layoutFontScale = hydrated ? fontScale : 1;
   const { cartItems } = useAppStore();
   const totalCartQty = cartItems.reduce((s, i) => s + i.quantity, 0);
   const badgeValue = totalCartQty > 0 ? (totalCartQty > 99 ? '99+' : totalCartQty) : undefined;
+
+  const lHome = getAdaptiveTabLabel('Trang chủ', 'Chính', layoutWidth, layoutFontScale);
+  const lVideo = getAdaptiveTabLabel('Khám phá', 'Video', layoutWidth, layoutFontScale);
+  const lAi = getAdaptiveTabLabel('Trợ lý AI', 'AI', layoutWidth, layoutFontScale);
+  const lCart = getAdaptiveTabLabel('Giỏ hàng', 'Giỏ', layoutWidth, layoutFontScale);
+  const lAccount = getAdaptiveTabLabel('Tài khoản', 'Tôi', layoutWidth, layoutFontScale);
 
   return (
     <Tabs
@@ -40,7 +93,7 @@ export default function TabsLayout() {
           borderRadius: 12,
           marginHorizontal: 1,
           paddingVertical: 2,
-          minHeight: 46,
+          minHeight: 48,
         },
         tabBarIconStyle: {
           width: 30,
@@ -48,19 +101,15 @@ export default function TabsLayout() {
           alignItems: 'center',
           justifyContent: 'center',
         },
-        tabBarLabelStyle: {
-          fontSize: 10.5,
-          fontWeight: '700',
-          lineHeight: 14,
-          marginTop: 1,
-        },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Trang chủ',
+          title: lHome,
           tabBarAccessibilityLabel: 'Tab Trang chủ',
+          tabBarLabel: ({ color, focused }) =>
+            renderTabLabel(lHome, typeof color === 'string' ? color : Palette.primary, focused),
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'home' : 'home-outline'}
@@ -73,12 +122,14 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="video"
         options={{
-          title: 'Khám phá',
+          title: lVideo,
           tabBarAccessibilityLabel: 'Tab Video Khám phá',
           tabBarStyle: buildTabBarStyle(true, insets.bottom),
           tabBarActiveTintColor: Palette.white,
           tabBarInactiveTintColor: '#94A3B8',
-          tabBarActiveBackgroundColor: 'rgba(99,102,241,0.28)',
+          tabBarActiveBackgroundColor: 'rgba(81,70,229,0.34)',
+          tabBarLabel: ({ color, focused }) =>
+            renderTabLabel(lVideo, typeof color === 'string' ? color : Palette.white, focused),
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'play-circle' : 'play-circle-outline'}
@@ -91,8 +142,10 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="ai"
         options={{
-          title: 'Trợ lý AI',
+          title: lAi,
           tabBarAccessibilityLabel: 'Tab Trợ lý AI',
+          tabBarLabel: ({ color, focused }) =>
+            renderTabLabel(lAi, typeof color === 'string' ? color : Palette.primary, focused),
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'sparkles' : 'sparkles-outline'}
@@ -105,8 +158,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="cart"
         options={{
-          title: 'Giỏ hàng',
-          tabBarAccessibilityLabel: 'Tab Giỏ hàng',
+          title: lCart,
+          tabBarAccessibilityLabel: `Tab Giỏ hàng (${totalCartQty} sản phẩm)`,
           tabBarBadge: badgeValue,
           tabBarBadgeStyle: {
             backgroundColor: Palette.rose,
@@ -117,6 +170,8 @@ export default function TabsLayout() {
             height: 18,
             lineHeight: 16,
           },
+          tabBarLabel: ({ color, focused }) =>
+            renderTabLabel(lCart, typeof color === 'string' ? color : Palette.primary, focused),
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'cart' : 'cart-outline'}
@@ -129,8 +184,10 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="account"
         options={{
-          title: 'Tài khoản',
+          title: lAccount,
           tabBarAccessibilityLabel: 'Tab Tài khoản',
+          tabBarLabel: ({ color, focused }) =>
+            renderTabLabel(lAccount, typeof color === 'string' ? color : Palette.primary, focused),
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'person' : 'person-outline'}

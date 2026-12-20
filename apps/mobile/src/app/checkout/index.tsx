@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -18,16 +18,44 @@ import { useAppStore } from '@/features/store/app-store';
 import type { PaymentMethod } from '@/lib/types';
 import { formatVND, generateIdempotencyKey } from '@/lib/utils';
 import { AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
+import {
+  beginCheckoutAttempt,
+  clearPendingCheckoutAttempt,
+  createCanonicalCheckoutDigest,
+  loadPendingCheckoutAttempt,
+  maskIdempotencyKey,
+  persistPendingCheckoutAttempt,
+  resolveCheckoutOutcome,
+  type KeyValueStorageAdapter,
+  type PendingCheckoutAttempt,
+} from '@/lib/commerce/checkout-machine';
+import { deleteSecureValue, getSecureValue, saveSecureValue } from '@/lib/api/secure-storage';
 
 type DemoOutcomeMode =
   | 'succeeded'
   | 'processing_202'
+  | 'timeout_503'
+  | 'price_changed'
   | 'quote_expired'
-  | 'stock_conflict';
+  | 'stock_conflict'
+  | 'key_expired_410';
+
+const SECURE_STORAGE_ADAPTER: KeyValueStorageAdapter = {
+  save: saveSecureValue,
+  get: getSecureValue,
+  remove: deleteSecureValue,
+};
 
 export default function CheckoutScreen() {
   const { shopId } = useLocalSearchParams<{ shopId?: string }>();
-  const { cartItems, addresses, addAddress, placeSellerCheckout, showToast } = useAppStore();
+  const {
+    cartItems,
+    addresses,
+    addAddress,
+    checkoutOwnerScope,
+    placeSellerCheckout,
+    showToast,
+  } = useAppStore();
 
   const targetShopId = shopId ?? cartItems[0]?.shop_id ?? '';
   const shop = MOCK_SHOPS.find((s) => s.id === targetShopId);
@@ -41,25 +69,59 @@ export default function CheckoutScreen() {
     ? selectedAddrId
     : (addresses[0]?.id ?? '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('demo_cod');
-  const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey());
   const [quoteVersion, setQuoteVersion] = useState(1);
-
   const [demoOutcome, setDemoOutcome] = useState<DemoOutcomeMode>('succeeded');
-  const [txBanner, setTxBanner] = useState<{
-    tone: 'warning' | 'error' | 'indigo';
-    title: string;
-    detail: string;
-  } | null>(null);
-  const [retrying, setRetrying] = useState(false);
+  const [attempt, setAttempt] = useState<PendingCheckoutAttempt | null>(null);
+  const submittingLockRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [showAddAddr, setShowAddAddr] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newText, setNewText] = useState('');
 
+  useEffect(() => {
+    let active = true;
+    if (!targetShopId) return undefined;
+    loadPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId).then(
+      (restored) => {
+        if (!active) return;
+        setAttempt(restored);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [checkoutOwnerScope, targetShopId]);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, []);
+
+  const payloadDigest = useMemo(
+    () =>
+      createCanonicalCheckoutDigest({
+        shopId: targetShopId,
+        items,
+        addressId: effectiveAddrId,
+        paymentMethod,
+        quoteVersion,
+      }),
+    [targetShopId, items, effectiveAddrId, paymentMethod, quoteVersion]
+  );
+
   const totalAmount = items.reduce((s, i) => s + Number(i.product!.price_amount) * i.quantity, 0);
+  const isSubmitting = attempt?.state === 'submitting';
+  const isProcessingUnknown = attempt?.state === 'processing_unknown';
+  const payloadLocked = isSubmitting || isProcessingUnknown;
 
   const handleSaveAddress = () => {
+    if (payloadLocked) {
+      showToast('Hãy hoàn tất hoặc làm mới giao dịch đang chờ trước khi đổi địa chỉ.', 'warning');
+      return;
+    }
     if (newName.trim().length < 2 || newPhone.trim().length < 9 || newText.trim().length < 6) {
       showToast('Vui lòng nhập đầy đủ tên, SĐT (≥ 9 số) và địa chỉ chi tiết', 'warning');
       return;
@@ -75,45 +137,109 @@ export default function CheckoutScreen() {
     setNewText('');
   };
 
-  const handleConfirm = () => {
-    setTxBanner(null);
+  const handleRefreshQuote = async () => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    submittingLockRef.current = false;
+    setQuoteVersion((v) => v + 1);
+    setDemoOutcome('succeeded');
+    if (targetShopId) {
+      await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
+    }
+    setAttempt(null);
+    showToast('Đã làm mới báo giá và mã giao dịch (Demo)', 'info');
+  };
 
-    if (demoOutcome === 'quote_expired') {
-      setTxBanner({
-        tone: 'error',
-        title: 'QUOTE_EXPIRED — Báo giá đã hết hạn',
-        detail: 'Báo giá checkout hết hạn (5 phút). Hãy bấm "Lấy báo giá mới" trước khi xác nhận lại.',
-      });
+  const handleConfirm = async () => {
+    if (submittingLockRef.current) {
+      showToast('Đang xử lý đơn hàng, vui lòng chờ...', 'warning');
       return;
     }
 
-    if (demoOutcome === 'stock_conflict') {
-      setTxBanner({
-        tone: 'error',
-        title: 'INSUFFICIENT_STOCK — Thay đổi tồn kho',
-        detail: 'Số lượng tồn kho trên Backend không còn đủ. Vui lòng kiểm tra lại giỏ hàng.',
+    const start = beginCheckoutAttempt({
+      currentAttempt: attempt,
+      ownerScope: checkoutOwnerScope,
+      shopId: targetShopId,
+      payloadDigest,
+      quoteVersion,
+      idempotencyFactory: generateIdempotencyKey,
+    });
+
+    if (!start.allowed) {
+      showToast(start.message, 'warning');
+      return;
+    }
+
+    submittingLockRef.current = true;
+    setAttempt(start.attempt);
+    await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, start.attempt);
+
+    if (demoOutcome === 'quote_expired' || demoOutcome === 'price_changed' || demoOutcome === 'stock_conflict' || demoOutcome === 'key_expired_410') {
+      const outcomeMap = {
+        quote_expired: { ok: false, status: 409, errorCode: 'QUOTE_EXPIRED' },
+        price_changed: { ok: false, status: 409, errorCode: 'PRICE_CHANGED' },
+        stock_conflict: { ok: false, status: 409, errorCode: 'INSUFFICIENT_STOCK' },
+        key_expired_410: { ok: false, status: 410, errorCode: 'IDEMPOTENCY_KEY_EXPIRED' },
+      }[demoOutcome];
+      const next = resolveCheckoutOutcome(start.attempt, outcomeMap);
+      setAttempt(next);
+      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
+      submittingLockRef.current = false;
+      return;
+    }
+
+    if (demoOutcome === 'timeout_503') {
+      const next = resolveCheckoutOutcome(start.attempt, {
+        ok: false,
+        status: 503,
+        errorCode: 'CHECKOUT_OUTCOME_UNKNOWN',
+        retryAfterSeconds: 3,
       });
+      setAttempt(next);
+      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, next);
+      submittingLockRef.current = false;
+      showToast('Chuyển trạng thái Chưa rõ kết quả (503) — giữ nguyên mã khi thử lại', 'warning');
       return;
     }
 
     if (demoOutcome === 'processing_202') {
-      setRetrying(true);
-      setTxBanner({
-        tone: 'indigo',
-        title: '202 Processing — Đang xử lý giao dịch',
-        detail: `Giữ nguyên Idempotency-Key (${idempotencyKey.slice(0, 12)}…) và thử lại sau Retry-After = 2s để tránh tạo trùng đơn.`,
+      const waiting = resolveCheckoutOutcome(start.attempt, {
+        ok: false,
+        status: 202,
+        errorCode: 'PROCESSING',
+        retryAfterSeconds: 2,
       });
-      setTimeout(() => {
-        setRetrying(false);
+      setAttempt(waiting);
+      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, waiting);
+      submittingLockRef.current = false;
+
+      retryTimerRef.current = setTimeout(async () => {
         const res = placeSellerCheckout({
           shopId: targetShopId,
           addressId: effectiveAddrId,
           paymentMethod,
-          idempotencyKey,
+          idempotencyKey: waiting.idempotencyKey,
         });
         if (res.ok && res.orderId) {
-          showToast('Giao dịch 202 hoàn tất sau retry cùng Idempotency-Key!', 'success');
+          const done = resolveCheckoutOutcome(waiting, {
+            ok: true,
+            status: 201,
+            orderId: res.orderId,
+          });
+          setAttempt(done);
+          await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
+          showToast('Giao dịch 202 hoàn tất sau retry giữ nguyên Idempotency-Key!', 'success');
           router.replace(`/orders/${res.orderId}`);
+        } else {
+          const fail = resolveCheckoutOutcome(waiting, {
+            ok: false,
+            status: 409,
+            errorCode: 'INSUFFICIENT_STOCK',
+            errorMessage: res.error,
+          });
+          setAttempt(fail);
         }
       }, 1500);
       return;
@@ -123,272 +249,343 @@ export default function CheckoutScreen() {
       shopId: targetShopId,
       addressId: effectiveAddrId,
       paymentMethod,
-      idempotencyKey,
+      idempotencyKey: start.attempt.idempotencyKey,
     });
     if (!res.ok || !res.orderId) {
+      const fail = resolveCheckoutOutcome(start.attempt, {
+        ok: false,
+        status: 409,
+        errorCode: 'INSUFFICIENT_STOCK',
+        errorMessage: res.error,
+      });
+      setAttempt(fail);
+      await persistPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, fail);
+      submittingLockRef.current = false;
       showToast(res.error ?? 'Không thể đặt hàng', 'error');
       return;
     }
+
+    const done = resolveCheckoutOutcome(start.attempt, {
+      ok: true,
+      status: 201,
+      orderId: res.orderId,
+    });
+    setAttempt(done);
+    await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
+    submittingLockRef.current = false;
     showToast('Đã tạo đơn hàng Demo thành công!', 'success');
     router.replace(`/orders/${res.orderId}`);
   };
 
-  const handleRefreshQuote = () => {
-    setQuoteVersion((v) => v + 1);
-    setIdempotencyKey(generateIdempotencyKey());
-    setDemoOutcome('succeeded');
-    setTxBanner(null);
-    showToast('Đã làm mới báo giá và Idempotency-Key (Demo)', 'info');
-  };
+  const stateBadgeLabel =
+    attempt?.state === 'submitting'
+      ? 'Đang gửi'
+      : attempt?.state === 'processing_unknown'
+      ? 'Chưa rõ / 202'
+      : attempt?.state === 'failed'
+      ? 'Cần kiểm tra'
+      : `Quote #${quoteVersion}`;
+
+  const stateBadgeTone =
+    attempt?.state === 'processing_unknown'
+      ? 'warning'
+      : attempt?.state === 'failed'
+      ? 'error'
+      : 'success';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.iconBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+        >
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Xác nhận đơn hàng</Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 44 }} />
       </View>
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {items.length === 0 ? (
-          <EmptyStateView
-            title="Không có sản phẩm để thanh toán"
-            actionLabel="Về Giỏ hàng"
-            onAction={() => router.replace('/(tabs)/cart')}
-          />
-        ) : (
-          <>
-            {/* Obsidian Checkout Summary Header */}
-            <View style={[styles.heroBanner, Shadows.floating]}>
-              <View style={styles.heroOrb} />
-              <View style={styles.rowBetween}>
-                <StatusBadge label="1 SELLER / 1 ĐƠN" tone="indigo" icon="shield-checkmark" />
-                <StatusBadge label={`Quote #${quoteVersion}`} tone="success" />
-              </View>
-              <Text style={styles.heroShop}>{shop?.name ?? targetShopId}</Text>
-              <Text style={styles.heroSub}>
-                Chế độ Demo — không phát sinh giao dịch tiền thật. Khi bật Real Mode, Backend xác nhận giá cuối và tồn kho qua Idempotency-Key.
-              </Text>
-              <View style={styles.keyChip}>
-                <Ionicons name="key-outline" size={12} color="#A5B4FC" />
-                <Text style={styles.keyChipText} numberOfLines={1}>
-                  Idempotency-Key: {idempotencyKey}
-                </Text>
-              </View>
-            </View>
-
-            {txBanner && (
-              <View
-                style={[
-                  styles.txBanner,
-                  Shadows.card,
-                  txBanner.tone === 'error' ? styles.txError : styles.txIndigo,
-                ]}
-              >
-                <Text style={styles.txTitle}>{txBanner.title}</Text>
-                <Text style={styles.txDetail}>{txBanner.detail}</Text>
-                {demoOutcome === 'quote_expired' && (
-                  <AppButton
-                    title="Lấy báo giá mới (Quote Refresh)"
-                    size="sm"
-                    onPress={handleRefreshQuote}
-                    style={{ marginTop: 8 }}
-                  />
-                )}
-              </View>
-            )}
-
-            {/* Address selection */}
-            <View style={[styles.card, Shadows.card]}>
-              <View style={styles.rowBetween}>
-                <View style={styles.rowTitle}>
-                  <Ionicons name="location-outline" size={17} color={Palette.primary} />
-                  <Text style={styles.cardTitle}>Địa chỉ nhận hàng</Text>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {items.length === 0 ? (
+            <EmptyStateView
+              title="Không có sản phẩm để thanh toán"
+              actionLabel="Về Giỏ hàng"
+              onAction={() => router.replace('/(tabs)/cart')}
+            />
+          ) : (
+            <>
+              <View style={[styles.heroBanner, Shadows.floating]}>
+                <View style={styles.heroOrb} />
+                <View style={styles.rowBetween}>
+                  <StatusBadge label="1 SELLER / 1 ĐƠN" tone="indigo" icon="shield-checkmark" />
+                  <StatusBadge label={stateBadgeLabel} tone={stateBadgeTone} />
                 </View>
-                <TouchableOpacity onPress={() => setShowAddAddr((s) => !s)}>
-                  <Text style={styles.linkText}>{showAddAddr ? 'Đóng' : '+ Thêm mới'}</Text>
-                </TouchableOpacity>
+                <Text style={styles.heroShop}>{shop?.name ?? targetShopId}</Text>
+                <Text style={styles.heroSub}>
+                  Chế độ Demo (mô phỏng API v1.0) — không phát sinh giao dịch tiền thật.
+                </Text>
+                <View style={styles.keyChip}>
+                  <Ionicons name="shield-outline" size={12} color="#A5B4FC" />
+                  <Text style={styles.keyChipText} numberOfLines={1}>
+                    Phiên bảo vệ: {attempt ? maskIdempotencyKey(attempt.idempotencyKey) : 'Khởi tạo khi bấm đặt đơn'}
+                  </Text>
+                </View>
               </View>
 
-              {showAddAddr && (
-                <View style={styles.addAddrBox}>
-                  <TextInput
-                    placeholder="Tên người nhận"
-                    placeholderTextColor={Palette.muted}
-                    value={newName}
-                    onChangeText={setNewName}
-                    style={styles.input}
-                  />
-                  <TextInput
-                    placeholder="Số điện thoại"
-                    placeholderTextColor={Palette.muted}
-                    value={newPhone}
-                    onChangeText={setNewPhone}
-                    keyboardType="phone-pad"
-                    style={styles.input}
-                  />
-                  <TextInput
-                    placeholder="Địa chỉ chi tiết"
-                    placeholderTextColor={Palette.muted}
-                    value={newText}
-                    onChangeText={setNewText}
-                    style={styles.input}
-                  />
-                  <AppButton title="Lưu địa chỉ" size="sm" onPress={handleSaveAddress} />
+              {attempt && (attempt.errorTitle || attempt.state === 'processing_unknown') && (
+                <View
+                  style={[
+                    styles.txBanner,
+                    Shadows.card,
+                    attempt.state === 'failed' ? styles.txError : styles.txIndigo,
+                  ]}
+                >
+                  <Text style={styles.txTitle}>
+                    {attempt.errorTitle ?? 'Giao dịch đang xử lý'}
+                  </Text>
+                  <Text style={styles.txDetail}>{attempt.errorDetail}</Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                    {attempt.failureAction === 'retry_same_key' && (
+                      <AppButton
+                        title="Thử lại đúng mã cũ"
+                        size="sm"
+                        variant="dark"
+                        onPress={() => {
+                          setDemoOutcome('succeeded');
+                          void handleConfirm();
+                        }}
+                        style={{ flex: 1 }}
+                      />
+                    )}
+                    <AppButton
+                      title={attempt.failureAction === 'adjust_cart' ? 'Về giỏ hàng' : 'Làm mới báo giá'}
+                      size="sm"
+                      variant="outline"
+                      onPress={() => {
+                        if (attempt.failureAction === 'adjust_cart') {
+                          router.replace('/(tabs)/cart');
+                        } else {
+                          void handleRefreshQuote();
+                        }
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
                 </View>
               )}
 
-              <View style={{ gap: 8, marginTop: 10 }}>
-                {addresses.map((addr) => {
-                  const active = addr.id === effectiveAddrId;
-                  return (
-                    <TouchableOpacity
-                      key={addr.id}
-                      onPress={() => setSelectedAddrId(addr.id)}
-                      style={[styles.addrItem, active && styles.addrItemActive]}
-                    >
-                      <Ionicons
-                        name={active ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={19}
-                        color={active ? Palette.primary : Palette.muted}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.addrName}>
-                          {addr.recipient_name} · {addr.recipient_phone}
-                        </Text>
-                        <Text style={styles.addrText}>{addr.address_text}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
-            {/* Shop Items */}
-            <View style={[styles.card, Shadows.card]}>
-              <View style={styles.rowTitle}>
-                <Ionicons name="bag-handle-outline" size={17} color={Palette.primary} />
-                <Text style={styles.cardTitle}>Sản phẩm thanh toán ({items.length})</Text>
-              </View>
-              <View style={{ gap: 10, marginTop: 10 }}>
-                {items.map((i) => (
-                  <View key={i.id} style={styles.prodItemRow}>
-                    <ProductVisual
-                      productId={i.product_id}
-                      categoryId={i.product?.category_id ?? 'cat-01'}
-                      size={44}
-                      iconSize={20}
-                      borderRadius={Radius.md}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.itemLine} numberOfLines={1}>
-                        {i.product!.name}
-                      </Text>
-                      <Text style={styles.itemQty}>Số lượng: {i.quantity}</Text>
-                    </View>
-                    <Text style={styles.itemAmt}>
-                      {formatVND(Number(i.product!.price_amount) * i.quantity)}
-                    </Text>
+              {/* Address selection */}
+              <View style={[styles.card, Shadows.card]}>
+                <View style={styles.rowBetween}>
+                  <View style={styles.rowTitle}>
+                    <Ionicons name="location-outline" size={17} color={Palette.primary} />
+                    <Text style={styles.cardTitle}>Địa chỉ nhận hàng</Text>
                   </View>
-                ))}
-              </View>
-            </View>
+                  <TouchableOpacity
+                    disabled={payloadLocked}
+                    onPress={() => setShowAddAddr((s) => !s)}
+                    hitSlop={6}
+                    style={{ opacity: payloadLocked ? 0.5 : 1 }}
+                  >
+                    <Text style={styles.linkText}>{showAddAddr ? 'Đóng' : '+ Thêm mới'}</Text>
+                  </TouchableOpacity>
+                </View>
 
-            {/* Payment Method */}
-            <View style={[styles.card, Shadows.card]}>
-              <View style={styles.rowTitle}>
-                <Ionicons name="card-outline" size={17} color={Palette.primary} />
-                <Text style={styles.cardTitle}>Phương thức thanh toán (Demo)</Text>
+                {showAddAddr && (
+                  <View style={styles.addAddrBox}>
+                    <TextInput
+                      placeholder="Tên người nhận"
+                      placeholderTextColor={Palette.muted}
+                      value={newName}
+                      onChangeText={setNewName}
+                      style={styles.input}
+                    />
+                    <TextInput
+                      placeholder="Số điện thoại"
+                      placeholderTextColor={Palette.muted}
+                      value={newPhone}
+                      onChangeText={setNewPhone}
+                      keyboardType="phone-pad"
+                      style={styles.input}
+                    />
+                    <TextInput
+                      placeholder="Địa chỉ chi tiết"
+                      placeholderTextColor={Palette.muted}
+                      value={newText}
+                      onChangeText={setNewText}
+                      style={styles.input}
+                    />
+                    <AppButton title="Lưu địa chỉ" size="sm" onPress={handleSaveAddress} />
+                  </View>
+                )}
+
+                <View style={{ gap: 8, marginTop: 10 }}>
+                  {addresses.map((addr) => {
+                    const active = addr.id === effectiveAddrId;
+                    return (
+                      <TouchableOpacity
+                        key={addr.id}
+                        disabled={payloadLocked}
+                        onPress={() => setSelectedAddrId(addr.id)}
+                        style={[styles.addrItem, active && styles.addrItemActive, payloadLocked && { opacity: 0.65 }]}
+                      >
+                        <Ionicons
+                          name={active ? 'checkmark-circle' : 'ellipse-outline'}
+                          size={20}
+                          color={active ? Palette.primary : Palette.muted}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.addrName}>
+                            {addr.recipient_name} · {addr.recipient_phone}
+                          </Text>
+                          <Text style={styles.addrText}>{addr.address_text}</Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
-              <View style={{ gap: 8, marginTop: 10 }}>
-                {[
-                  { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (Demo COD)', sub: 'Không cần thẻ' },
-                  { id: 'demo_paid' as const, label: 'Thanh toán trước giả lập (Demo Paid)', sub: 'Trạng thái đã thanh toán' },
-                ].map((pm) => {
-                  const active = paymentMethod === pm.id;
-                  return (
-                    <TouchableOpacity
-                      key={pm.id}
-                      onPress={() => setPaymentMethod(pm.id)}
-                      style={[styles.addrItem, active && styles.addrItemActive]}
-                    >
-                      <Ionicons
-                        name={active ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={19}
-                        color={active ? Palette.primary : Palette.muted}
+
+              {/* Shop Items */}
+              <View style={[styles.card, Shadows.card]}>
+                <View style={styles.rowTitle}>
+                  <Ionicons name="bag-handle-outline" size={17} color={Palette.primary} />
+                  <Text style={styles.cardTitle}>Sản phẩm thanh toán ({items.length})</Text>
+                </View>
+                <View style={{ gap: 10, marginTop: 10 }}>
+                  {items.map((i) => (
+                    <View key={i.id} style={styles.prodItemRow}>
+                      <ProductVisual
+                        productId={i.product_id}
+                        categoryId={i.product?.category_id ?? 'cat-01'}
+                        size={44}
+                        iconSize={20}
+                        borderRadius={Radius.md}
                       />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.addrName}>{pm.label}</Text>
-                        <Text style={styles.addrText}>{pm.sub}</Text>
+                        <Text style={styles.itemLine} numberOfLines={1}>
+                          {i.product!.name}
+                        </Text>
+                        <Text style={styles.itemQty}>Số lượng: {i.quantity}</Text>
                       </View>
-                    </TouchableOpacity>
-                  );
-                })}
+                      <Text style={styles.itemAmt}>
+                        {formatVND(Number(i.product!.price_amount) * i.quantity)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               </View>
-            </View>
 
-            {/* Demo Resilience Tester */}
-            <View style={[styles.card, Shadows.card]}>
-              <View style={styles.rowTitle}>
-                <Ionicons name="flask-outline" size={17} color={Palette.primary} />
-                <Text style={styles.cardTitle}>Kiểm thử trạng thái Backend (Demo QA)</Text>
+              {/* Payment Method */}
+              <View style={[styles.card, Shadows.card]}>
+                <View style={styles.rowTitle}>
+                  <Ionicons name="card-outline" size={17} color={Palette.primary} />
+                  <Text style={styles.cardTitle}>Phương thức thanh toán (Demo)</Text>
+                </View>
+                <View style={{ gap: 8, marginTop: 10 }}>
+                  {[
+                    { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (Demo COD)', sub: 'Không cần thẻ' },
+                    { id: 'demo_paid' as const, label: 'Thanh toán trước giả lập (Demo Paid)', sub: 'Trạng thái đã thanh toán' },
+                  ].map((pm) => {
+                    const active = paymentMethod === pm.id;
+                    return (
+                      <TouchableOpacity
+                        key={pm.id}
+                        disabled={payloadLocked}
+                        onPress={() => setPaymentMethod(pm.id)}
+                        style={[styles.addrItem, active && styles.addrItemActive, payloadLocked && { opacity: 0.65 }]}
+                      >
+                        <Ionicons
+                          name={active ? 'checkmark-circle' : 'ellipse-outline'}
+                          size={20}
+                          color={active ? Palette.primary : Palette.muted}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.addrName}>{pm.label}</Text>
+                          <Text style={styles.addrText}>{pm.sub}</Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
-              <View style={styles.outcomeRow}>
-                {(
-                  [
-                    { id: 'succeeded', label: 'Thành công (200)' },
-                    { id: 'processing_202', label: '202 + Retry' },
-                    { id: 'quote_expired', label: 'QUOTE_EXPIRED' },
-                    { id: 'stock_conflict', label: 'INSUFFICIENT_STOCK' },
-                  ] as const
-                ).map((opt) => (
-                  <TouchableOpacity
-                    key={opt.id}
-                    onPress={() => setDemoOutcome(opt.id)}
-                    style={[
-                      styles.outcomeChip,
-                      demoOutcome === opt.id && styles.outcomeChipActive,
-                    ]}
-                  >
-                    <Text
+
+              {/* Demo API Contract Simulator */}
+              <View style={[styles.card, Shadows.card]}>
+                <View style={styles.rowTitle}>
+                  <Ionicons name="flask-outline" size={17} color={Palette.primary} />
+                  <Text style={styles.cardTitle}>Mô phỏng phản hồi API v1.0 (QA)</Text>
+                </View>
+                <View style={styles.outcomeRow}>
+                  {(
+                    [
+                      { id: 'succeeded', label: '201 Thành công' },
+                      { id: 'processing_202', label: '202 Retry-After' },
+                      { id: 'timeout_503', label: '503 Outcome Unknown' },
+                      { id: 'price_changed', label: '409 PRICE_CHANGED' },
+                      { id: 'quote_expired', label: '409 QUOTE_EXPIRED' },
+                      { id: 'stock_conflict', label: '409 STOCK' },
+                      { id: 'key_expired_410', label: '410 KEY_EXPIRED' },
+                    ] as const
+                  ).map((opt) => (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => setDemoOutcome(opt.id)}
                       style={[
-                        styles.outcomeText,
-                        demoOutcome === opt.id && { color: Palette.white },
+                        styles.outcomeChip,
+                        demoOutcome === opt.id && styles.outcomeChipActive,
                       ]}
                     >
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                      <Text
+                        style={[
+                          styles.outcomeText,
+                          demoOutcome === opt.id && { color: Palette.white },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
               </View>
-            </View>
-          </>
-        )}
-      </ScrollView>
+            </>
+          )}
+        </ScrollView>
 
-      {/* Sticky Bottom Checkout CTA */}
-      {items.length > 0 && (
-        <View style={[styles.bottomBar, Shadows.floating]}>
-          <View style={{ flexShrink: 0 }}>
-            <Text style={styles.totalLabel}>Tổng ước tính (Demo)</Text>
-            <Text style={styles.totalVal}>{formatVND(totalAmount)}</Text>
+        {items.length > 0 && (
+          <View style={[styles.bottomBar, Shadows.floating]}>
+            <View style={{ flexShrink: 0 }}>
+              <Text style={styles.totalLabel}>Tổng ước tính (Demo)</Text>
+              <Text style={styles.totalVal}>{formatVND(totalAmount)}</Text>
+            </View>
+            <AppButton
+              title={
+                isSubmitting
+                  ? 'Đang gửi...'
+                  : isProcessingUnknown
+                  ? 'Thử lại giữ mã cũ'
+                  : 'Xác nhận đặt đơn'
+              }
+              variant="dark"
+              loading={isSubmitting}
+              disabled={isSubmitting}
+              icon="checkmark-circle-outline"
+              onPress={() => void handleConfirm()}
+              style={{ flex: 1 }}
+            />
           </View>
-          <AppButton
-            title={retrying ? 'Đang thử lại...' : 'Xác nhận đặt đơn'}
-            variant="dark"
-            loading={retrying}
-            icon="checkmark-circle-outline"
-            onPress={handleConfirm}
-            style={{ flex: 1 }}
-          />
-        </View>
-      )}
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -407,8 +604,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -444,7 +641,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     marginTop: 2,
   },
-  keyChipText: { fontSize: 10, color: '#C7D2FE', fontWeight: '600', flex: 1 },
+  keyChipText: { fontSize: 11, color: '#C7D2FE', fontWeight: '600', flex: 1 },
   txBanner: { borderRadius: Radius.xl, padding: Spacing.lg, borderWidth: 1, gap: 4 },
   txError: { backgroundColor: Palette.roseBg, borderColor: '#FDA4AF' },
   txIndigo: { backgroundColor: Palette.primaryLight, borderColor: '#A5B4FC' },
@@ -463,16 +660,18 @@ const styles = StyleSheet.create({
   linkText: { fontSize: 12, fontWeight: '700', color: Palette.primary },
   addAddrBox: { gap: 8, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: Palette.borderSubtle },
   input: {
+    minHeight: 44,
     borderWidth: 1,
     borderColor: Palette.border,
     backgroundColor: Palette.background,
     borderRadius: Radius.md,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     fontSize: 13,
     color: Palette.text,
   },
   addrItem: {
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -491,7 +690,9 @@ const styles = StyleSheet.create({
   itemAmt: { fontSize: 13, fontWeight: '800', color: Palette.primaryDark },
   outcomeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   outcomeChip: {
-    paddingHorizontal: 10,
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,

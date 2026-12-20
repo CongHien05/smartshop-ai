@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { runMobileEvaluationSummary } from '@/lib/recommendation-engine';
+import { ENABLE_EXPERIMENTAL_FRAME2SHOP } from '@/lib/evidence/frame2shop-adapter';
 import { formatVND } from '@/lib/utils';
 import { StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 
@@ -22,7 +23,7 @@ export default function AiLabMobileScreen() {
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>AI Evaluation Lab</Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 44 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -146,7 +147,9 @@ export default function AiLabMobileScreen() {
           <Text style={styles.cardTitle}>Minh bạch học thuật</Text>
           <Text style={styles.sub}>
             • Đây là thuật toán xếp hạng heuristic có trọng số cấu hình được, không phải mạng nơ-ron huấn luyện trên log thật.{'\n'}
-            • Tập dữ liệu Demo nhỏ ({metrics.catalogSize} sản phẩm) nên chỉ phản ánh độ chính xác trên các kịch bản tổng hợp đã gán nhãn.
+            • Tập dữ liệu Demo nhỏ ({metrics.catalogSize} sản phẩm) nên chỉ phản ánh độ chính xác trên các kịch bản tổng hợp đã gán nhãn.{'\n'}
+            • Frame2Shop (truy xuất vùng khung hình):{' '}
+            {ENABLE_EXPERIMENTAL_FRAME2SHOP ? 'EXPERIMENTAL ON' : 'Đang tắt mặc định (Gated OFF — chờ clip sản phẩm thật)'}.
           </Text>
         </View>
       </ScrollView>
@@ -167,8 +170,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',

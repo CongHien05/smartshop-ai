@@ -17,36 +17,76 @@ import { useAppStore } from '@/features/store/app-store';
 import { AppButton, EmptyStateView, StatusBadge } from '@/components/ui/MobileUI';
 
 export default function AddressesScreen() {
-  const { addresses, addAddress, removeAddress, showToast } = useAppStore();
+  const { addresses, addAddress, updateAddress, removeAddress, showToast } = useAppStore();
   const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [addressText, setAddressText] = useState('');
+
+  const handleStartEdit = (addrId: string) => {
+    const found = addresses.find((a) => a.id === addrId);
+    if (!found) return;
+    setEditingId(found.id);
+    setName(found.recipient_name);
+    setPhone(found.recipient_phone);
+    setAddressText(found.address_text);
+    setFormOpen(true);
+  };
+
+  const handleToggleForm = () => {
+    if (formOpen) {
+      setFormOpen(false);
+      setEditingId(null);
+      setName('');
+      setPhone('');
+      setAddressText('');
+      return;
+    }
+    setEditingId(null);
+    setFormOpen(true);
+  };
 
   const handleSave = () => {
     if (name.trim().length < 2 || phone.trim().length < 9 || addressText.trim().length < 6) {
       showToast('Vui lòng nhập đầy đủ tên, số điện thoại (≥ 9 số) và địa chỉ.', 'warning');
       return;
     }
-    addAddress({
+    const payload = {
       recipient_name: name.trim(),
       recipient_phone: phone.trim(),
       address_text: addressText.trim(),
-    });
+    };
+    if (editingId) {
+      updateAddress(editingId, payload);
+    } else {
+      addAddress(payload);
+    }
     setName('');
     setPhone('');
     setAddressText('');
+    setEditingId(null);
     setFormOpen(false);
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+          style={styles.iconBtn}
+        >
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Sổ địa chỉ ({addresses.length})</Text>
-        <TouchableOpacity onPress={() => setFormOpen((o) => !o)} style={styles.iconBtn}>
+        <TouchableOpacity
+          onPress={handleToggleForm}
+          accessibilityRole="button"
+          accessibilityLabel={formOpen ? 'Đóng biểu mẫu địa chỉ' : 'Thêm địa chỉ mới'}
+          style={styles.iconBtn}
+        >
           <Ionicons name={formOpen ? 'close' : 'add'} size={22} color={Palette.primary} />
         </TouchableOpacity>
       </View>
@@ -58,7 +98,9 @@ export default function AddressesScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {formOpen && (
           <View style={[styles.card, Shadows.card]}>
-            <Text style={styles.cardTitle}>Thêm địa chỉ nhận hàng (Demo)</Text>
+            <Text style={styles.cardTitle}>
+              {editingId ? 'Chỉnh sửa địa chỉ nhận hàng (Demo)' : 'Thêm địa chỉ nhận hàng (Demo)'}
+            </Text>
             <TextInput
               placeholder="Tên người nhận"
               placeholderTextColor={Palette.muted}
@@ -112,9 +154,26 @@ export default function AddressesScreen() {
                     )}
                   </View>
                 </View>
-                <TouchableOpacity onPress={() => removeAddress(addr.id)} hitSlop={8} style={styles.delBtn}>
-                  <Ionicons name="trash-outline" size={16} color={Palette.rose} />
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity
+                    onPress={() => handleStartEdit(addr.id)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Sửa địa chỉ ${addr.recipient_name}`}
+                    style={styles.editBtn}
+                  >
+                    <Ionicons name="create-outline" size={17} color={Palette.primaryDark} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => removeAddress(addr.id)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xóa địa chỉ ${addr.recipient_name}`}
+                    style={styles.delBtn}
+                  >
+                    <Ionicons name="trash-outline" size={17} color={Palette.rose} />
+                  </TouchableOpacity>
+                </View>
               </View>
               <Text style={styles.addrText}>{addr.address_text}</Text>
             </View>
@@ -139,8 +198,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -179,9 +238,17 @@ const styles = StyleSheet.create({
   },
   addrName: { fontSize: 14, fontWeight: '700', color: Palette.text },
   addrText: { fontSize: 13, color: Palette.textSecondary, lineHeight: 19 },
+  editBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   delBtn: {
-    width: 30,
-    height: 30,
+    width: 44,
+    height: 44,
     borderRadius: Radius.sm,
     backgroundColor: Palette.roseBg,
     alignItems: 'center',

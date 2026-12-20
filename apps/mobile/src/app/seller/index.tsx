@@ -436,8 +436,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -541,8 +541,8 @@ const styles = StyleSheet.create({
   catChipActive: { backgroundColor: Palette.obsidian },
   catChipText: { fontSize: 11, fontWeight: '700', color: Palette.textSecondary },
   stockBtn: {
-    width: 30,
-    height: 30,
+    width: 38,
+    height: 38,
     borderRadius: Radius.sm,
     backgroundColor: Palette.surface,
     borderWidth: 1,

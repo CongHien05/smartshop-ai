@@ -14,7 +14,8 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_CATEGORIES, MOCK_SHOPS } from '@/lib/mocks/catalog';
-import { getClaimsForProduct, getClaimsForVideo } from '@/lib/recommendation-engine';
+import { getClaimsForVideo } from '@/lib/recommendation-engine';
+import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import {
   DemoBanner,
@@ -27,7 +28,7 @@ import {
 import { formatVND, formatDurationMs } from '@/lib/utils';
 
 export default function HomeScreen() {
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const { addToCart, recommendations, showToast, orders, catalogProducts, catalogVideos } =
     useAppStore();
 
@@ -36,7 +37,11 @@ export default function HomeScreen() {
   const [sortBy, setSortBy] = useState<'popular' | 'price_asc' | 'price_desc'>('popular');
   const [refreshing, setRefreshing] = useState(false);
 
-  const cardWidth = (width - Spacing.lg * 2 - Spacing.md) / 2;
+  const isNarrow = width < 360;
+  const useSingleColumn = (width < 340 && fontScale >= 1.25) || fontScale >= 1.45;
+  const cardWidth = useSingleColumn
+    ? width - Spacing.lg * 2
+    : (width - Spacing.lg * 2 - Spacing.md) / 2;
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -71,32 +76,46 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Palette.primary} />}
       >
-        {/* Clean Brand Header */}
+        {/* Clean Responsive Brand Header (safe on 320px width & large fonts) */}
         <View style={styles.headerRow}>
           <View style={styles.brandRow}>
             <View style={styles.logoBox}>
-              <Ionicons name="sparkles" size={18} color={Palette.white} />
+              <Ionicons name="sparkles" size={17} color={Palette.white} />
             </View>
-            <View>
-              <Text style={styles.brandTitle}>SmartShop AI</Text>
-              <Text style={styles.brandSub}>Mua sắm video minh bạch</Text>
+            <View style={styles.brandTextWrap}>
+              <Text
+                style={[styles.brandTitle, isNarrow && { fontSize: 15.5 }]}
+                numberOfLines={1}
+              >
+                SmartShop AI
+              </Text>
+              <Text style={styles.brandSub} numberOfLines={1}>
+                Video &amp; AI Shopping
+              </Text>
             </View>
           </View>
           <View style={styles.headerActions}>
             <TouchableOpacity
               onPress={() => router.push('/orders')}
               style={styles.headerIconBtn}
+              accessibilityRole="button"
               accessibilityLabel="Đơn hàng của tôi"
+              testID="home-orders-btn"
             >
               <Ionicons name="receipt-outline" size={18} color={Palette.text} />
               {orders.length > 0 && <View style={styles.headerBadgeDot} />}
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => router.push('/research/trustlens')}
-              style={styles.trustChip}
+              style={[styles.trustChip, isNarrow && { paddingHorizontal: 8, paddingVertical: 8 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Mở TrustLens Hub"
+              testID="home-trustlens-btn"
             >
               <Ionicons name="shield-checkmark" size={14} color={Palette.emerald} />
-              <Text style={styles.trustChipText}>TrustLens</Text>
+              <Text style={[styles.trustChipText, isNarrow && { fontSize: 11 }]} numberOfLines={1}>
+                TrustLens
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -274,12 +293,14 @@ export default function HomeScreen() {
           <View style={styles.grid}>
             {filteredProducts.map((p) => {
               const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
+              const ev = getProductEvidenceBreakdown(p.id);
               return (
                 <ProductCardView
                   key={p.id}
                   product={p}
                   categoryName={cat?.name}
-                  hasVideoEvidence={getClaimsForProduct(p.id).some((c) => c.verificationStatus === 'supported')}
+                  hasVideoEvidence={ev.visualSupportedCount > 0}
+                  catalogVerified={ev.catalogSupportedCount > 0}
                   widthStyle={{ width: cardWidth }}
                   onPress={() => router.push(`/product/${p.id}`)}
                   onQuickAdd={() => addToCart(p, 1)}
@@ -358,22 +379,24 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Palette.background },
   scroll: { flex: 1 },
   content: { padding: Spacing.lg, paddingBottom: 32, gap: Spacing.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
+  brandTextWrap: { flex: 1, minWidth: 0 },
   logoBox: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: Radius.md,
     backgroundColor: Palette.obsidian,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  brandTitle: { ...Typography.h1, color: Palette.text, fontSize: 18 },
+  brandTitle: { ...Typography.h1, color: Palette.text, fontSize: 17 },
   brandSub: { fontSize: 11, color: Palette.muted, fontWeight: '600' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   headerIconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surface,
     borderWidth: 1,
@@ -383,8 +406,8 @@ const styles = StyleSheet.create({
   },
   headerBadgeDot: {
     position: 'absolute',
-    top: 7,
-    right: 7,
+    top: 9,
+    right: 9,
     width: 7,
     height: 7,
     borderRadius: 99,
@@ -506,7 +529,7 @@ const styles = StyleSheet.create({
   videoBottomMeta: { gap: 2 },
   videoShopText: { fontSize: 10, fontWeight: '700', color: '#A5B4FC' },
   videoPreviewCaption: { color: Palette.white, fontSize: 11, fontWeight: '700', lineHeight: 15 },
-  sortRow: { flexDirection: 'row', gap: Spacing.sm },
+  sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   sortPill: {
     flexDirection: 'row',
     alignItems: 'center',

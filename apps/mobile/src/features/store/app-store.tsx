@@ -60,7 +60,9 @@ interface AppStoreValue {
   removeCartItem: (cartItemId: string) => void;
   addresses: Address[];
   addAddress: (addr: Omit<Address, 'id'>) => void;
+  updateAddress: (id: string, patch: Omit<Address, 'id'>) => void;
   removeAddress: (id: string) => void;
+  checkoutOwnerScope: string;
   orders: OrderDetail[];
   placeSellerCheckout: (params: {
     shopId: string;
@@ -176,6 +178,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const signOutDemo = useCallback(async () => {
     await deleteSecureValue(SESSION_KEY);
     await saveSecureValue(SESSION_KEY, 'signed_out');
+    submittedKeysRef.current.clear();
     setProfile(null);
     showToast('Đã đăng xuất', 'info');
   }, [showToast]);
@@ -223,6 +226,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const updateAddress = useCallback(
+    (id: string, patch: Omit<Address, 'id'>) => {
+      setAddresses((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+      showToast('Đã cập nhật địa chỉ giao hàng', 'success');
+    },
+    [showToast]
+  );
+
   const removeAddress = useCallback(
     (id: string) => {
       setAddresses((prev) => prev.filter((a) => a.id !== id));
@@ -230,6 +241,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     },
     [showToast]
   );
+
+  const checkoutOwnerScope = `demo:${profile?.id ?? 'guest'}`;
 
   const mergedCatalog = useMemo(
     () => mergeCatalogProducts(MOCK_PRODUCTS, sellerProducts),
@@ -559,7 +572,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     removeCartItem,
     addresses,
     addAddress,
+    updateAddress,
     removeAddress,
+    checkoutOwnerScope,
     orders,
     placeSellerCheckout,
     cancelOrder,

@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_TRUSTLENS_CLAIMS, MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { getNormalizedTrustLensClaims } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import type { TrustLensClaim } from '@/lib/types';
 import { formatTimestampMmSs } from '@/lib/utils';
@@ -17,12 +18,12 @@ const STATUS_CFG: Record<
   TrustLensClaim['verificationStatus'],
   {
     label: string;
-    tone: 'success' | 'error' | 'warning' | 'neutral';
+    tone: 'evidence' | 'error' | 'warning' | 'neutral';
     icon: keyof typeof Ionicons.glyphMap;
     color: string;
   }
 > = {
-  supported: { label: 'Được chứng minh', tone: 'success', icon: 'checkmark-circle', color: Palette.emerald },
+  supported: { label: 'Được chứng minh', tone: 'evidence', icon: 'checkmark-circle', color: Palette.evidenceText },
   contradicted: { label: 'Mâu thuẫn', tone: 'error', icon: 'close-circle', color: Palette.rose },
   insufficient: { label: 'Chưa đủ bằng chứng', tone: 'warning', icon: 'alert-circle', color: Palette.warning },
   not_evaluated: { label: 'Chưa đánh giá', tone: 'neutral', icon: 'ellipse-outline', color: Palette.muted },
@@ -36,20 +37,25 @@ const SOURCE_LABELS: Record<TrustLensClaim['sourceType'], string> = {
 };
 
 export default function TrustLensHubScreen() {
-  const { allCatalogProducts } = useAppStore();
+  const { allCatalogProducts, catalogVideos } = useAppStore();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [shopFilter, setShopFilter] = useState<string>('all');
 
+  const resolvedClaims = useMemo(
+    () => getNormalizedTrustLensClaims({ videos: catalogVideos }),
+    [catalogVideos]
+  );
+
   const summary = useMemo(() => {
-    const total = MOCK_TRUSTLENS_CLAIMS.length;
-    const supported = MOCK_TRUSTLENS_CLAIMS.filter((c) => c.verificationStatus === 'supported').length;
-    const contradicted = MOCK_TRUSTLENS_CLAIMS.filter((c) => c.verificationStatus === 'contradicted').length;
+    const total = resolvedClaims.length;
+    const supported = resolvedClaims.filter((c) => c.verificationStatus === 'supported').length;
+    const contradicted = resolvedClaims.filter((c) => c.verificationStatus === 'contradicted').length;
     const pending = total - supported - contradicted;
 
     const shopScores = MOCK_SHOPS.map((shop) => {
       const shopProdIds = new Set(allCatalogProducts.filter((p) => p.shop_id === shop.id).map((p) => p.id));
-      const shopClaims = MOCK_TRUSTLENS_CLAIMS.filter((c) => shopProdIds.has(c.productId));
+      const shopClaims = resolvedClaims.filter((c) => shopProdIds.has(c.productId));
       const sup = shopClaims.filter((c) => c.verificationStatus === 'supported').length;
       const con = shopClaims.filter((c) => c.verificationStatus === 'contradicted').length;
       const ratio = shopClaims.length > 0 ? Math.round((sup / shopClaims.length) * 100) : 0;
@@ -57,10 +63,10 @@ export default function TrustLensHubScreen() {
     });
 
     return { total, supported, contradicted, pending, shopScores };
-  }, [allCatalogProducts]);
+  }, [allCatalogProducts, resolvedClaims]);
 
   const filteredClaims = useMemo(() => {
-    return MOCK_TRUSTLENS_CLAIMS.filter((c) => {
+    return resolvedClaims.filter((c) => {
       if (statusFilter !== 'all' && c.verificationStatus !== statusFilter) return false;
       if (sourceFilter !== 'all' && c.sourceType !== sourceFilter) return false;
       if (shopFilter !== 'all') {
@@ -69,7 +75,7 @@ export default function TrustLensHubScreen() {
       }
       return true;
     });
-  }, [statusFilter, sourceFilter, shopFilter, allCatalogProducts]);
+  }, [resolvedClaims, statusFilter, sourceFilter, shopFilter, allCatalogProducts]);
 
   const supPct = summary.total > 0 ? Math.round((summary.supported / summary.total) * 100) : 0;
   const conPct = summary.total > 0 ? Math.round((summary.contradicted / summary.total) * 100) : 0;
@@ -91,10 +97,10 @@ export default function TrustLensHubScreen() {
         {/* Obsidian Overview Banner */}
         <View style={[styles.heroBanner, Shadows.floating]}>
           <View style={styles.heroOrb} />
-          <StatusBadge label="KIỂM CHỨNG BẰNG CHỨNG VIDEO (DEMO)" tone="indigo" icon="shield-checkmark" />
+          <StatusBadge label="TRUY XUẤT BẰNG CHỨNG · DEMO" tone="evidence" icon="shield-checkmark" />
           <Text style={styles.heroTitle}>Radar Minh Bạch Tuyên Bố Sản Phẩm</Text>
           <Text style={styles.heroSub}>
-            Đối chiếu từng phát biểu trong video với cảnh quay thực tế và thông số Catalog. Thiếu dữ liệu không đồng nghĩa gian lận.
+            Tuyên bố hình ảnh trên clip mẫu kỹ thuật (CC0/CC-BY) được tự động gắn &quot;Chưa đủ bằng chứng&quot;; chỉ thông số Catalog đối chiếu mới tính là Được chứng minh.
           </Text>
 
           <View style={styles.stackBar}>
@@ -242,7 +248,9 @@ export default function TrustLensHubScreen() {
 
                 <View style={styles.claimActions}>
                   <TouchableOpacity
-                    onPress={() => router.push(`/(tabs)/video?v=${claim.videoId}&t=${claim.timestampSeconds}`)}
+                    onPress={() =>
+                      router.push(`/(tabs)/video?v=${claim.videoId}&t=${claim.timestampSeconds}&req=${claim.id}`)
+                    }
                     style={styles.jumpBtn}
                   >
                     <Ionicons name="play-circle" size={16} color={Palette.white} />
@@ -280,8 +288,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -387,18 +395,20 @@ const styles = StyleSheet.create({
   claimActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
   jumpBtn: {
     flex: 1,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     backgroundColor: Palette.obsidian,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderRadius: Radius.md,
   },
   jumpBtnText: { color: Palette.white, fontSize: 12, fontWeight: '700' },
   prodBtn: {
+    minHeight: 44,
     paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderRadius: Radius.md,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',

@@ -15,7 +15,8 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_CATEGORIES } from '@/lib/mocks/catalog';
-import { buildDemoAiAnswer, getClaimsForProduct } from '@/lib/recommendation-engine';
+import { buildDemoAiAnswer } from '@/lib/recommendation-engine';
+import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import type { AiAnswer, FairFeedControls } from '@/lib/types';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
@@ -197,6 +198,9 @@ export default function AiShoppingScreen() {
                     {full?.in_stock && (
                       <TouchableOpacity
                         onPress={() => addToCart(full, 1)}
+                        hitSlop={4}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Thêm ${p.name} vào giỏ`}
                         style={styles.quickAddSmall}
                       >
                         <Text style={styles.quickAddSmallText}>+ Giỏ</Text>
@@ -204,9 +208,12 @@ export default function AiShoppingScreen() {
                     )}
                     <TouchableOpacity
                       onPress={() => toggleCompareProduct(p.id)}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityLabel={`So sánh ${p.name}`}
                       style={styles.compareSmallBtn}
                     >
-                      <Ionicons name="git-compare-outline" size={15} color={Palette.primaryDark} />
+                      <Ionicons name="git-compare-outline" size={16} color={Palette.primaryDark} />
                     </TouchableOpacity>
                   </View>
                 );
@@ -238,52 +245,57 @@ export default function AiShoppingScreen() {
 
         {recommendations.map((rec, idx) => {
           const expanded = expandedProdId === rec.product.id;
-          const hasTrustLens = getClaimsForProduct(rec.product.id).some(
-            (c) => c.verificationStatus === 'supported'
-          );
+          const ev = getProductEvidenceBreakdown(rec.product.id);
+          const hasVisualEvidence = ev.visualSupportedCount > 0;
+          const hasCatalogSpec = ev.catalogSupportedCount > 0;
           const maxContrib = Math.max(1, ...rec.contributions.map((c) => Math.abs(c.points)));
 
           return (
             <View key={rec.product.id} style={[styles.recCard, Shadows.card]}>
-              <TouchableOpacity
-                onPress={() => router.push(`/product/${rec.product.id}`)}
-                style={styles.recTop}
-              >
-                <View style={[styles.rankBadge, idx === 0 && styles.rankBadgeTop]}>
-                  <Text style={[styles.rankText, idx === 0 && { color: Palette.white }]}>
-                    #{idx + 1}
-                  </Text>
-                </View>
-                <ProductVisual
-                  productId={rec.product.id}
-                  categoryId={rec.product.category_id}
-                  size={46}
-                  iconSize={22}
-                  borderRadius={Radius.md}
-                />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.recName} numberOfLines={1}>
-                    {rec.product.name}
-                  </Text>
-                  <View style={styles.recMetaRow}>
-                    <Text style={styles.recPrice}>{formatVND(rec.product.price_amount)}</Text>
-                    <StatusBadge label={`${Math.round(rec.score * 100)}% hợp`} tone="indigo" />
-                    {hasTrustLens && (
-                      <Ionicons name="shield-checkmark" size={13} color={Palette.emerald} />
-                    )}
-                  </View>
-                </View>
+              <View style={styles.recTop}>
                 <TouchableOpacity
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    addToCart(rec.product, 1);
-                  }}
+                  activeOpacity={0.86}
+                  onPress={() => router.push(`/product/${rec.product.id}`)}
+                  style={styles.recMainTap}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Xem chi tiết ${rec.product.name}`}
+                >
+                  <View style={[styles.rankBadge, idx === 0 && styles.rankBadgeTop]}>
+                    <Text style={[styles.rankText, idx === 0 && { color: Palette.white }]}>
+                      #{idx + 1}
+                    </Text>
+                  </View>
+                  <ProductVisual
+                    productId={rec.product.id}
+                    categoryId={rec.product.category_id}
+                    size={46}
+                    iconSize={22}
+                    borderRadius={Radius.md}
+                  />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.recName} numberOfLines={1}>
+                      {rec.product.name}
+                    </Text>
+                    <View style={styles.recMetaRow}>
+                      <Text style={styles.recPrice}>{formatVND(rec.product.price_amount)}</Text>
+                      <StatusBadge label={`${Math.round(rec.score * 100)}% hợp`} tone="indigo" />
+                      {hasVisualEvidence ? (
+                        <Ionicons name="shield-checkmark" size={14} color={Palette.evidence} />
+                      ) : hasCatalogSpec ? (
+                        <Ionicons name="document-text-outline" size={14} color={Palette.primary} />
+                      ) : null}
+                    </View>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => addToCart(rec.product, 1)}
+                  accessibilityRole="button"
                   style={styles.recCartBtn}
                   accessibilityLabel={`Thêm ${rec.product.name} vào giỏ`}
                 >
-                  <Ionicons name="add" size={18} color={Palette.white} />
+                  <Ionicons name="add" size={20} color={Palette.white} />
                 </TouchableOpacity>
-              </TouchableOpacity>
+              </View>
 
               <Text style={styles.recReason} numberOfLines={2}>
                 {rec.reason}
@@ -543,8 +555,8 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.primaryLight,
     borderWidth: 1,
     borderColor: '#C7D2FE',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    minHeight: 44,
     borderRadius: Radius.pill,
   },
   tuneBtnText: { fontSize: 12, fontWeight: '800', color: Palette.primaryDark },
@@ -558,6 +570,7 @@ const styles = StyleSheet.create({
   chatInputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   chatInput: {
     flex: 1,
+    minHeight: 44,
     borderWidth: 1,
     borderColor: Palette.border,
     backgroundColor: Palette.background,
@@ -568,8 +581,8 @@ const styles = StyleSheet.create({
     color: Palette.text,
   },
   askIconBtn: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: Radius.lg,
     backgroundColor: Palette.obsidian,
     alignItems: 'center',
@@ -610,14 +623,19 @@ const styles = StyleSheet.create({
   answerProdName: { fontSize: 13, fontWeight: '700', color: Palette.text },
   answerProdPrice: { fontSize: 13, fontWeight: '800', color: Palette.primaryDark, marginTop: 1 },
   quickAddSmall: {
+    minHeight: 36,
+    justifyContent: 'center',
     backgroundColor: Palette.primary,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: Radius.sm,
   },
   quickAddSmallText: { color: Palette.white, fontSize: 11, fontWeight: '700' },
   compareSmallBtn: {
-    padding: 7,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: Radius.sm,
     backgroundColor: Palette.primaryLight,
   },
@@ -648,6 +666,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   recTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  recMainTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   rankBadge: {
     width: 26,
     height: 26,
@@ -662,8 +681,8 @@ const styles = StyleSheet.create({
   recMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   recPrice: { fontSize: 13, fontWeight: '900', color: Palette.primaryDark },
   recCartBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderRadius: Radius.md,
     backgroundColor: Palette.primary,
     alignItems: 'center',
@@ -757,8 +776,8 @@ const styles = StyleSheet.create({
   stepperLabel: { fontSize: 12, fontWeight: '700', color: Palette.text, flex: 1 },
   stepperControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepBtn: {
-    width: 30,
-    height: 30,
+    width: 36,
+    height: 36,
     borderRadius: Radius.sm,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
