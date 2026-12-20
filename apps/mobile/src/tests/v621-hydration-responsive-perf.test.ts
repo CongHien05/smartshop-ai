@@ -93,8 +93,8 @@ test('V6.2.1-R02: computeVideoStageMetrics stays full-bleed on phones and preser
 test('V6.2.1-H01: SSR hydration & VirtualizedList performance guardrails stay intact', () => {
   const rootLayoutSrc = fs.readFileSync(path.join(SRC_ROOT, 'app', '_layout.tsx'), 'utf8');
   assert.ok(
-    rootLayoutSrc.includes('WEB_SSR_SAFE_AREA_METRICS'),
-    'RootLayout must pass deterministic SafeAreaProvider initialMetrics on Web SSR'
+    rootLayoutSrc.includes("if (Platform.OS === 'web')") && rootLayoutSrc.includes('initialWindowMetrics'),
+    'RootLayout must delegate Web safe-area context to ExpoRoot WebSafeAreaProvider and keep initialWindowMetrics on Native'
   );
   assert.ok(
     rootLayoutSrc.includes("Platform.OS !== 'web' && !fontsReady"),
@@ -104,6 +104,11 @@ test('V6.2.1-H01: SSR hydration & VirtualizedList performance guardrails stay in
     !rootLayoutSrc.includes('suppressHydrationWarning'),
     'Must not hide hydration bugs via global suppressHydrationWarning'
   );
+
+  const shopSrc = fs.readFileSync(path.join(SRC_ROOT, 'app', 'shop', '[id].tsx'), 'utf8');
+  assert.ok(shopSrc.includes('useHydratedDimensions'), 'ShopDetailScreen must use hydration-safe dimensions');
+  assert.ok(shopSrc.includes('computeProductGridMetrics'), 'ShopDetailScreen must compute bounded grid metrics');
+  assert.ok(!shopSrc.includes('useWindowDimensions'), 'ShopDetailScreen must not use raw useWindowDimensions');
 
   const tabsLayoutSrc = fs.readFileSync(path.join(SRC_ROOT, 'app', '(tabs)', '_layout.tsx'), 'utf8');
   assert.ok(tabsLayoutSrc.includes('useHydratedDimensions'), 'Tabs layout must use hydration-safe dimensions');

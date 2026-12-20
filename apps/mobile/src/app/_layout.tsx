@@ -8,22 +8,14 @@ import { StatusBar } from 'expo-status-bar';
 import {
   SafeAreaProvider,
   initialWindowMetrics,
-  type Metrics,
 } from 'react-native-safe-area-context';
 import { AppStoreProvider, useAppStore } from '@/features/store/app-store';
 import { GlobalToast } from '@/components/ui/MobileUI';
 import { Palette } from '@/theme/tokens';
-import { SSR_BASELINE_HEIGHT, SSR_BASELINE_WIDTH } from '@/lib/ui/responsive';
 
 if (Platform.OS !== 'web') {
   SplashScreen.preventAutoHideAsync().catch(() => {});
 }
-
-// Deterministic initial safe-area metrics on Web so SSR HTML and Client hydration match 100%
-const WEB_SSR_SAFE_AREA_METRICS: Metrics = {
-  frame: { x: 0, y: 0, width: SSR_BASELINE_WIDTH, height: SSR_BASELINE_HEIGHT },
-  insets: { top: 0, left: 0, right: 0, bottom: 0 },
-};
 
 function RootShell({ fontsReady }: { fontsReady: boolean }) {
   const { toast } = useAppStore();
@@ -66,15 +58,22 @@ export default function RootLayout() {
 
   const fontsReady = fontsLoaded || Boolean(fontError) || splashTimedOut;
 
+  const content = (
+    <AppStoreProvider>
+      <RootShell fontsReady={fontsReady} />
+    </AppStoreProvider>
+  );
+
+  // On Web, Expo Router's ExpoRoot already wraps the tree in WebSafeAreaProvider
+  // (static zero insets/frame specifically to avoid NativeSafeAreaProvider.web.js
+  // DOM measurement & context updates during streamed hydration).
+  if (Platform.OS === 'web') {
+    return content;
+  }
+
   return (
-    <SafeAreaProvider
-      initialMetrics={
-        Platform.OS === 'web' ? WEB_SSR_SAFE_AREA_METRICS : (initialWindowMetrics ?? undefined)
-      }
-    >
-      <AppStoreProvider>
-        <RootShell fontsReady={fontsReady} />
-      </AppStoreProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics ?? undefined}>
+      {content}
     </SafeAreaProvider>
   );
 }

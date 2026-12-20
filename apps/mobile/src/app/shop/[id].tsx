@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,17 +8,42 @@ import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { ProductCardView, EmptyStateView, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
+import {
+  LAYOUT_MAX_WIDTH,
+  computeProductGridMetrics,
+  useHydratedDimensions,
+} from '@/lib/ui/responsive';
 
 export default function ShopDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { width } = useWindowDimensions();
+  const { width: viewportWidth, fontScale } = useHydratedDimensions();
+  const [measuredWidth, setMeasuredWidth] = useState(0);
   const { addToCart, catalogProducts, catalogVideos, cartItems } = useAppStore();
 
   const shop = MOCK_SHOPS.find((s) => s.id === id);
   const products = catalogProducts.filter((p) => p.shop_id === id);
   const shopVideos = catalogVideos.filter((v) => v.shop_id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
-  const cardWidth = (width - Spacing.lg * 2 - Spacing.md) / 2;
+
+  const effectiveWidth = measuredWidth > 0 ? measuredWidth : viewportWidth;
+  const gridMetrics = useMemo(
+    () =>
+      computeProductGridMetrics({
+        containerWidth: effectiveWidth,
+        fontScale,
+        horizontalPadding: Spacing.lg,
+        gap: Spacing.md,
+        maxContainerWidth: LAYOUT_MAX_WIDTH.browse,
+      }),
+    [effectiveWidth, fontScale]
+  );
+
+  const handleShellLayout = (e: LayoutChangeEvent) => {
+    const nextW = Math.round(e.nativeEvent.layout.width);
+    if (nextW > 0 && Math.abs(nextW - measuredWidth) > 2) {
+      setMeasuredWidth(nextW);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -32,7 +57,7 @@ export default function ShopDetailScreen() {
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} onLayout={handleShellLayout}>
         {!shop ? (
           <EmptyStateView title="Cửa hàng không tồn tại" actionLabel="Quay lại" onAction={() => router.back()} />
         ) : (
@@ -77,7 +102,7 @@ export default function ShopDetailScreen() {
               )}
             </View>
 
-            <View style={styles.grid}>
+            <View style={[styles.grid, { gap: gridMetrics.gap }]}>
               {products.map((p) => {
                 const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
                 const ev = getProductEvidenceBreakdown(p.id);
@@ -88,7 +113,8 @@ export default function ShopDetailScreen() {
                     categoryName={cat?.name}
                     hasVideoEvidence={ev.visualSupportedCount > 0}
                     catalogVerified={ev.catalogSupportedCount > 0}
-                    widthStyle={{ width: cardWidth }}
+                    widthStyle={{ width: gridMetrics.cardWidth }}
+                    thumbHeight={gridMetrics.thumbHeight}
                     onPress={() => router.push(`/product/${p.id}`)}
                     onQuickAdd={() => addToCart(p, 1)}
                   />
@@ -123,7 +149,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   topTitle: { ...Typography.h3, color: Palette.text, flex: 1, textAlign: 'center', marginHorizontal: 8 },
-  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 32 },
+  content: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: LAYOUT_MAX_WIDTH.browse,
+    alignSelf: 'center',
+  },
   shopBanner: {
     backgroundColor: Palette.obsidian,
     borderRadius: Radius.xxl,
