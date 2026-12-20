@@ -133,7 +133,9 @@ export function describeApiError(error: ApiErrorBody): string {
     INSUFFICIENT_STOCK: 'Một số sản phẩm không còn đủ hàng.',
     PRICE_CHANGED: 'Giá đã thay đổi. Vui lòng xem lại báo giá.',
     QUOTE_EXPIRED: 'Báo giá đã hết hạn. Vui lòng tạo báo giá mới.',
-    CHECKOUT_OUTCOME_UNKNOWN: error.message || 'Chưa xác định kết quả đặt hàng.',
+    CHECKOUT_OUTCOME_UNKNOWN: 'Chưa rõ kết quả đặt đơn. Vui lòng thử lại với cùng mã giao dịch.',
+    IDEMPOTENCY_CONFLICT: 'Thông tin đơn đã thay đổi so với mã giao dịch cũ.',
+    IDEMPOTENCY_KEY_EXPIRED: 'Mã giao dịch đã hết hạn. Vui lòng làm mới báo giá.',
     RATE_LIMITED: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
     MEDIA_UNAVAILABLE: 'Video tạm thời không khả dụng.',
     AI_UNAVAILABLE: 'Trợ lý AI tạm thời không khả dụng.',
@@ -149,4 +151,31 @@ export function describeApiError(error: ApiErrorBody): string {
 export function isPlaybackUrlExpired(expiresAtIso: string, skewMs = 15000, now = Date.now()): boolean {
   const t = new Date(expiresAtIso).getTime();
   return !Number.isFinite(t) || t - skewMs <= now;
+}
+
+/** Đọc khóa công khai Supabase theo .env.example (PUBLISHABLE_KEY) hoặc tên ANON_KEY cũ. */
+export function readMobileApiOrigin(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value.trim());
+    if (url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+      return undefined;
+    }
+    const loopback = ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname);
+    if (url.protocol === 'https:' || (url.protocol === 'http:' && loopback)) return url.origin;
+  } catch { /* Cấu hình không hợp lệ. */ }
+  return undefined;
+}
+
+export function getSupabasePublishableKey(): string | undefined {
+  return (
+    process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    undefined
+  );
+}
+
+export function isRealModeConfigured(): boolean {
+  const key = getSupabasePublishableKey();
+  return Boolean(readMobileApiOrigin(process.env.EXPO_PUBLIC_SUPABASE_URL) && key && !/^(PLACEHOLDER_|sb_secret_)/i.test(key));
 }

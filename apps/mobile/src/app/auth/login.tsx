@@ -56,7 +56,7 @@ export default function LoginScreen() {
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Đăng nhập</Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 48 }} />
       </View>
 
       <KeyboardAvoidingView
@@ -149,8 +149,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',

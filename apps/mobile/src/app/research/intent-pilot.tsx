@@ -13,7 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { planMobileShoppingMission, REQUIREMENT_OPTIONS, getClaimsForProduct } from '@/lib/recommendation-engine';
+import { planMobileShoppingMission, REQUIREMENT_OPTIONS } from '@/lib/recommendation-engine';
+import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
 import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
@@ -236,12 +237,15 @@ export default function IntentPilotMobileScreen() {
 
         {/* Recommended Items */}
         {plan.selected.map((p) => {
-          const verified = getClaimsForProduct(p.id).some((c) => c.verificationStatus === 'supported');
+          const ev = getProductEvidenceBreakdown(p.id);
+          const hasVisual = ev.visualSupportedCount > 0;
+          const hasCatalog = ev.catalogSupportedCount > 0;
           return (
             <View key={p.id} style={[styles.itemCard, Shadows.card]}>
               <TouchableOpacity
                 onPress={() => router.push(`/product/${p.id}`)}
                 style={styles.itemRow}
+                accessibilityRole="button"
               >
                 <ProductVisual
                   productId={p.id}
@@ -254,7 +258,11 @@ export default function IntentPilotMobileScreen() {
                   <Text style={styles.prodName}>{p.name}</Text>
                   <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    {verified && <StatusBadge label="TrustLens xác thực" tone="success" />}
+                    {hasVisual ? (
+                      <StatusBadge label="Video xác thực" tone="evidence" />
+                    ) : hasCatalog ? (
+                      <StatusBadge label="Thông số Catalog" tone="indigo" />
+                    ) : null}
                     <Text style={styles.meta}>Chi tiết →</Text>
                   </View>
                 </View>
@@ -320,8 +328,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',

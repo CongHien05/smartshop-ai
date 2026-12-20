@@ -48,7 +48,7 @@ export function readWebSupabaseConfig(
 
   const supabaseOrigin = parseTrustedSupabaseOrigin(rawUrl);
   const publishableKey = rawKey?.trim() ?? '';
-  if (!supabaseOrigin || !publishableKey || publishableKey.startsWith('PLACEHOLDER_')) {
+  if (!supabaseOrigin || !publishableKey || /^(PLACEHOLDER_|sb_secret_)/i.test(publishableKey)) {
     return null;
   }
   return { supabaseOrigin, publishableKey };

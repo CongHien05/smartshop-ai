@@ -250,7 +250,7 @@ export function createMobileAuthService(deps: MobileAuthServiceDeps) {
     }
     try {
       const u = new URL(baseUrl);
-      if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+      if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['localhost', '127.0.0.1', '10.0.2.2'].includes(u.hostname))) return null;
     } catch {
       return null;
     }
@@ -263,6 +263,7 @@ export function createMobileAuthService(deps: MobileAuthServiceDeps) {
     init?.signal?.addEventListener('abort', () => controller.abort());
     return fetchFn(input, {
       ...init,
+      redirect: 'error',
       signal: controller.signal,
     }).finally(() => clearTimeout(timer));
   }

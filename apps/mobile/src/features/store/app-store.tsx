@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
 import type {
@@ -95,7 +95,9 @@ interface AppStoreValue {
   removeCartItem: (cartItemId: string) => void;
   addresses: Address[];
   addAddress: (addr: Omit<Address, 'id'>) => void;
+  updateAddress: (id: string, patch: Omit<Address, 'id'>) => void;
   removeAddress: (id: string) => void;
+  checkoutOwnerScope: string;
   orders: OrderDetail[];
   placeSellerCheckout: (params: {
     shopId: string;
@@ -181,6 +183,28 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
   const idSeqRef = useRef(100);
   const submittedKeysRef = useRef<Map<string, string>>(new Map());
+
+  const activeOwnerId = authStatus === 'authenticated' ? profile?.id ?? null : null;
+  const previousOwnerId = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (previousOwnerId.current === activeOwnerId) return;
+    previousOwnerId.current = activeOwnerId;
+    submittedKeysRef.current.clear();
+    setCartItems(INITIAL_CART_ITEMS);
+    setAddresses(INITIAL_ADDRESSES);
+    setOrders(INITIAL_ORDERS);
+    setSellerApplicationStatus('none');
+    setSellerProducts(INITIAL_SELLER_PRODUCTS);
+    setSellerVideos(INITIAL_SELLER_VIDEOS);
+    setConsentState(false);
+    setSignalsMap(new Map());
+    setPreferredCategoryIds([]);
+    setBudgetLimitVnd(null);
+    setMustHaveRequirements([]);
+    setFairFeed(DEFAULT_FAIRFEED);
+    setSavedCompareIds(['prod-01', 'prod-09']);
+    setToast(null);
+  }, [activeOwnerId]);
 
   const showToast = useCallback((message: string, type: ToastState['type'] = 'info') => {
     setToast({ message, type });
@@ -324,6 +348,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     // Xóa trạng thái phiên trên giao diện ngay lập tức theo AC-UC01-01
+    submittedKeysRef.current.clear();
     setProfile(null);
     setSessionExpired(false);
     setAuthError(null);
@@ -437,6 +462,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const updateAddress = useCallback(
+    (id: string, patch: Omit<Address, 'id'>) => {
+      setAddresses((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+      showToast('Đã cập nhật địa chỉ giao hàng', 'success');
+    },
+    [showToast]
+  );
+
   const removeAddress = useCallback(
     (id: string) => {
       setAddresses((prev) => prev.filter((a) => a.id !== id));
@@ -444,6 +477,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     },
     [showToast]
   );
+
+  const checkoutOwnerScope = `demo:${activeOwnerId ?? 'guest'}`;
 
   const mergedCatalog = useMemo(
     () => mergeCatalogProducts(MOCK_PRODUCTS, sellerProducts),
@@ -782,7 +817,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     removeCartItem,
     addresses,
     addAddress,
+    updateAddress,
     removeAddress,
+    checkoutOwnerScope,
     orders,
     placeSellerCheckout,
     cancelOrder,

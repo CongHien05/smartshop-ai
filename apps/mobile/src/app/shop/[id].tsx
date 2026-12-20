@@ -5,7 +5,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
-import { getClaimsForProduct } from '@/lib/recommendation-engine';
+import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { ProductCardView, EmptyStateView, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 
@@ -80,12 +80,14 @@ export default function ShopDetailScreen() {
             <View style={styles.grid}>
               {products.map((p) => {
                 const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id);
+                const ev = getProductEvidenceBreakdown(p.id);
                 return (
                   <ProductCardView
                     key={p.id}
                     product={p}
                     categoryName={cat?.name}
-                    hasVideoEvidence={getClaimsForProduct(p.id).some((c) => c.verificationStatus === 'supported')}
+                    hasVideoEvidence={ev.visualSupportedCount > 0}
+                    catalogVerified={ev.catalogSupportedCount > 0}
                     widthStyle={{ width: cardWidth }}
                     onPress={() => router.push(`/product/${p.id}`)}
                     onQuickAdd={() => addToCart(p, 1)}
@@ -113,8 +115,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.border,
   },
   backBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',

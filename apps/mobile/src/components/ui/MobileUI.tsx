@@ -207,6 +207,8 @@ export function AppButton({
   loading = false,
   icon,
   style,
+  testID,
+  accessibilityLabel,
 }: {
   title: string;
   onPress: () => void;
@@ -216,6 +218,8 @@ export function AppButton({
   loading?: boolean;
   icon?: keyof typeof Ionicons.glyphMap;
   style?: ViewStyle;
+  testID?: string;
+  accessibilityLabel?: string;
 }) {
   const bg =
     variant === 'primary'
@@ -239,9 +243,13 @@ export function AppButton({
 
   return (
     <TouchableOpacity
+      testID={testID}
       activeOpacity={0.84}
       disabled={disabled || loading}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={[
         styles.button,
         size === 'sm' ? styles.buttonSm : styles.buttonMd,
@@ -256,8 +264,8 @@ export function AppButton({
         <ActivityIndicator size="small" color={textColor} />
       ) : (
         <>
-          {icon && <Ionicons name={icon} size={size === 'sm' ? 15 : 17} color={textColor} />}
-          <Text style={[styles.buttonText, size === 'sm' && { fontSize: 12 }, { color: textColor }]}>
+          {icon && <Ionicons name={icon} size={size === 'sm' ? 16 : 18} color={textColor} />}
+          <Text style={[styles.buttonText, size === 'sm' && { fontSize: 13 }, { color: textColor }]}>
             {title}
           </Text>
         </>
@@ -272,12 +280,13 @@ export function StatusBadge({
   icon,
 }: {
   label: string;
-  tone?: 'indigo' | 'success' | 'warning' | 'error' | 'neutral' | 'dark';
+  tone?: 'indigo' | 'evidence' | 'success' | 'warning' | 'error' | 'neutral' | 'dark';
   icon?: keyof typeof Ionicons.glyphMap;
 }) {
   const colors = {
     indigo: { bg: Palette.primaryLight, text: Palette.primaryDark },
-    success: { bg: Palette.emeraldBg, text: Palette.emerald },
+    evidence: { bg: Palette.evidenceBg, text: Palette.evidenceText },
+    success: { bg: Palette.successBg, text: Palette.success },
     warning: { bg: Palette.warningBg, text: Palette.warning },
     error: { bg: Palette.roseBg, text: Palette.rose },
     neutral: { bg: Palette.surfaceMuted, text: Palette.textSecondary },
@@ -289,6 +298,104 @@ export function StatusBadge({
       {icon ? <Ionicons name={icon} size={11} color={colors.text} /> : null}
       <Text style={[styles.badgeText, { color: colors.text }]}>{label}</Text>
     </View>
+  );
+}
+
+export function ScreenHeader({
+  title,
+  subtitle,
+  onBack,
+  rightSlot,
+  dark = false,
+}: {
+  title: string;
+  subtitle?: string;
+  onBack?: () => void;
+  rightSlot?: React.ReactNode;
+  dark?: boolean;
+}) {
+  const fg = dark ? Palette.white : Palette.text;
+  const subFg = dark ? '#94A3B8' : Palette.muted;
+  return (
+    <View style={[styles.screenHeader, dark && styles.screenHeaderDark]}>
+      <View style={styles.screenHeaderLeft}>
+        {onBack ? (
+          <TouchableOpacity
+            onPress={onBack}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            style={[styles.screenHeaderBackBtn, dark && styles.screenHeaderBackBtnDark]}
+          >
+            <Ionicons name="arrow-back" size={20} color={fg} />
+          </TouchableOpacity>
+        ) : null}
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.screenHeaderTitle, { color: fg }]} numberOfLines={1}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text style={[styles.screenHeaderSub, { color: subFg }]} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {rightSlot ? <View style={styles.screenHeaderRight}>{rightSlot}</View> : null}
+    </View>
+  );
+}
+
+export function FilterChip({
+  label,
+  selected,
+  onPress,
+  icon,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  icon?: keyof typeof Ionicons.glyphMap;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.85}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      style={[
+        styles.filterChip,
+        selected ? styles.filterChipActive : styles.filterChipInactive,
+      ]}
+    >
+      {icon ? (
+        <Ionicons
+          name={icon}
+          size={14}
+          color={selected ? Palette.white : Palette.textSecondary}
+        />
+      ) : null}
+      <Text style={[styles.filterChipText, selected && styles.filterChipTextActive]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+export function PriceText({
+  amount,
+  size = 'md',
+  color = Palette.primaryDark,
+}: {
+  amount: number;
+  size?: 'sm' | 'md' | 'lg';
+  color?: string;
+}) {
+  const fontSize = size === 'sm' ? 13 : size === 'lg' ? 19 : 15;
+  return (
+    <Text style={{ fontSize, fontWeight: '900', color }} numberOfLines={1}>
+      {formatVND(amount)}
+    </Text>
   );
 }
 
@@ -332,6 +439,7 @@ export function ProductCardView({
   product,
   categoryName,
   hasVideoEvidence,
+  catalogVerified,
   onPress,
   onQuickAdd,
   widthStyle,
@@ -339,6 +447,7 @@ export function ProductCardView({
   product: ProductCard;
   categoryName?: string;
   hasVideoEvidence?: boolean;
+  catalogVerified?: boolean;
   onPress: () => void;
   onQuickAdd?: () => void;
   widthStyle?: ViewStyle;
@@ -346,65 +455,125 @@ export function ProductCardView({
   const spec = getProductVisualSpec(product.id, product.category_id);
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.9}
-      onPress={onPress}
-      style={[styles.productCard, Shadows.card, widthStyle]}
-    >
-      <View style={[styles.productThumb, { backgroundColor: spec.bg }]}>
-        <View style={[styles.thumbGlowCorner, { backgroundColor: spec.glowSoft }]} />
-        <View style={[styles.thumbOuterRing, { borderColor: spec.glowSoft }]} />
-        <View style={[styles.thumbHalo, { backgroundColor: spec.accentCircle }]} />
-        <Ionicons name={spec.icon} size={44} color={spec.tint} />
+    <View style={[styles.productCard, Shadows.card, widthStyle]}>
+      {/* Split primary tap target & quick-add into sibling TouchableOpacity nodes (prevents nested <button> hydration bugs). */}
+      <TouchableOpacity
+        activeOpacity={0.9}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`Xem chi tiết ${product.name}`}
+      >
+        <View style={[styles.productThumb, { backgroundColor: spec.bg }]}>
+          <View style={[styles.thumbGlowCorner, { backgroundColor: spec.glowSoft }]} />
+          <View style={[styles.thumbOuterRing, { borderColor: spec.glowSoft }]} />
+          <View style={[styles.thumbHalo, { backgroundColor: spec.accentCircle }]} />
+          <Ionicons name={spec.icon} size={44} color={spec.tint} />
 
-        {hasVideoEvidence && (
-          <View style={styles.evidenceCornerBadge}>
-            <Ionicons name="shield-checkmark" size={11} color={Palette.emerald} />
-            <Text style={styles.evidenceCornerText}>TrustLens</Text>
-          </View>
-        )}
-
-        <View style={styles.specCornerPill}>
-          <Text style={[styles.specCornerText, { color: spec.tint }]}>{spec.accentTag}</Text>
-        </View>
-
-        {!product.in_stock && (
-          <View style={styles.outOfStockOverlay}>
-            <View style={styles.outOfStockTag}>
-              <Text style={styles.outOfStockText}>Tạm hết hàng</Text>
+          {hasVideoEvidence ? (
+            <View style={[styles.evidenceCornerBadge, { borderColor: Palette.evidenceBorder, backgroundColor: Palette.evidenceBg }]}>
+              <Ionicons name="shield-checkmark" size={11} color={Palette.evidence} />
+              <Text style={[styles.evidenceCornerText, { color: Palette.evidenceText }]}>Video xác thực</Text>
             </View>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.productBody}>
-        {categoryName ? (
-          <Text style={styles.productCategory} numberOfLines={1}>
-            {categoryName}
-          </Text>
-        ) : null}
-        <Text style={styles.productName} numberOfLines={2}>
-          {product.name}
-        </Text>
-        <View style={styles.productFooter}>
-          <View>
-            <Text style={styles.productPrice}>{formatVND(product.price_amount)}</Text>
-          </View>
-          {onQuickAdd && product.in_stock ? (
-            <TouchableOpacity
-              onPress={(e) => {
-                e.stopPropagation();
-                onQuickAdd();
-              }}
-              style={[styles.quickAddBtn, Shadows.primaryGlow]}
-              accessibilityLabel={`Thêm ${product.name} vào giỏ`}
-            >
-              <Ionicons name="add" size={17} color={Palette.white} />
-            </TouchableOpacity>
+          ) : catalogVerified ? (
+            <View style={[styles.evidenceCornerBadge, { borderColor: Palette.primaryLight, backgroundColor: 'rgba(238,242,255,0.95)' }]}>
+              <Ionicons name="document-text-outline" size={11} color={Palette.primaryDark} />
+              <Text style={[styles.evidenceCornerText, { color: Palette.primaryDark }]}>Thông số Catalog</Text>
+            </View>
           ) : null}
+
+          <View style={styles.specCornerPill}>
+            <Text style={[styles.specCornerText, { color: spec.tint }]}>{spec.accentTag}</Text>
+          </View>
+
+          {!product.in_stock && (
+            <View style={styles.outOfStockOverlay}>
+              <View style={styles.outOfStockTag}>
+                <Text style={styles.outOfStockText}>Tạm hết hàng</Text>
+              </View>
+            </View>
+          )}
         </View>
+
+        <View style={styles.productInfoArea}>
+          {categoryName ? (
+            <Text style={styles.productCategory} numberOfLines={1}>
+              {categoryName}
+            </Text>
+          ) : null}
+          <Text style={styles.productName} numberOfLines={2}>
+            {product.name}
+          </Text>
+        </View>
+      </TouchableOpacity>
+
+      <View style={styles.productFooter}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={onPress}
+          style={{ flex: 1, paddingRight: 8, minHeight: 44, justifyContent: 'center' }}
+          accessibilityRole="button"
+          accessibilityLabel={`Xem giá và chi tiết ${product.name}`}
+        >
+          <Text style={styles.productPrice}>{formatVND(product.price_amount)}</Text>
+        </TouchableOpacity>
+        {onQuickAdd && product.in_stock ? (
+          <TouchableOpacity
+            onPress={onQuickAdd}
+            accessibilityRole="button"
+            style={[styles.quickAddBtn, Shadows.primaryGlow]}
+            accessibilityLabel={`Thêm ${product.name} vào giỏ`}
+          >
+            <Ionicons name="add" size={20} color={Palette.white} />
+          </TouchableOpacity>
+        ) : null}
       </View>
-    </TouchableOpacity>
+    </View>
+  );
+}
+
+export function ErrorStateView({
+  title = 'Đã xảy ra lỗi',
+  description,
+  onRetry,
+  retryLabel = 'Thử lại',
+}: {
+  title?: string;
+  description?: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+}) {
+  return (
+    <View style={[styles.emptyBox, Shadows.card]}>
+      <View style={[styles.emptyIconWrap, { backgroundColor: Palette.errorBg }]}>
+        <Ionicons name="alert-circle-outline" size={28} color={Palette.error} />
+      </View>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {description ? <Text style={styles.emptyDesc}>{description}</Text> : null}
+      {onRetry ? (
+        <AppButton title={retryLabel} onPress={onRetry} size="sm" variant="primary" style={{ marginTop: 14 }} />
+      ) : null}
+    </View>
+  );
+}
+
+export function SkeletonBlock({
+  width = '100%',
+  height = 16,
+  borderRadius = Radius.sm,
+}: {
+  width?: number | `${number}%`;
+  height?: number;
+  borderRadius?: number;
+}) {
+  return (
+    <View
+      style={{
+        width,
+        height,
+        borderRadius,
+        backgroundColor: Palette.surfaceMuted,
+      }}
+    />
   );
 }
 
@@ -442,7 +611,7 @@ export function DemoBanner() {
       <View style={styles.demoDot} />
       <Text style={styles.demoBannerText}>Chưa cấu hình Backend · Dữ liệu danh mục mẫu</Text>
       <View style={styles.demoTagMini}>
-        <Text style={styles.demoTagMiniText}>V6</Text>
+        <Text style={styles.demoTagMiniText}>V6.1</Text>
       </View>
     </View>
   );
@@ -488,10 +657,12 @@ export function HeaderCartButton({
   return (
     <TouchableOpacity
       onPress={onPress}
+      hitSlop={4}
+      accessibilityRole="button"
       style={styles.headerCartBtn}
       accessibilityLabel={`Mở giỏ hàng (${count} sản phẩm)`}
     >
-      <Ionicons name="cart-outline" size={20} color={Palette.text} />
+      <Ionicons name="cart-outline" size={21} color={Palette.text} />
       {count > 0 && (
         <View style={styles.headerCartBadge}>
           <Text style={styles.headerCartBadgeText}>{count > 99 ? '99+' : count}</Text>
@@ -510,12 +681,85 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
   },
   buttonSm: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   buttonMd: {
+    minHeight: 48,
     paddingHorizontal: 16,
     paddingVertical: 12,
+  },
+  screenHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    backgroundColor: Palette.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.borderSubtle,
+  },
+  screenHeaderDark: {
+    backgroundColor: Palette.obsidian,
+    borderBottomColor: Palette.videoBorder,
+  },
+  screenHeaderLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  screenHeaderBackBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  screenHeaderBackBtnDark: {
+    backgroundColor: Palette.obsidianSurface,
+  },
+  screenHeaderTitle: {
+    ...Typography.h2,
+  },
+  screenHeaderSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  screenHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  filterChip: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  filterChipActive: {
+    backgroundColor: Palette.primary,
+    borderColor: Palette.primary,
+  },
+  filterChipInactive: {
+    backgroundColor: Palette.surface,
+    borderColor: Palette.border,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+  },
+  filterChipTextActive: {
+    color: Palette.white,
   },
   buttonText: {
     fontSize: 14,
@@ -661,8 +905,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Palette.muted,
   },
-  productBody: {
-    padding: Spacing.md,
+  productInfoArea: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.md,
   },
   productCategory: {
     fontSize: 10,
@@ -681,7 +926,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.md,
+    paddingTop: Spacing.xs,
   },
   productPrice: {
     fontSize: 15,
@@ -689,8 +936,8 @@ const styles = StyleSheet.create({
     color: Palette.primaryDark,
   },
   quickAddBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     borderRadius: Radius.md,
     backgroundColor: Palette.primary,
     alignItems: 'center',
@@ -778,8 +1025,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   headerCartBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -787,10 +1034,10 @@ const styles = StyleSheet.create({
   },
   headerCartBadge: {
     position: 'absolute',
-    top: -3,
-    right: -3,
-    minWidth: 17,
-    height: 17,
+    top: 2,
+    right: 2,
+    minWidth: 18,
+    height: 18,
     paddingHorizontal: 4,
     borderRadius: 99,
     backgroundColor: Palette.primary,

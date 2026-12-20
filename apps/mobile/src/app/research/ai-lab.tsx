@@ -11,11 +11,12 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Palette, Radius, Shadows, Spacing, Typography } from "@/theme/tokens";
 import lab from "@/lib/lab-results.json";
+import { ENABLE_EXPERIMENTAL_FRAME2SHOP } from "@/lib/evidence/frame2shop-adapter";
 
 const percent = (n: number) => (100 * n).toFixed(2).replace(".", ",") + "%";
 export default function AiLabMobileScreen() {
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.topBar}>
         <TouchableOpacity
           accessibilityLabel="Quay lại"
@@ -25,7 +26,7 @@ export default function AiLabMobileScreen() {
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Phòng thí nghiệm gợi ý</Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 48 }} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={[styles.heroBanner, Shadows.floating]}>
@@ -75,6 +76,9 @@ export default function AiLabMobileScreen() {
             ALS qua láng giềng và xếp trực tiếp bằng nhân tố có mức giao top 4
             trung bình 18,25% trên 100 hồ sơ.
           </Text>
+          <Text style={styles.sub}>
+            Frame2Shop: {ENABLE_EXPERIMENTAL_FRAME2SHOP ? "Thử nghiệm" : "Đang tắt"}.
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -94,8 +98,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: "center",

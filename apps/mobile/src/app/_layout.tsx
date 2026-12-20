@@ -58,8 +58,14 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     ...Ionicons.font,
   });
+  const [splashTimedOut, setSplashTimedOut] = React.useState(false);
 
-  const fontsReady = fontsLoaded || Boolean(fontError);
+  useEffect(() => {
+    const timer = setTimeout(() => setSplashTimedOut(true), 2500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const fontsReady = fontsLoaded || Boolean(fontError) || splashTimedOut;
 
   return (
     <SafeAreaProvider>

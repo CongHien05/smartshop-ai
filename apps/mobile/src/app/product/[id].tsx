@@ -11,7 +11,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
-import { getClaimsForProduct } from '@/lib/recommendation-engine';
+import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import {
@@ -52,9 +52,14 @@ const SPEC_LABELS_VI: Record<string, string> = {
 
 const CLAIM_META: Record<
   TrustLensClaim['verificationStatus'],
-  { label: string; tone: 'success' | 'error' | 'warning' | 'neutral'; icon: keyof typeof Ionicons.glyphMap; color: string }
+  {
+    label: string;
+    tone: 'evidence' | 'error' | 'warning' | 'neutral';
+    icon: keyof typeof Ionicons.glyphMap;
+    color: string;
+  }
 > = {
-  supported: { label: 'Được chứng minh', tone: 'success', icon: 'checkmark-circle', color: Palette.emerald },
+  supported: { label: 'Được chứng minh', tone: 'evidence', icon: 'checkmark-circle', color: Palette.evidenceText },
   contradicted: { label: 'Mâu thuẫn', tone: 'error', icon: 'close-circle', color: Palette.rose },
   insufficient: { label: 'Chưa đủ bằng chứng', tone: 'warning', icon: 'alert-circle', color: Palette.warning },
   not_evaluated: { label: 'Chưa đánh giá', tone: 'neutral', icon: 'ellipse-outline', color: Palette.muted },
@@ -91,8 +96,9 @@ export default function ProductDetailScreen() {
 
   const shop = MOCK_SHOPS.find((s) => s.id === product.shop_id);
   const category = MOCK_CATEGORIES.find((c) => c.id === product.category_id);
-  const claims = getClaimsForProduct(product.id);
-  const supportedCount = claims.filter((c) => c.verificationStatus === 'supported').length;
+  const evidence = getProductEvidenceBreakdown(product.id);
+  const claims = evidence.claims;
+  const supportedCount = evidence.visualSupportedCount + evidence.catalogSupportedCount;
   const supportedRatio = claims.length > 0 ? Math.round((supportedCount / claims.length) * 100) : 0;
   const isSavedCompare = savedCompareIds.includes(product.id);
   const price = Number(product.price_amount);
@@ -234,11 +240,18 @@ export default function ProductDetailScreen() {
         <View style={[styles.card, Shadows.card]}>
           <View style={styles.tlHeaderRow}>
             <View style={styles.tlTitleWrap}>
-              <Ionicons name="shield-checkmark" size={18} color={Palette.emerald} />
-              <Text style={styles.blockTitle}>Bằng chứng Video (TrustLens)</Text>
+              <Ionicons name="shield-checkmark" size={18} color={Palette.evidence} />
+              <Text style={styles.blockTitle}>Bằng chứng &amp; Thông số (TrustLens)</Text>
             </View>
             {claims.length > 0 && (
-              <StatusBadge label={`${supportedCount}/${claims.length} xác thực`} tone="success" />
+              <StatusBadge
+                label={
+                  evidence.visualSupportedCount > 0
+                    ? `${evidence.visualSupportedCount}/${claims.length} video xác thực`
+                    : `${supportedCount}/${claims.length} khớp Catalog`
+                }
+                tone={evidence.visualSupportedCount > 0 ? 'evidence' : 'indigo'}
+              />
             )}
           </View>
 
@@ -256,7 +269,9 @@ export default function ProductDetailScreen() {
                 return (
                   <TouchableOpacity
                     key={c.id}
-                    onPress={() => router.push(`/(tabs)/video?v=${c.videoId}&t=${c.timestampSeconds}`)}
+                    onPress={() =>
+                      router.push(`/(tabs)/video?v=${c.videoId}&t=${c.timestampSeconds}&req=${c.id}`)
+                    }
                     style={styles.claimRow}
                   >
                     <View style={styles.timePill}>
@@ -342,8 +357,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Palette.borderSubtle,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
@@ -436,7 +451,13 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     overflow: 'hidden',
   },
-  qtyBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: Palette.surfaceMuted },
+  qtyBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.surfaceMuted,
+  },
   qtyText: { width: 34, textAlign: 'center', fontWeight: '800', color: Palette.text },
   shopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   shopAvatar: {

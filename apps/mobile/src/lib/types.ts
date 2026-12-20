@@ -121,17 +121,23 @@ export interface VideoUploadSession {
   upload: UploadGrant;
 }
 
-export interface RecommendationItem {
-  product: ProductCard;
-  score?: number;
-  reason?: string;
+export interface RecommendationResult {
+  items: ProductCard[];
+  strategy: 'content' | 'popularity' | 'recent';
+  model_version: string | null;
+  catalog_version: string;
+  personalized: boolean;
+  fallback_reason: string | null;
+  request_id: string;
 }
 
-export interface RecommendationResult {
-  items: RecommendationItem[];
-  model_version?: string;
-  fallback_used?: boolean;
-}
+export type MediaKind =
+  | 'product_demo'
+  | 'technical_fixture'
+  | 'bundled_technical_fallback'
+  | 'backend_signed';
+
+export type MediaAspectRatio = '9:16' | '16:9';
 
 export interface VideoCard {
   id: string;
@@ -142,6 +148,15 @@ export interface VideoCard {
   playback_url: string; // Demo MP4 or signed URL in Real Mode
   product_ids: string[];
   is_demo_placeholder?: boolean;
+  source_id?: string;
+  media_version?: string;
+  media_kind?: MediaKind;
+  aspect_ratio?: MediaAspectRatio;
+  has_audio_track?: boolean;
+  license?: string;
+  attribution?: string;
+  capture_source?: string;
+  annotation_source?: string;
 }
 
 export interface SellerVideo {
@@ -166,7 +181,7 @@ export interface AiAnswer {
   }[];
 }
 
-// ---- V4 Research Types (TrustLens, FairFeed, IntentPilot) ----
+// ---- V4 / V6.1 Research Types (TrustLens, FairFeed, IntentPilot) ----
 
 export type ClaimSourceType =
   | 'seller_claim'
@@ -189,6 +204,13 @@ export interface TrustLensClaim {
   sourceType: ClaimSourceType;
   verificationStatus: ClaimVerificationStatus;
   evidenceSummary: string;
+  evidenceId?: string;
+  mediaVersion?: string;
+  startMs?: number;
+  endMs?: number;
+  sourceReference?: string;
+  annotationProvenance?: string;
+  rationale?: string;
 }
 
 export interface FairFeedControls {

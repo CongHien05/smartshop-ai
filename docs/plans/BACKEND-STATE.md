@@ -1,5 +1,16 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 16A · Ứng viên tích hợp cục bộ
+
+Clone riêng nhánh codex/sprint-16a-candidate từ 1a9995488440b4bf989a06619825138fa90da5df. Mốc 77a789f giữ 60 tệp Auth/RBAC đang làm trong worktree T022/T023. Merge hai cha giữ nguyên Mobile V6.1 ca13aee4512536a057a0c3b3ae84eab45bec05ea. Sáu tệp giao nhau đã xử lý, giữ SecureStore, refresh và kiểm vai trò từ /me. Checkout V6.1 giữ trạng thái idempotency mô phỏng theo tài khoản, hủy callback khi rời phiên và xóa trạng thái mua sắm cục bộ khi đổi chủ. Hợp đồng recommendations Mobile dùng ProductCard[] và cờ phiên bản/cá nhân hóa đúng API. Lab dùng số liệu uci352-v1, có Safe Area và nút quay lại 48 × 48, Frame2Shop đang tắt.
+
+Rà bảo mật cục bộ gồm cookie HttpOnly/SameSite, Origin và CSRF, BFF allowlist, JWT ở route riêng, /me làm nguồn vai trò, lỗi không lộ token, SecureStore và cô lập trạng thái. Sửa giới hạn URL Auth/API Mobile, từ chối khóa sb_secret cấu hình nhầm, chặn chuyển hướng ở fetch và sửa prerender route bảo vệ Web bằng Suspense. Email, callback Android và thu hồi phiên thật cần xác minh trong môi trường đã duyệt.
+
+Kiểm chứng: Web 19/19, Mobile 45/45 và Lab 2/2; 0 lỗi TypeScript/ESLint trên hai app. Next production build đạt 56 trang. HTTP loopback Lab 200 có uci352-v1 và số liệu 18,25%, ba route đơn/Seller/Admin chuyển hướng Guest 307. Expo Android Hermes export 1.465 mô-đun và 47 tài nguyên; bundle 4.417.603 byte, SHA-256 80c3c805fcf4c6b4bf9a5fac585b4b74355412ebd6ad965747fc5a811da965c1. Nghiệm thu APK/thiết bị và Hosted còn mở. Gradle offline thiếu foojay-resolver-1.0.0.jar. Không có thiết bị Android kết nối khi kiểm tra.
+
+Bản dựng/test dùng dependency hiện có. Byte hai tệp Lab trùng báo cáo UCI gốc. Bộ quét staged không phát hiện mẫu bí mật trong phạm vi kiểm. 60/60 hash tệp Auth gốc trùng trước khi sao chép. Nhánh chia sẻ giữ SHA 1a99954 và bằng chứng G4.4; các lệnh Hosted, benchmark và huấn luyện không phát sinh.
+
+
 ## Sprint 15D.3 · Checkpoint AI và cổng G4.4 (20/12/2026)
 
 Trưởng nhóm đã nghiệm thu 15D.2 cục bộ. RC mới là commit trên `feat/fullstack-integration` với tiêu đề `feat(ai): integrate recommendation API and research lab` và cha `612401ef7325eb531b1d6f93eeb2f6fa3373a9bc`. Dùng `git log -1 --format='%H %s'` và đối chiếu SHA từ xa, PR #22 Draft trước khi thực thi. RC migration `5552e59a4a937aca316a704c9bf7c6a53dd16147` và bằng chứng G1–G4.3 được lưu lịch sử. Không có khác biệt trong 15 migration, config.jsonc, deno.json hoặc deno.lock giữa RC migration và RC AI mới. T016 thêm GET /recommendations và quota 30 lượt/phút/tài khoản qua Redis hiện có, không thêm tên secret. Gateway đã hỗ trợ map SUPABASE_PUBLISHABLE_KEYS theo 13D.2. Không lặp migration hoặc benchmark.

@@ -1,5 +1,6 @@
 import { chunkedSecureStorage } from './secure-storage';
 import { createHttpClient } from './http-core';
+import { getSupabasePublishableKey, readMobileApiOrigin } from './routing';
 import { createApiEndpoints } from './endpoints';
 import { createMobileAuthService } from '../auth/auth-core';
 
@@ -10,20 +11,18 @@ export {
   describeApiError,
   isPlaybackUrlExpired,
   normalizeMobileRelayError,
+  getSupabasePublishableKey,
   type ApiErrorBody,
 } from './routing';
 export type { ApiResult, ApiRequestOptions } from './http-core';
 
 export function readMobileSupabaseUrl(): string | undefined {
-  return process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || undefined;
+  return readMobileApiOrigin(process.env.EXPO_PUBLIC_SUPABASE_URL);
 }
 
 export function readMobilePublishableKey(): string | undefined {
-  return (
-    process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
-    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
-    undefined
-  );
+  const key = getSupabasePublishableKey();
+  return key && !/^(PLACEHOLDER_|sb_secret_)/i.test(key) ? key : undefined;
 }
 
 export function isRealModeConfigured(): boolean {

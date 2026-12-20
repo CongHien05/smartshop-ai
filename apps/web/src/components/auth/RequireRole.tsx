@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import Header from '@/components/layout/Header';
@@ -25,7 +25,15 @@ const ROLE_LABELS: Record<string, string> = {
   admin: 'Quản trị viên',
 };
 
-export default function RequireRole({
+export default function RequireRole(props: RequireRoleProps) {
+  return (
+    <Suspense fallback={<p role="status">Đang kiểm tra quyền truy cập…</p>}>
+      <RoleBoundary {...props} />
+    </Suspense>
+  );
+}
+
+function RoleBoundary({
   access,
   children,
   withShell = true,

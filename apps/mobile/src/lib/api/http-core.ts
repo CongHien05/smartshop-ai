@@ -108,6 +108,7 @@ export function createHttpClient(deps: HttpClientDeps) {
           method,
           headers,
           body: serializedBody,
+          redirect: 'error',
           signal: controller.signal,
         });
       } finally {

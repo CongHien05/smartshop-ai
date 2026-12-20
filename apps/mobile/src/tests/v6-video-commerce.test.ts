@@ -56,12 +56,12 @@ test('Video source sanitizer redacts signed query tokens and detects format', ()
     retryCount: 1,
     platform: 'android',
   });
-  assert.equal(diag.errorCategory, 'http_or_network');
+  assert.equal(diag.errorCategory, 'http_403_expired');
   assert.ok(!diag.errorMessage.includes('token=abc'));
 });
 
 test('Fallback triggers only for Demo placeholder and never masks real Backend playback', () => {
-  assert.equal(classifyPlaybackError('HTTP 403 source error'), 'http_or_network');
+  assert.equal(classifyPlaybackError('HTTP 403 source error'), 'http_403_expired');
   assert.equal(classifyPlaybackError('Video decoder codec unsupported'), 'codec_or_format');
 
   assert.equal(

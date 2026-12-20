@@ -1,3 +1,4 @@
+import { readMobileApiOrigin } from '../lib/api/routing';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -338,4 +339,13 @@ test('T023 Mobile Supabase Auth SDK purges demo session, integrates GET/PATCH /m
   assert.equal(logoutRes.revocationConfirmed, false);
   assert.equal(logoutRes.code, 'AUTH_REVOCATION_UNCONFIRMED');
   assert.equal(await storage.getItem(SUPABASE_AUTH_STORAGE_KEY), null);
+});
+
+test('T003 Mobile API requires HTTPS off-device and accepts only clean origins', () => {
+  assert.equal(readMobileApiOrigin('http://example.test'), undefined);
+  assert.equal(readMobileApiOrigin('https://user@project.supabase.co'), undefined);
+  assert.equal(readMobileApiOrigin('https://project.supabase.co/path'), undefined);
+  assert.equal(readMobileApiOrigin('https://project.supabase.co/?query=1'), undefined);
+  assert.equal(readMobileApiOrigin('https://project.supabase.co/'), 'https://project.supabase.co');
+  assert.equal(readMobileApiOrigin('http://10.0.2.2:54321'), 'http://10.0.2.2:54321');
 });
