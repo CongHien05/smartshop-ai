@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
 import { StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
@@ -14,7 +14,7 @@ import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 type OrderFilter = 'all' | OrderStatus;
 
 export default function OrdersListScreen() {
-  const { orders, allCatalogProducts, cartItems } = useAppStore();
+  const { isRealMode, orders, allCatalogProducts, cartItems, shopNamesById } = useAppStore();
   const [filter, setFilter] = useState<OrderFilter>('all');
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
@@ -68,7 +68,7 @@ export default function OrdersListScreen() {
           />
         ) : (
           filteredOrders.map((order) => {
-            const shop = MOCK_SHOPS.find((s) => s.id === order.shop_id);
+            const shopName = shopNamesById[order.shop_id] ?? formatMobileShopFallback(order.shop_id);
             const firstItem = order.items[0];
             const firstProd = firstItem
               ? allCatalogProducts.find((p) => p.id === firstItem.product_id)
@@ -91,7 +91,7 @@ export default function OrdersListScreen() {
                   <View style={styles.shopRow}>
                     <Ionicons name="storefront-outline" size={14} color={Palette.primary} />
                     <Text style={styles.shop} numberOfLines={1}>
-                      {shop?.name ?? order.shop_id}
+                      {shopName}
                     </Text>
                   </View>
                   <StatusBadge label={orderStatusLabel(order.status)} tone={tone} />
@@ -101,12 +101,13 @@ export default function OrdersListScreen() {
                   <ProductVisual
                     productId={firstItem?.product_id ?? 'prod-01'}
                     categoryId={firstProd?.category_id ?? 'cat-01'}
+                    thumbnailUrl={firstProd?.thumbnail_url}
                     size={52}
                     iconSize={24}
                     borderRadius={Radius.md}
                   />
                   <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={styles.orderId}>Mã đơn #{order.id}</Text>
+                    <Text style={styles.orderId}>Mã đơn #{order.id.slice(0, 8).toUpperCase()}</Text>
                     <Text style={styles.items} numberOfLines={2}>
                       {order.items.map((i) => `${i.quantity}x ${i.product_name}`).join(', ')}
                     </Text>
@@ -115,7 +116,7 @@ export default function OrdersListScreen() {
 
                 <View style={styles.footer}>
                   <View>
-                    <Text style={styles.totalLabel}>Tổng thanh toán (Demo)</Text>
+                    <Text style={styles.totalLabel}>{isRealMode ? 'Tổng thanh toán' : 'Tổng thanh toán (Demo)'}</Text>
                     <Text style={styles.total}>{formatVND(order.total_amount)}</Text>
                   </View>
                   <View style={styles.detailPill}>

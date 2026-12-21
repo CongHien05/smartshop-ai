@@ -7,13 +7,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   RefreshControl,
-  useWindowDimensions,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { getClaimsForVideo } from '@/lib/recommendation-engine';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
@@ -23,16 +22,42 @@ import {
   ProductCardView,
   ProductVisual,
   EmptyStateView,
+  ErrorStateView,
+  AppButton,
   getProductVisualSpec,
 } from '@/components/ui/MobileUI';
 import { formatVND, formatDurationMs } from '@/lib/utils';
 import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
-import type { ProductCard } from '@/lib/types';
+import { useResponsiveGrid } from '@/lib/hooks/use-responsive-grid';
+import {
+  describeRecommendationStrategyVi,
+  formatMobileShopFallback,
+  isLikelyExpoWebCorsError,
+  matchesVietnameseMobile,
+} from '@/lib/commerce/v8-helpers';
+import type { ProductCard, ProductDetail } from '@/lib/types';
 
 export default function HomeScreen() {
-  const { width, fontScale } = useWindowDimensions();
-  const { addToCart, recommendations, orders, catalogProducts, catalogVideos, catalogCategories, catalogError, reloadCatalog } =
-    useAppStore();
+  const { cardWidth, isNarrow, maxContainerStyle } = useResponsiveGrid();
+  const {
+    isRealMode,
+    addToCart,
+    recommendations,
+    recommendationMeta,
+    orders,
+    catalogProducts,
+    catalogVideos,
+    catalogCategories,
+    catalogError,
+    catalogNextCursor,
+    loadingMoreCatalog,
+    loadMoreCatalog,
+    reloadCatalog,
+    shopNamesById,
+    wishlistIds,
+    toggleWishlist,
+    recentlyViewedIds,
+  } = useAppStore();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCat, setSelectedCat] = useState<string>('all');
@@ -66,19 +91,29 @@ export default function HomeScreen() {
     };
   }, [category, fetchFilteredCatalog, filterKey, query, refreshing]);
 
-  const isNarrow = width < 360;
-  const useSingleColumn = (width < 340 && fontScale >= 1.25) || fontScale >= 1.45;
-  const cardWidth = useSingleColumn
-    ? width - Spacing.lg * 2
-    : (width - Spacing.lg * 2 - Spacing.md) / 2;
-
   const filteredProducts = useMemo(() => {
-    const q = query.toLowerCase();
-    let list = fetchFilteredCatalog ? currentResult?.items ?? [] : catalogProducts.filter((p) => {
-      if (selectedCat !== 'all' && p.category_id !== selectedCat) return false;
-      if (q && !p.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
+    let list = fetchFilteredCatalog
+      ? currentResult?.items ?? []
+      : catalogProducts.filter((p) => {
+          if (selectedCat !== 'all' && p.category_id !== selectedCat) return false;
+          if (query && !matchesVietnameseMobile(p.name, query)) return false;
+          return true;
+        });
+
+    if (
+      fetchFilteredCatalog &&
+      currentResult &&
+      !currentResult.error &&
+      list.length === 0 &&
+      query &&
+      catalogProducts.length > 0
+    ) {
+      // Fallback không dấu trên phạm vi danh mục đang có trong bộ nhớ
+      list = catalogProducts.filter((p) => {
+        if (selectedCat !== 'all' && p.category_id !== selectedCat) return false;
+        return matchesVietnameseMobile(p.name, query);
+      });
+    }
 
     if (sortBy === 'price_asc') {
       list = [...list].sort((a, b) => Number(a.price_amount) - Number(b.price_amount));
@@ -87,6 +122,17 @@ export default function HomeScreen() {
     }
     return list;
   }, [catalogProducts, currentResult, fetchFilteredCatalog, query, selectedCat, sortBy]);
+
+  const recentlyViewedProducts = useMemo(
+    () =>
+      recentlyViewedIds
+        .map((pid) => catalogProducts.find((p) => p.id === pid))
+        .filter((p): p is ProductDetail => Boolean(p)),
+    [recentlyViewedIds, catalogProducts]
+  );
+
+  const strategyInfo = describeRecommendationStrategyVi(recommendationMeta);
+  const webCorsBlocked = isLikelyExpoWebCorsError(catalogError, Platform.OS);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -98,11 +144,22 @@ export default function HomeScreen() {
       <DemoBanner />
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, maxContainerStyle]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Palette.primary} />}
       >
-        {catalogError && <Text accessibilityRole="alert">{catalogError}</Text>}
+        {catalogError && (
+          <ErrorStateView
+            title={webCorsBlocked ? 'Trình duyệt Web bị giới hạn CORS' : 'Không thể tải dữ liệu cửa hàng'}
+            description={
+              webCorsBlocked
+                ? 'Ứng dụng Mobile gọi trực tiếp máy chủ thử nghiệm nên trình duyệt Web (Expo Web) bị chính sách CORS chặn. Vui lòng dùng Web Next.js (localhost:3000) trên trình duyệt hoặc quét mã QR bằng Expo Go trên điện thoại.'
+                : catalogError
+            }
+            onRetry={onRefresh}
+            retryLabel="Thử tải lại"
+          />
+        )}
         {/* Clean Responsive Brand Header (safe on 320px width & large fonts) */}
         <View style={styles.headerRow}>
           <View style={styles.brandRow}>
@@ -153,7 +210,7 @@ export default function HomeScreen() {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Tìm tai nghe, đồng hồ, đèn học..."
+            placeholder="Tìm sản phẩm bạn cần..."
             placeholderTextColor={Palette.muted}
             style={styles.searchInput}
             returnKeyType="search"
@@ -220,8 +277,8 @@ export default function HomeScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.videoStrip}>
           {catalogVideos.slice(0, 5).map((vid) => {
             const firstProd = catalogProducts.find((p) => vid.product_ids.includes(p.id));
-            const shop = MOCK_SHOPS.find((s) => s.id === vid.shop_id);
-            const claimCount = getClaimsForVideo(vid.id).length;
+            const shopName = shopNamesById[vid.shop_id] ?? formatMobileShopFallback(vid.shop_id);
+            const claimCount = isRealMode ? 0 : getClaimsForVideo(vid.id).length;
             const visualSpec = firstProd
               ? getProductVisualSpec(firstProd.id, firstProd.category_id)
               : null;
@@ -265,10 +322,10 @@ export default function HomeScreen() {
 
                 <View style={styles.videoBottomMeta}>
                   <Text style={styles.videoShopText} numberOfLines={1}>
-                    @{shop?.name ?? vid.shop_id}
+                    @{shopName}
                   </Text>
                   <Text style={styles.videoPreviewCaption} numberOfLines={2}>
-                    {vid.caption}
+                    {vid.caption ?? 'Video sản phẩm'}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -317,64 +374,123 @@ export default function HomeScreen() {
             }}
           />
         ) : (
-          <View style={styles.grid}>
-            {filteredProducts.map((p) => {
-              const cat = catalogCategories.find((c) => c.id === p.category_id);
-              const ev = getProductEvidenceBreakdown(p.id);
-              return (
-                <ProductCardView
+          <>
+            <View style={styles.grid}>
+              {filteredProducts.map((p) => {
+                const cat = catalogCategories.find((c) => c.id === p.category_id);
+                const ev = isRealMode ? null : getProductEvidenceBreakdown(p.id);
+                return (
+                  <ProductCardView
+                    key={p.id}
+                    product={p}
+                    categoryName={cat?.name}
+                    hasVideoEvidence={Boolean(ev && ev.visualSupportedCount > 0)}
+                    catalogVerified={Boolean(ev && ev.catalogSupportedCount > 0)}
+                    wishlisted={wishlistIds.includes(p.id)}
+                    onToggleWishlist={() => toggleWishlist(p.id)}
+                    widthStyle={{ width: cardWidth }}
+                    onPress={() => router.push(`/product/${p.id}`)}
+                    onQuickAdd={() => addToCart(p, 1)}
+                  />
+                );
+              })}
+            </View>
+            {!fetchFilteredCatalog && catalogNextCursor && (
+              <AppButton
+                title={loadingMoreCatalog ? 'Đang tải thêm...' : 'Xem thêm sản phẩm'}
+                variant="outline"
+                size="sm"
+                loading={loadingMoreCatalog}
+                onPress={() => void loadMoreCatalog()}
+              />
+            )}
+          </>
+        )}
+
+        {/* Recently Viewed Strip (Account-Scoped Local Storage) */}
+        {recentlyViewedProducts.length > 0 && (
+          <>
+            <SectionHeader
+              title="Sản phẩm vừa xem"
+              subtitle="Lưu riêng theo tài khoản trên thiết bị"
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recStrip}>
+              {recentlyViewedProducts.map((p) => (
+                <TouchableOpacity
                   key={p.id}
-                  product={p}
-                  categoryName={cat?.name}
-                  hasVideoEvidence={ev.visualSupportedCount > 0}
-                  catalogVerified={ev.catalogSupportedCount > 0}
-                  widthStyle={{ width: cardWidth }}
+                  activeOpacity={0.88}
                   onPress={() => router.push(`/product/${p.id}`)}
-                  onQuickAdd={() => addToCart(p, 1)}
-                />
-              );
-            })}
-          </View>
+                  style={[styles.recCard, Shadows.card]}
+                >
+                  <View style={styles.recTopRow}>
+                    <ProductVisual
+                      productId={p.id}
+                      categoryId={p.category_id}
+                      thumbnailUrl={p.thumbnail_url}
+                      size={44}
+                      iconSize={21}
+                      borderRadius={Radius.md}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.recName} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      <Text style={styles.recPrice}>
+                        {formatVND(p.price_amount)}
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </>
         )}
 
         {/* Explainable Personalized Strip below grid */}
-        <SectionHeader
-          title="Gợi ý có giải thích"
-          subtitle="Tính từ AI Engine minh bạch"
-          actionLabel="Xem thêm"
-          onAction={() => router.push('/(tabs)/ai')}
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recStrip}>
-          {recommendations.slice(0, 4).map((rec, index) => (
-            <TouchableOpacity
-              key={rec.product.id}
-              activeOpacity={0.88}
-              onPress={() => router.push(`/product/${rec.product.id}`)}
-              style={[styles.recCard, Shadows.card]}
-            >
-              <View style={styles.recTopRow}>
-                <ProductVisual
-                  productId={rec.product.id}
-                  categoryId={rec.product.category_id}
-                  size={44}
-                  iconSize={21}
-                  borderRadius={Radius.md}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.recName} numberOfLines={1}>
-                    #{index + 1} · {rec.product.name}
-                  </Text>
-                  <Text style={styles.recPrice}>
-                    {formatVND(rec.product.price_amount)}
-                  </Text>
-                </View>
-              </View>
-              <Text style={styles.recReason} numberOfLines={2}>
-                {rec.reason}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+        {recommendations.length > 0 && (
+          <>
+            <SectionHeader
+              title="Gợi ý dành cho bạn"
+              subtitle={isRealMode ? strategyInfo.badge : 'Tính từ AI Engine minh bạch'}
+              actionLabel="Xem thêm"
+              onAction={() => router.push('/(tabs)/ai')}
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recStrip}>
+              {recommendations.slice(0, 4).map((rec, index) => (
+                <TouchableOpacity
+                  key={rec.product.id}
+                  activeOpacity={0.88}
+                  onPress={() => router.push(`/product/${rec.product.id}`)}
+                  style={[styles.recCard, Shadows.card]}
+                >
+                  <View style={styles.recTopRow}>
+                    <ProductVisual
+                      productId={rec.product.id}
+                      categoryId={rec.product.category_id}
+                      thumbnailUrl={rec.product.thumbnail_url}
+                      size={44}
+                      iconSize={21}
+                      borderRadius={Radius.md}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.recName} numberOfLines={1}>
+                        #{index + 1} · {rec.product.name}
+                      </Text>
+                      <Text style={styles.recPrice}>
+                        {formatVND(rec.product.price_amount)}
+                      </Text>
+                    </View>
+                  </View>
+                  {!rec.isRealApi && rec.reason ? (
+                    <Text style={styles.recReason} numberOfLines={2}>
+                      {rec.reason}
+                    </Text>
+                  ) : null}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </>
+        )}
 
         {/* Compact Decision Quick Links */}
         <View style={[styles.quickDock, Shadows.card]}>

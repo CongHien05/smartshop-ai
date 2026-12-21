@@ -10,6 +10,7 @@ import { formatVND } from '@/lib/utils';
 import ProductActions from './ProductActions';
 import { ProductReviews } from '@/components/ui/ProductReviews';
 import ProductV3Insights from './ProductV3Insights';
+import ProductGallery from '@/components/ui/ProductGallery';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -31,7 +32,6 @@ async function ProductDetailPage({ params }: Props) {
     <div className="flex min-h-screen flex-col">
       <Header />
       <main className="flex-1 mx-auto max-w-7xl w-full px-4 py-6 lg:px-8">
-        {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-sm text-slate-500 flex-wrap">
           <Link href="/" className="hover:text-indigo-600 transition">Trang chủ</Link>
           <span aria-hidden="true">/</span>
@@ -43,23 +43,17 @@ async function ProductDetailPage({ params }: Props) {
             </>
           )}
           <span aria-hidden="true">/</span>
-          <span className="text-slate-900 font-medium truncate max-w-48">{product.name}</span>
+          <span className="text-slate-900 font-medium truncate max-w-56">{product.name}</span>
         </nav>
 
         <div className="grid gap-8 lg:grid-cols-[1fr_420px]">
-          {/* Image gallery */}
-          <div>
-            <div className="aspect-square rounded-3xl bg-gradient-to-br from-indigo-50 to-slate-100 flex items-center justify-center overflow-hidden border border-slate-100">
-              {product.thumbnail_url
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={product.thumbnail_url} alt={product.name} className="h-full w-full object-contain" />
-                : <span className="text-6xl text-indigo-200" aria-hidden="true">{product.name.charAt(0)}</span>}
-            </div>
-          </div>
+          <ProductGallery
+            name={product.name}
+            thumbnailUrl={product.thumbnail_url}
+            images={product.images}
+          />
 
-          {/* Product info */}
           <div className="space-y-6">
-            {/* Category & shop */}
             <div className="flex items-center gap-2 flex-wrap">
               {category && (
                 <Link href={`/san-pham?category_slug=${category.slug}`} className="text-xs font-semibold bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full hover:bg-indigo-100 transition">
@@ -73,22 +67,17 @@ async function ProductDetailPage({ params }: Props) {
               )}
             </div>
 
-            {/* Name */}
             <h1 className="text-2xl font-black text-slate-900 leading-tight sm:text-3xl">{product.name}</h1>
 
-            {/* Price */}
             <div>
               <p className="text-3xl font-black text-indigo-700">{formatVND(product.price_amount)}</p>
-              <p className="mt-1 text-xs text-slate-400 italic">Giá niêm yết</p>
+              <p className="mt-1 text-xs text-slate-400">Giá niêm yết đã xác nhận từ gian hàng</p>
             </div>
 
-            {/* Actions (interactive — client component) */}
             <ProductActions product={product} />
 
-            {/* V3 Insights: Compare, Budget Fit, Video Evidence */}
             <ProductV3Insights product={product} />
 
-            {/* Shop info */}
             {shop && (
               <div className="rounded-2xl border border-slate-100 bg-white p-4 flex items-center gap-4">
                 <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center shrink-0">
@@ -98,7 +87,9 @@ async function ProductDetailPage({ params }: Props) {
                   <p className="text-xs text-slate-500">Cửa hàng</p>
                   <p className="font-semibold text-slate-900 truncate">{shop.name}</p>
                 </div>
-                <Link href={`/cua-hang/${shop.id}`} className="ml-auto shrink-0 text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition">Xem shop →</Link>
+                <Link href={`/cua-hang/${shop.id}`} className="ml-auto shrink-0 text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition">
+                  Xem shop →
+                </Link>
               </div>
             )}
           </div>
@@ -106,7 +97,6 @@ async function ProductDetailPage({ params }: Props) {
 
         <ProductReviews productId={product.id} />
 
-        {/* Description */}
         {product.description && (
           <section aria-labelledby="desc-heading" className="mt-10">
             <h2 id="desc-heading" className="text-lg font-bold text-slate-900 mb-4">Mô tả sản phẩm</h2>
@@ -116,7 +106,6 @@ async function ProductDetailPage({ params }: Props) {
           </section>
         )}
 
-        {/* Attributes */}
         {attrs.length > 0 && (
           <section aria-labelledby="attrs-heading" className="mt-8">
             <h2 id="attrs-heading" className="text-lg font-bold text-slate-900 mb-4">Thông số kỹ thuật</h2>
@@ -137,10 +126,11 @@ async function ProductDetailPage({ params }: Props) {
           </section>
         )}
 
-        {/* Back link */}
         <div className="mt-10">
           <Link href="/san-pham" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-indigo-600 transition">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
             Quay lại danh sách sản phẩm
           </Link>
         </div>

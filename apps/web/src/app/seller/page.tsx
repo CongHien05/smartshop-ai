@@ -127,7 +127,7 @@ export default function SellerDashboard() {
               {recentOrders.map((order) => (
                 <tr key={order.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-6 py-4">
-                    <Link href={`/don-hang/${order.id}`} className="text-indigo-600 hover:underline font-mono text-xs">
+                    <Link href="/seller/don-hang" className="text-indigo-600 hover:underline font-mono text-xs">
                       {order.id.slice(0, 8)}...
                     </Link>
                   </td>

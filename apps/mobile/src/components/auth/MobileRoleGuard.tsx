@@ -67,7 +67,7 @@ export function MobileRoleGuard({
             <StatusBadge label="LỖI KẾT NỐI XÁC THỰC" tone="error" icon="cloud-offline-outline" />
             <Text style={styles.cardTitle}>Không thể xác minh quyền truy cập</Text>
             <Text style={styles.cardSub}>
-              {authError ?? 'Không thể tải hồ sơ quyền (/me) từ máy chủ. Vui lòng thử lại.'}
+              {authError ?? 'Không thể tải thông tin tài khoản từ máy chủ. Vui lòng thử lại.'}
             </Text>
             <View style={{ gap: 10, marginTop: 8 }}>
               <AppButton title="Thử lại" icon="refresh-outline" onPress={reloadSession} />
@@ -101,7 +101,7 @@ export function MobileRoleGuard({
                 : `Đăng nhập để mở ${title}`}
             </Text>
             <Text style={styles.cardSub}>
-              Chức năng này yêu cầu quyền {describeMobileAccess(access)} được xác thực qua Supabase Auth và hồ sơ /me.
+              Vui lòng đăng nhập bằng tài khoản {describeMobileAccess(access)} để sử dụng chức năng này.
             </Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
               <AppButton

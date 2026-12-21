@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,12 +9,13 @@ import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
 import type { ProductCard, Shop } from '@/lib/types';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
+import { useResponsiveGrid } from '@/lib/hooks/use-responsive-grid';
 import { ProductCardView, EmptyStateView, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 
 export default function ShopDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { width } = useWindowDimensions();
-  const { addToCart, catalogProducts, catalogVideos, cartItems, catalogCategories } = useAppStore();
+  const { cardWidth, maxContainerStyle } = useResponsiveGrid();
+  const { addToCart, catalogProducts, catalogVideos, cartItems, catalogCategories, wishlistIds, toggleWishlist } = useAppStore();
 
   const real = isRealModeConfigured();
   const [remote, setRemote] = useState<{ shop: Shop; items: ProductCard[] }>();
@@ -33,7 +34,6 @@ export default function ShopDetailScreen() {
   const products = real ? (remote?.shop.id === id ? remote?.items ?? [] : []) : catalogProducts.filter(p => p.shop_id === id);
   const shopVideos = catalogVideos.filter((v) => v.shop_id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
-  const cardWidth = (width - Spacing.lg * 2 - Spacing.md) / 2;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -47,7 +47,7 @@ export default function ShopDetailScreen() {
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, maxContainerStyle]}>
         {!shop ? (
           <EmptyStateView title={loadError ?? (real ? "Đang tải cửa hàng…" : "Cửa hàng không tồn tại")} actionLabel="Quay lại" onAction={() => router.back()} />
         ) : (
@@ -59,7 +59,7 @@ export default function ShopDetailScreen() {
                   <Text style={styles.shopAvatarText}>{shop.name.charAt(0)}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <StatusBadge label="Gian hàng đối tác (Demo)" tone="indigo" icon="shield-checkmark" />
+                  <StatusBadge label={real ? 'Gian hàng SmartShop' : 'Gian hàng đối tác (Demo)'} tone="indigo" icon="shield-checkmark" />
                   <Text style={styles.shopBannerTitle}>{shop.name}</Text>
                 </View>
               </View>
@@ -95,14 +95,16 @@ export default function ShopDetailScreen() {
             <View style={styles.grid}>
               {products.map((p) => {
                 const cat = catalogCategories.find((c) => c.id === p.category_id);
-                const ev = getProductEvidenceBreakdown(p.id);
+                const ev = real ? null : getProductEvidenceBreakdown(p.id);
                 return (
                   <ProductCardView
                     key={p.id}
                     product={p}
                     categoryName={cat?.name}
-                    hasVideoEvidence={ev.visualSupportedCount > 0}
-                    catalogVerified={ev.catalogSupportedCount > 0}
+                    hasVideoEvidence={Boolean(ev && ev.visualSupportedCount > 0)}
+                    catalogVerified={Boolean(ev && ev.catalogSupportedCount > 0)}
+                    wishlisted={wishlistIds.includes(p.id)}
+                    onToggleWishlist={() => toggleWishlist(p.id)}
                     widthStyle={{ width: cardWidth }}
                     onPress={() => router.push(`/product/${p.id}`)}
                     onQuickAdd={() => addToCart(p, 1)}

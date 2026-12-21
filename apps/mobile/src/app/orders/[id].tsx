@@ -7,7 +7,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import type { OrderDetail, OrderStatus } from '@/lib/types';
 import { AppButton, StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
@@ -30,7 +30,7 @@ export default function OrderDetailScreen() {
 }
 
 function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
-  const { orders, cancelOrder, addToCart, showToast, allCatalogProducts, cartItems } =
+  const { isRealMode, orders, cancelOrder, addToCart, showToast, allCatalogProducts, cartItems, shopNamesById, ensureShopName } =
     useAppStore();
   const [fetched, setFetched] = useState<OrderDetail>();
   const [loadError, setLoadError] = useState<string>();
@@ -46,6 +46,9 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
     return () => { live = false; };
   }, [id, seller]);
   const order = seller ? fetched : orders.find(o => o.id === id) ?? fetched;
+  useEffect(() => {
+    if (order?.shop_id) void ensureShopName(order.shop_id);
+  }, [order?.shop_id, ensureShopName]);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   const activeStepIndex = order
@@ -102,10 +105,10 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
                 }
               />
               <Text style={styles.shopHero}>
-                {MOCK_SHOPS.find((s) => s.id === order.shop_id)?.name ?? order.shop_id}
+                {shopNamesById[order.shop_id] ?? formatMobileShopFallback(order.shop_id)}
               </Text>
               <Text style={styles.heroMeta}>
-                Thanh toán: {order.payment_method === 'demo_cod' ? 'Thanh toán khi nhận (COD Demo)' : 'Đã thanh toán (Demo)'}
+                Thanh toán: {order.payment_method === 'demo_cod' ? 'Thanh toán khi nhận hàng (COD — mô phỏng)' : 'Đánh dấu đã thanh toán (mô phỏng)'}
               </Text>
 
               {order.status === 'cancelled' ? (
@@ -163,6 +166,7 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
                       <ProductVisual
                         productId={item.product_id}
                         categoryId={prod?.category_id ?? 'cat-01'}
+                        thumbnailUrl={prod?.thumbnail_url}
                         size={44}
                         iconSize={20}
                         borderRadius={Radius.md}
@@ -182,7 +186,7 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
                 );
               })}
               <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Tổng thanh toán (Demo)</Text>
+                <Text style={styles.totalLabel}>{isRealMode ? 'Tổng thanh toán' : 'Tổng thanh toán (Demo)'}</Text>
                 <Text style={styles.totalValue}>{formatVND(order.total_amount)}</Text>
               </View>
             </View>
@@ -197,7 +201,7 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
               />
               {!seller && order.status === 'pending' && (
                 <AppButton
-                  title="Hủy đơn (Demo)"
+                  title={isRealMode ? 'Hủy đơn hàng' : 'Hủy đơn (Demo)'}
                   variant="danger"
                   onPress={() => cancelOrder(order.id)}
                   style={{ flex: 1 }}

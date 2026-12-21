@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { DEMO_MODE } from '@/lib/mocks';
 
 export default function Footer() {
   const currentYear = 2026;
@@ -21,30 +22,32 @@ export default function Footer() {
               </span>
             </div>
             <p className="mt-4 text-sm text-slate-500 leading-6 max-w-xs">
-              Nền tảng mua sắm thông minh tích hợp video ngắn và trợ lý AI. Khám phá sản phẩm, xem video và nhận tư vấn cá nhân.
+              Nền tảng mua sắm tích hợp video ngắn 9:16 và trợ lý AI minh bạch. Khám phá sản phẩm thật, xem video trực quan và so sánh trước khi mua.
             </p>
-            <div className="mt-4 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 border border-amber-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
-                Chế độ Demo
-              </span>
-            </div>
+            {DEMO_MODE && (
+              <div className="mt-4 flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 border border-amber-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+                  Chế độ Demo
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Links */}
+          {/* Links — strictly live valid routes (no dead mock category slugs) */}
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">Mua sắm</h3>
+            <h3 className="text-sm font-bold text-slate-900 mb-4">Khám phá</h3>
             <ul className="space-y-3 text-sm text-slate-500">
               <li><Link href="/san-pham" className="hover:text-indigo-600 transition">Tất cả sản phẩm</Link></li>
-              <li><Link href="/san-pham?category_slug=cong-nghe" className="hover:text-indigo-600 transition">Công nghệ</Link></li>
-              <li><Link href="/san-pham?category_slug=thoi-trang" className="hover:text-indigo-600 transition">Thời trang</Link></li>
-              <li><Link href="/san-pham?category_slug=gia-dung" className="hover:text-indigo-600 transition">Gia dụng</Link></li>
               <li><Link href="/video" className="hover:text-indigo-600 transition">Video Shopping</Link></li>
+              <li><Link href="/so-sanh" className="hover:text-indigo-600 transition">So sánh sản phẩm</Link></li>
+              <li><Link href="/ngan-sach" className="hover:text-indigo-600 transition">Kiểm soát ngân sách</Link></li>
+              <li><Link href="/ai-lab" className="hover:text-indigo-600 transition">Phòng thí nghiệm AI</Link></li>
             </ul>
           </div>
 
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">Hỗ trợ</h3>
+            <h3 className="text-sm font-bold text-slate-900 mb-4">Hỗ trợ mua sắm</h3>
             <ul className="space-y-3 text-sm text-slate-500">
               <li><Link href="/gio-hang" className="hover:text-indigo-600 transition">Giỏ hàng</Link></li>
               <li><Link href="/don-hang" className="hover:text-indigo-600 transition">Theo dõi đơn hàng</Link></li>
@@ -66,8 +69,8 @@ export default function Footer() {
 
         {/* Bottom */}
         <div className="mt-12 border-t border-slate-100 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-          <p>© {currentYear} SmartShop AI. Đồ án học thuật — Dữ liệu và chức năng đang được mô phỏng.</p>
-          <p>Phiên bản MVP · Giai đoạn 3</p>
+          <p>© {currentYear} SmartShop AI — Video &amp; AI Social Commerce.</p>
+          <p>Thanh toán trong môi trường thử nghiệm được mô phỏng (COD / không thu tiền thật).</p>
         </div>
       </div>
     </footer>

@@ -141,7 +141,7 @@ export function getProductVisualSpec(productId: string, categoryId: string): Pro
     tint: Palette.primary,
     accentCircle: '#E0E7FF',
     glowSoft: '#C7D2FE',
-    accentTag: 'Chính hãng Demo',
+    accentTag: isRealModeConfigured() ? 'SmartShop' : 'Chính hãng Demo',
   };
 }
 
@@ -161,6 +161,9 @@ export function ProductVisual({
   borderRadius?: number;
 }) {
   const spec = getProductVisualSpec(productId, categoryId);
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const showImage = Boolean(thumbnailUrl && failedUrl !== thumbnailUrl);
+
   return (
     <View
       style={{
@@ -175,28 +178,42 @@ export function ProductVisual({
         borderColor: 'rgba(255,255,255,0.75)',
       }}
     >
-      <View
-        style={{
-          position: 'absolute',
-          top: -size * 0.25,
-          right: -size * 0.25,
-          width: size * 0.68,
-          height: size * 0.68,
-          borderRadius: 999,
-          backgroundColor: spec.glowSoft,
-          opacity: 0.45,
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          width: size * 0.72,
-          height: size * 0.72,
-          borderRadius: 999,
-          backgroundColor: spec.accentCircle,
-        }}
-      />
-      {thumbnailUrl ? <Image source={thumbnailUrl} style={{ width: size, height: size }} contentFit="contain" /> : <Ionicons name={spec.icon} size={iconSize} color={spec.tint} />}
+      {!showImage && (
+        <>
+          <View
+            style={{
+              position: 'absolute',
+              top: -size * 0.25,
+              right: -size * 0.25,
+              width: size * 0.68,
+              height: size * 0.68,
+              borderRadius: 999,
+              backgroundColor: spec.glowSoft,
+              opacity: 0.45,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              width: size * 0.72,
+              height: size * 0.72,
+              borderRadius: 999,
+              backgroundColor: spec.accentCircle,
+            }}
+          />
+        </>
+      )}
+      {showImage ? (
+        <Image
+          source={thumbnailUrl!}
+          style={{ width: size, height: size }}
+          contentFit="cover"
+          transition={180}
+          onError={() => setFailedUrl(thumbnailUrl ?? null)}
+        />
+      ) : (
+        <Ionicons name={spec.icon} size={iconSize} color={spec.tint} />
+      )}
     </View>
   );
 }
@@ -443,6 +460,8 @@ export function ProductCardView({
   categoryName,
   hasVideoEvidence,
   catalogVerified,
+  wishlisted,
+  onToggleWishlist,
   onPress,
   onQuickAdd,
   widthStyle,
@@ -451,63 +470,115 @@ export function ProductCardView({
   categoryName?: string;
   hasVideoEvidence?: boolean;
   catalogVerified?: boolean;
+  wishlisted?: boolean;
+  onToggleWishlist?: () => void;
   onPress: () => void;
   onQuickAdd?: () => void;
   widthStyle?: ViewStyle;
 }) {
   const spec = getProductVisualSpec(product.id, product.category_id);
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const showImage = Boolean(product.thumbnail_url && failedUrl !== product.thumbnail_url);
 
   return (
     <View style={[styles.productCard, Shadows.card, widthStyle]}>
       {/* Split primary tap target & quick-add into sibling TouchableOpacity nodes (prevents nested <button> hydration bugs). */}
-      <TouchableOpacity
-        activeOpacity={0.9}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={`Xem chi tiết ${product.name}`}
-      >
-        <View style={[styles.productThumb, { backgroundColor: spec.bg }]}>
-          <View style={[styles.thumbGlowCorner, { backgroundColor: spec.glowSoft }]} />
-          <View style={[styles.thumbOuterRing, { borderColor: spec.glowSoft }]} />
-          <View style={[styles.thumbHalo, { backgroundColor: spec.accentCircle }]} />
-          {product.thumbnail_url ? <Image source={product.thumbnail_url} accessibilityLabel={product.name} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Ionicons name={spec.icon} size={44} color={spec.tint} />}
+      <View style={{ position: 'relative' }}>
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`Xem chi tiết ${product.name}`}
+        >
+          <View style={[styles.productThumb, { backgroundColor: spec.bg }]}>
+            {!showImage && (
+              <>
+                <View style={[styles.thumbGlowCorner, { backgroundColor: spec.glowSoft }]} />
+                <View style={[styles.thumbOuterRing, { borderColor: spec.glowSoft }]} />
+                <View style={[styles.thumbHalo, { backgroundColor: spec.accentCircle }]} />
+              </>
+            )}
+            {showImage ? (
+              <Image
+                source={product.thumbnail_url!}
+                accessibilityLabel={product.name}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                transition={180}
+                onError={() => setFailedUrl(product.thumbnail_url ?? null)}
+              />
+            ) : (
+              <Ionicons name={spec.icon} size={44} color={spec.tint} />
+            )}
 
-          {hasVideoEvidence ? (
-            <View style={[styles.evidenceCornerBadge, { borderColor: Palette.evidenceBorder, backgroundColor: Palette.evidenceBg }]}>
-              <Ionicons name="shield-checkmark" size={11} color={Palette.evidence} />
-              <Text style={[styles.evidenceCornerText, { color: Palette.evidenceText }]}>Video xác thực</Text>
-            </View>
-          ) : catalogVerified ? (
-            <View style={[styles.evidenceCornerBadge, { borderColor: Palette.primaryLight, backgroundColor: 'rgba(238,242,255,0.95)' }]}>
-              <Ionicons name="document-text-outline" size={11} color={Palette.primaryDark} />
-              <Text style={[styles.evidenceCornerText, { color: Palette.primaryDark }]}>Thông số Catalog</Text>
-            </View>
-          ) : null}
+            {hasVideoEvidence ? (
+              <View style={[styles.evidenceCornerBadge, { borderColor: Palette.evidenceBorder, backgroundColor: Palette.evidenceBg }]}>
+                <Ionicons name="shield-checkmark" size={11} color={Palette.evidence} />
+                <Text style={[styles.evidenceCornerText, { color: Palette.evidenceText }]}>Video xác thực</Text>
+              </View>
+            ) : catalogVerified ? (
+              <View style={[styles.evidenceCornerBadge, { borderColor: Palette.primaryLight, backgroundColor: 'rgba(238,242,255,0.95)' }]}>
+                <Ionicons name="document-text-outline" size={11} color={Palette.primaryDark} />
+                <Text style={[styles.evidenceCornerText, { color: Palette.primaryDark }]}>Thông số Catalog</Text>
+              </View>
+            ) : null}
 
-          <View style={styles.specCornerPill}>
-            <Text style={[styles.specCornerText, { color: spec.tint }]}>{spec.accentTag}</Text>
+            {!showImage && (
+              <View style={styles.specCornerPill}>
+                <Text style={[styles.specCornerText, { color: spec.tint }]}>{spec.accentTag}</Text>
+              </View>
+            )}
+
+            {!product.in_stock && (
+              <View style={styles.outOfStockOverlay}>
+                <View style={styles.outOfStockTag}>
+                  <Text style={styles.outOfStockText}>Tạm hết hàng</Text>
+                </View>
+              </View>
+            )}
           </View>
 
-          {!product.in_stock && (
-            <View style={styles.outOfStockOverlay}>
-              <View style={styles.outOfStockTag}>
-                <Text style={styles.outOfStockText}>Tạm hết hàng</Text>
-              </View>
-            </View>
-          )}
-        </View>
-
-        <View style={styles.productInfoArea}>
-          {categoryName ? (
-            <Text style={styles.productCategory} numberOfLines={1}>
-              {categoryName}
+          <View style={styles.productInfoArea}>
+            {categoryName ? (
+              <Text style={styles.productCategory} numberOfLines={1}>
+                {categoryName}
+              </Text>
+            ) : null}
+            <Text style={styles.productName} numberOfLines={2}>
+              {product.name}
             </Text>
-          ) : null}
-          <Text style={styles.productName} numberOfLines={2}>
-            {product.name}
-          </Text>
-        </View>
-      </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+
+        {onToggleWishlist ? (
+          <TouchableOpacity
+            onPress={onToggleWishlist}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={wishlisted ? `Bỏ lưu ${product.name}` : `Lưu yêu thích ${product.name}`}
+            accessibilityState={{ selected: Boolean(wishlisted) }}
+            style={{
+              position: 'absolute',
+              top: 8,
+              right: 8,
+              width: 32,
+              height: 32,
+              borderRadius: 999,
+              backgroundColor: 'rgba(255,255,255,0.92)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderWidth: 1,
+              borderColor: 'rgba(15,23,42,0.08)',
+            }}
+          >
+            <Ionicons
+              name={wishlisted ? 'heart' : 'heart-outline'}
+              size={16}
+              color={wishlisted ? Palette.rose : Palette.textSecondary}
+            />
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       <View style={styles.productFooter}>
         <TouchableOpacity

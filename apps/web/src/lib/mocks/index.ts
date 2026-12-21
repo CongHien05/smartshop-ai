@@ -607,7 +607,8 @@ export const mockApi = {
     return ok(MOCK_CART);
   },
 
-  async putCart(_payload: { product_id: string; quantity: number }): Promise<ApiResponse<Cart>> {
+  async putCart(payload: { product_id: string; quantity: number }): Promise<ApiResponse<Cart>> {
+    void payload;
     await randomDelay();
     return ok(MOCK_CART);
   },
@@ -645,7 +646,8 @@ export const mockApi = {
     });
   },
 
-  async postCheckout(_payload: import('../types').CheckoutRequest): Promise<ApiResponse<import('../types').CheckoutResult>> {
+  async postCheckout(payload: import('../types').CheckoutRequest): Promise<ApiResponse<import('../types').CheckoutResult>> {
+    void payload;
     await delay(800);
     return ok({ state: 'succeeded', order_id: 'order-new' });
   },
@@ -733,7 +735,8 @@ export const mockApi = {
     return ok({ ...video, ...payload });
   },
 
-  async deleteSellerVideo(_id: string): Promise<ApiResponse<null>> {
+  async deleteSellerVideo(id: string): Promise<ApiResponse<null>> {
+    void id;
     await randomDelay();
     return ok(null);
   },

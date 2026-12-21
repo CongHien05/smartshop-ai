@@ -14,7 +14,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { signIn } = useAuth();
-  const { success, error: showError } = useToast();
+  const { success } = useToast();
 
   const nextParam = searchParams.get('next');
   const reason = searchParams.get('reason');
@@ -42,7 +42,6 @@ function LoginForm() {
     const res = await signIn(email.trim(), password);
     if (!res.ok) {
       setErrors({ general: res.message });
-      showError(res.message);
       setLoading(false);
       return;
     }

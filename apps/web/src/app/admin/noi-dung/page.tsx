@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useBusinessQuery } from '@/lib/api/use-business-query';
 import { commerceApi } from '@/lib/api/commerce';
+import { formatShopFallbackName, useShopDirectory } from '@/lib/api/shop-directory';
 import { Button, Badge, Dialog } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
 import { formatVND } from '@/lib/utils';
@@ -16,10 +17,13 @@ export default function AdminContentPage() {
   const [tab, setTab] = useState<Tab>('products');
   const productsResult = useBusinessQuery<Page<ProductCard>>('/products');
   const [updatedProducts, setProducts] = useState<ProductCard[]>();
-  const products = updatedProducts ?? productsResult.data?.items ?? [];
+  const products = useMemo(() => updatedProducts ?? productsResult.data?.items ?? [], [updatedProducts, productsResult.data]);
   const videosResult = useBusinessQuery<Page<VideoCard>>('/videos/feed');
   const [updatedVideos, setVideos] = useState<VideoCard[]>();
-  const videos = updatedVideos ?? videosResult.data?.items ?? [];
+  const videos = useMemo(() => updatedVideos ?? videosResult.data?.items ?? [], [updatedVideos, videosResult.data]);
+  const shopDirectory = useShopDirectory(
+    useMemo(() => [...products.map((p) => p.shop_id), ...videos.map((v) => v.shop_id)], [products, videos])
+  );
   const [hideDialog, setHideDialog] = useState<{ type: Exclude<Tab, 'reviews'>; id: string } | null>(null);
   const [processing, setProcessing] = useState(false);
   const { addToast: showToast } = useToast();
@@ -97,7 +101,7 @@ export default function AdminContentPage() {
                       <td className="px-6 py-4">
                         <p className="font-medium text-[var(--color-text)] line-clamp-1">{p.name}</p>
                       </td>
-                      <td className="px-6 py-4 text-[var(--color-muted)]">{p.shop_id}</td>
+                      <td className="px-6 py-4 text-[var(--color-muted)]">{formatShopFallbackName(p.shop_id, shopDirectory[p.shop_id]?.name)}</td>
                       <td className="px-6 py-4 text-right font-semibold text-indigo-600">
                         {formatVND(p.price_amount)}
                       </td>
@@ -145,7 +149,7 @@ export default function AdminContentPage() {
                       <td className="px-6 py-4">
                         <p className="font-medium text-[var(--color-text)] line-clamp-1">{v.caption}</p>
                       </td>
-                      <td className="px-6 py-4 text-[var(--color-muted)]">{v.shop_id}</td>
+                      <td className="px-6 py-4 text-[var(--color-muted)]">{formatShopFallbackName(v.shop_id, shopDirectory[v.shop_id]?.name)}</td>
                       <td className="px-6 py-4">
                         <Badge variant={'default'}>
                           Công khai

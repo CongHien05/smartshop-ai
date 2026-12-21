@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 
 import { useAppStore } from '@/features/store/app-store';
+import { formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import { StatusBadge, AppButton, ProductVisual, EmptyStateView } from '@/components/ui/MobileUI';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
@@ -34,6 +35,7 @@ const NEXT_ORDER_LABEL: Record<string, string> = {
 
 export default function SellerMobilePortalScreen() {
   const {
+    isRealMode,
     sellerOrders,
     catalogCategories,
     advanceSellerOrderStatus,
@@ -45,6 +47,8 @@ export default function SellerMobilePortalScreen() {
     sellerVideos,
     toggleSellerVideoPublic,
     toggleSellerVideoProduct,
+    shopNamesById,
+    ensureShopName,
     showToast,
     reloadSeller,
   } = useAppStore();
@@ -105,6 +109,14 @@ export default function SellerMobilePortalScreen() {
   const [draftPrice, setDraftPrice] = useState('');
   const [draftCat, setDraftCat] = useState('');
   const ownShopId = sellerProducts[0]?.shop_id ?? sellerOrders[0]?.shop_id;
+  React.useEffect(() => {
+    if (ownShopId) void ensureShopName(ownShopId);
+  }, [ownShopId, ensureShopName]);
+  const ownShopName = ownShopId
+    ? shopNamesById[ownShopId] ?? formatMobileShopFallback(ownShopId)
+    : isRealMode
+    ? 'Gian hàng của bạn'
+    : 'TechPro Official Store (Demo)';
 
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -142,10 +154,10 @@ export default function SellerMobilePortalScreen() {
         {/* Obsidian Seller Studio Banner */}
         <View style={[styles.studioBanner, Shadows.floating]}>
           <View style={styles.studioOrb} />
-          <StatusBadge label="TECHPRO OFFICIAL STORE (DEMO)" tone="indigo" icon="storefront" />
+          <StatusBadge label={ownShopName.toUpperCase()} tone="indigo" icon="storefront" />
           <Text style={styles.studioTitle}>Trung tâm Quản lý Gian hàng</Text>
           <Text style={styles.studioSub}>
-            Thao tác tồn kho, xử lý đơn hàng và gắn sản phẩm vào video chạy trong phiên. Upload video thực dùng POST /seller/videos/upload-session từ Backend.
+            Quản lý tồn kho, xử lý đơn hàng, tải video MP4 và gắn sản phẩm vào video của gian hàng.
           </Text>
 
           <View style={styles.kpiRow}>
@@ -199,7 +211,7 @@ export default function SellerMobilePortalScreen() {
             <EmptyStateView
               icon="receipt-outline"
               title="Shop chưa có đơn hàng nào"
-              description="Khi khách đặt hàng từ TechPro Official Store, đơn sẽ xuất hiện tại đây."
+              description={`Khi khách đặt hàng từ ${ownShopName}, đơn sẽ xuất hiện tại đây.`}
             />
           ) : (
             shopOrders.map((order) => {
@@ -305,6 +317,7 @@ export default function SellerMobilePortalScreen() {
                   <ProductVisual
                     productId={p.id}
                     categoryId={p.category_id}
+                    thumbnailUrl={p.thumbnail_url}
                     size={48}
                     iconSize={23}
                     borderRadius={Radius.md}
@@ -479,15 +492,6 @@ export default function SellerMobilePortalScreen() {
                 />
               </View>
             ))}
-
-            <AppButton
-              title="Tải video mới (Cần Storage Upload Grant)"
-              variant="outline"
-              icon="cloud-upload-outline"
-              onPress={() =>
-                showToast('Upload thực sẽ kích hoạt khi nối POST /seller/videos/upload-session', 'info')
-              }
-            />
           </>
         )}
       </ScrollView>

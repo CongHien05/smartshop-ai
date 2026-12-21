@@ -18,7 +18,7 @@ import { isValidEmail } from '@/lib/validation/auth-validation';
 import { AppButton, StatusBadge } from '@/components/ui/MobileUI';
 
 export default function LoginScreen() {
-  const { signIn, sessionExpired, showToast } = useAppStore();
+  const { signIn, sessionExpired } = useAppStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -42,7 +42,6 @@ export default function LoginScreen() {
 
     if (!res.ok) {
       setError(res.message);
-      showToast(res.message, 'error');
       return;
     }
 
@@ -66,10 +65,10 @@ export default function LoginScreen() {
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <View style={[styles.brandBanner, Shadows.floating]}>
             <View style={styles.bannerOrb} />
-            <StatusBadge label="EXPO SECURE STORE · SUPABASE AUTH" tone="indigo" icon="lock-closed" />
+            <StatusBadge label="ĐĂNG NHẬP BẢO MẬT" tone="indigo" icon="lock-closed" />
             <Text style={styles.brandTitle}>Chào mừng quay lại SmartShop AI</Text>
             <Text style={styles.brandSub}>
-              Phiên đăng nhập được bảo vệ qua Expo SecureStore và đồng bộ vai trò nghiệp vụ trực tiếp từ GET /me.
+              Đăng nhập để đồng bộ giỏ hàng, đơn hàng, địa chỉ giao hàng và gợi ý cá nhân hóa của bạn.
             </Text>
           </View>
 

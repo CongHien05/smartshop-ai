@@ -207,7 +207,7 @@ export default function AccountScreen() {
           <Text style={styles.h1}>Tài khoản</Text>
           {profile ? (
             <AppButton
-              title="Đồng bộ /me"
+              title="Làm mới hồ sơ"
               variant="outline"
               size="sm"
               loading={refreshingMe}
@@ -219,12 +219,12 @@ export default function AccountScreen() {
         {authStatus === 'loading' ? (
           <View style={[styles.guestCard, Shadows.card, { alignItems: 'center', gap: 10 }]}>
             <ActivityIndicator size="small" color={Palette.primary} />
-            <Text style={styles.sub}>Đang kiểm tra phiên đăng nhập từ SecureStore...</Text>
+            <Text style={styles.sub}>Đang khôi phục phiên đăng nhập...</Text>
           </View>
         ) : authStatus === 'error' ? (
           <View style={[styles.guestCard, Shadows.card]}>
-            <StatusBadge label="LỖI KẾT NỐI HỒ SƠ /ME" tone="error" icon="cloud-offline-outline" />
-            <Text style={[styles.title, { marginTop: 8 }]}>Không tải được thông tin quyền</Text>
+            <StatusBadge label="LỖI KẾT NỐI TÀI KHOẢN" tone="error" icon="cloud-offline-outline" />
+            <Text style={[styles.title, { marginTop: 8 }]}>Không tải được thông tin tài khoản</Text>
             <Text style={styles.sub}>
               {authError ?? 'Máy chủ tạm thời không phản hồi. Vui lòng thử lại.'}
             </Text>
@@ -252,7 +252,7 @@ export default function AccountScreen() {
             ) : null}
             <Text style={styles.title}>Bạn đang xem với tư cách Khách</Text>
             <Text style={styles.sub}>
-              Đăng nhập bằng tài khoản SmartShop AI (bảo vệ qua expo-secure-store) để quản lý đơn hàng, địa chỉ và Kênh Người bán.
+              Đăng nhập tài khoản SmartShop AI để quản lý giỏ hàng, đơn hàng, sổ địa chỉ và Kênh Người bán.
             </Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
               <AppButton
@@ -296,7 +296,7 @@ export default function AccountScreen() {
                   </TouchableOpacity>
                 </View>
                 <Text style={styles.profileMeta} numberOfLines={1}>
-                  ID: {profile.id} · expo-secure-store
+                  Thành viên SmartShop AI
                 </Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                   {profile.roles.map((r) => (
@@ -321,7 +321,7 @@ export default function AccountScreen() {
                 {nameError ? <Text style={styles.editError}>{nameError}</Text> : null}
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <AppButton
-                    title="Lưu (PATCH /me)"
+                    title="Lưu tên mới"
                     size="sm"
                     loading={savingName}
                     onPress={handleSaveName}
