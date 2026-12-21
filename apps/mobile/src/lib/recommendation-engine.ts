@@ -65,6 +65,7 @@ export interface RecommendedProductItem {
   contributions: FeatureContribution[];
   budgetStatus: 'within' | 'slightly_over' | 'over' | 'unset';
   missingInfo: string[];
+  isRealApi?: boolean;
 }
 
 function clampFairFeedWeight(val: number): number {

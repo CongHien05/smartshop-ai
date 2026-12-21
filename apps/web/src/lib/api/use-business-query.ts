@@ -1,22 +1,35 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { webApi } from './client';
 
 export function useBusinessQuery<T>(path: string | null) {
-  const [result, setResult] = useState<{ path: string; data?: T; error?: string }>();
+  const [nonce, setNonce] = useState(0);
+  const [result, setResult] = useState<{ key: string; data?: T; error?: string }>();
+  const requestKey = path ? `${path}#${nonce}` : null;
+
   useEffect(() => {
-    if (!path) return;
+    if (!path || !requestKey) return;
     const controller = new AbortController();
     void webApi.request<T>(path, { signal: controller.signal }).then((response) => {
       if (controller.signal.aborted) return;
-      setResult(response.ok ? { path, data: response.data } : { path, error: response.error.message });
+      setResult(
+        response.ok
+          ? { key: requestKey, data: response.data }
+          : { key: requestKey, error: response.error.message }
+      );
     });
     return () => controller.abort();
-  }, [path]);
+  }, [path, requestKey]);
+
+  const retry = useCallback(() => {
+    setNonce((n) => n + 1);
+  }, []);
+
   return {
-    data: result?.path === path ? result?.data : undefined,
-    error: result?.path === path ? result?.error : undefined,
-    loading: Boolean(path && result?.path !== path),
+    data: requestKey && result?.key === requestKey ? result?.data : undefined,
+    error: requestKey && result?.key === requestKey ? result?.error : undefined,
+    loading: Boolean(requestKey && result?.key !== requestKey),
+    retry,
   };
 }

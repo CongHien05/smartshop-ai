@@ -16,7 +16,7 @@ import type {
   ProductDetail,
   VideoCard,
 } from '@/lib/types';
-import { MOCK_CATEGORIES, MOCK_PRODUCTS, MOCK_VIDEOS } from '@/lib/mocks/catalog';
+import { MOCK_CATEGORIES, MOCK_PRODUCTS, MOCK_SHOPS, MOCK_VIDEOS } from '@/lib/mocks/catalog';
 import {
   DEFAULT_FAIRFEED,
   computeRecommendations,
@@ -24,6 +24,18 @@ import {
   type RecommendedProductItem,
 } from '@/lib/recommendation-engine';
 import { clampCartQuantity } from '@/lib/commerce/cart-logic';
+import {
+  formatMobileShopFallback,
+  mergeUniqueMobileById,
+} from '@/lib/commerce/v8-helpers';
+import {
+  DEFAULT_LOCAL_DEVICE_PREFS,
+  loadLocalDevicePrefs,
+  saveLocalDevicePrefs,
+  type LocalDevicePrefs,
+  type MobileVideoBookmark,
+  type SeasonalThemeMode,
+} from '@/lib/local-device-prefs';
 import {
   describeApiError,
   mobileApi,
@@ -74,8 +86,10 @@ interface AppStoreValue {
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
 
   // Cart & Addresses & Orders
+  isRealMode: boolean;
   cartItems: CartItem[];
   addToCart: (product: ProductCard, qty?: number) => Promise<boolean>;
+  setCartQuantity: (product: ProductCard, qty: number) => Promise<boolean>;
   updateCartQty: (cartItemId: string, qty: number) => void;
   removeCartItem: (cartItemId: string) => void;
   addresses: Address[];
@@ -88,10 +102,15 @@ interface AppStoreValue {
   reloadCommerce: () => Promise<void>;
   reloadCatalog: () => Promise<void>;
   catalogError: string | null;
+  catalogNextCursor: string | null;
+  loadingMoreCatalog: boolean;
+  loadMoreCatalog: () => Promise<void>;
   catalogCategories: Category[];
+  shopNamesById: Record<string, string>;
+  ensureShopName: (shopId: string) => Promise<string | null>;
   sellerOrders: OrderSummary[];
   cancelOrder: (orderId: string) => void;
-  // Personalization, FairFeed, Budget, Compare
+  // Personalization, FairFeed, Budget, Compare, Local Device Prefs
   consentGranted: boolean;
   setConsentGranted: (val: boolean) => void;
   signals: VideoSignal[];
@@ -113,9 +132,24 @@ interface AppStoreValue {
   updateFairFeed: (partial: Partial<FairFeedControls>) => void;
   resetFairFeed: () => void;
   recommendations: RecommendedProductItem[];
+  recommendationMeta: Pick<
+    RecommendationResult,
+    'strategy' | 'personalized' | 'fallback_reason' | 'model_version' | 'catalog_version'
+  > | null;
   savedCompareIds: string[];
   toggleCompareProduct: (productId: string) => { added: boolean; limitReached: boolean };
   setCompareIds: (ids: string[]) => void;
+  wishlistIds: string[];
+  toggleWishlist: (productId: string) => void;
+  recentlyViewedIds: string[];
+  recordRecentlyViewed: (productId: string) => void;
+  clearRecentlyViewed: () => void;
+  likedVideoIds: string[];
+  toggleLikedVideo: (videoId: string) => void;
+  videoBookmarks: MobileVideoBookmark[];
+  pinVideoMoment: (videoId: string, timestampSec: number, label: string) => void;
+  seasonalTheme: SeasonalThemeMode;
+  setSeasonalTheme: (theme: SeasonalThemeMode) => void;
   // Catalog synced with Seller mutations
   catalogProducts: ProductDetail[];
   allCatalogProducts: ProductDetail[];
@@ -159,18 +193,36 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [preferredCategoryIds, setPreferredCategoryIds] = useState<string[]>([]);
   const [budgetLimitVnd, setBudgetLimitVnd] = useState<number | null>(null);
   const [mustHaveRequirements, setMustHaveRequirements] = useState<string[]>([]);
+  const configured = isRealModeConfigured();
   const [fairFeed, setFairFeed] = useState<FairFeedControls>(DEFAULT_FAIRFEED);
-  const [savedCompareIds, setSavedCompareIds] = useState<string[]>(['prod-01', 'prod-09']);
+  const [savedCompareIds, setSavedCompareIds] = useState<string[]>(
+    configured ? [] : ['prod-01', 'prod-09']
+  );
 
   const [sellerApplicationStatus, setSellerApplicationStatus] = useState<'none' | 'pending'>('none');
   const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>([]);
   const [sellerVideos, setSellerVideos] = useState<SellerVideo[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const configured = isRealModeConfigured();
   const [catalogCategories, setCatalogCategories] = useState<Category[]>(configured ? [] : MOCK_CATEGORIES);
   const [catalogProducts, setCatalogProducts] = useState<ProductDetail[]>(configured ? [] : MOCK_PRODUCTS);
   const [catalogVideos, setCatalogVideos] = useState<VideoCard[]>(configured ? [] : MOCK_VIDEOS);
+  const [catalogNextCursor, setCatalogNextCursor] = useState<string | null>(null);
+  const [loadingMoreCatalog, setLoadingMoreCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [shopNamesById, setShopNamesById] = useState<Record<string, string>>(() =>
+    configured
+      ? {}
+      : Object.fromEntries(MOCK_SHOPS.map((s) => [s.id, s.name]))
+  );
+  const shopRequestsInFlight = useRef<Map<string, Promise<string | null>>>(new Map());
+  const shopNamesRef = useRef<Record<string, string>>(shopNamesById);
+  useEffect(() => {
+    shopNamesRef.current = shopNamesById;
+  }, [shopNamesById]);
+
+  const [localPrefs, setLocalPrefs] = useState<LocalDevicePrefs>(DEFAULT_LOCAL_DEVICE_PREFS);
+  const [prefsHydratedScope, setPrefsHydratedScope] = useState<string | null>(null);
+
   const [sellerOrders, setSellerOrders] = useState<OrderSummary[]>([]);
   const [serverRecommendations, setServerRecommendations] = useState<RecommendationResult>();
   const cartQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -195,9 +247,38 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     setBudgetLimitVnd(null);
     setMustHaveRequirements([]);
     setFairFeed(DEFAULT_FAIRFEED);
-    setSavedCompareIds(['prod-01', 'prod-09']);
+    setSavedCompareIds(configured ? [] : ['prod-01', 'prod-09']);
+    setLocalPrefs(DEFAULT_LOCAL_DEVICE_PREFS);
+    setPrefsHydratedScope(null);
     setToast(null);
-  }, [activeOwnerId]);
+  }, [activeOwnerId, configured]);
+
+  const checkoutOwnerScope = (configured ? 'real:' : 'demo:') + (activeOwnerId ?? 'guest');
+
+  useEffect(() => {
+    let active = true;
+    void loadLocalDevicePrefs(checkoutOwnerScope).then((loaded) => {
+      if (!active) return;
+      setLocalPrefs(loaded);
+      setPrefsHydratedScope(checkoutOwnerScope);
+    });
+    return () => {
+      active = false;
+    };
+  }, [checkoutOwnerScope]);
+
+  const updateLocalPrefs = useCallback(
+    (updater: (prev: LocalDevicePrefs) => LocalDevicePrefs) => {
+      setLocalPrefs((prev) => {
+        const next = updater(prev);
+        if (prefsHydratedScope === checkoutOwnerScope) {
+          void saveLocalDevicePrefs(checkoutOwnerScope, next);
+        }
+        return next;
+      });
+    },
+    [checkoutOwnerScope, prefsHydratedScope]
+  );
 
   const showToast = useCallback((message: string, type: ToastState['type'] = 'info') => {
     setToast({ message, type });
@@ -414,6 +495,41 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const ensureShopName = useCallback(
+    async (shopId: string): Promise<string | null> => {
+      const cleanId = shopId.trim();
+      if (!cleanId) return null;
+      if (shopNamesRef.current[cleanId]) return shopNamesRef.current[cleanId];
+      if (!configured) {
+        const mock = MOCK_SHOPS.find((s) => s.id === cleanId);
+        return mock?.name ?? formatMobileShopFallback(cleanId);
+      }
+      const pending = shopRequestsInFlight.current.get(cleanId);
+      if (pending) return pending;
+
+      const promise = mobileApi
+        .getShop(cleanId)
+        .then((res) => {
+          if (res.ok && res.data.shop.name) {
+            const resolvedName = res.data.shop.name;
+            setShopNamesById((prev) =>
+              prev[cleanId] === resolvedName ? prev : { ...prev, [cleanId]: resolvedName }
+            );
+            return resolvedName;
+          }
+          return null;
+        })
+        .catch(() => null)
+        .finally(() => {
+          shopRequestsInFlight.current.delete(cleanId);
+        });
+
+      shopRequestsInFlight.current.set(cleanId, promise);
+      return promise;
+    },
+    [configured]
+  );
+
   const reloadCatalog = useCallback(async () => {
     if (!configured) return;
     const [cats, products, videos] = await Promise.all([
@@ -421,11 +537,51 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     ]);
     setCatalogError(!cats.ok ? cats.error.message : !products.ok ? products.error.message : !videos.ok ? videos.error.message : null);
     if (cats.ok) setCatalogCategories(cats.data.items);
-    if (products.ok) setCatalogProducts(products.data.items.map(product => ({ ...product, description: null, attributes: {}, images: [] })));
+    if (products.ok) {
+      setCatalogProducts(products.data.items.map(product => ({ ...product, description: null, attributes: {}, images: [] })));
+      setCatalogNextCursor(products.data.next_cursor ?? null);
+    }
     if (videos.ok) setCatalogVideos(videos.data.items.map(video => ({
       ...video, media_kind: 'backend_signed', is_demo_placeholder: false, playback_url: '', product_ids: [],
     })));
   }, [configured]);
+
+  const loadMoreCatalog = useCallback(async () => {
+    if (!configured || !catalogNextCursor || loadingMoreCatalog) return;
+    setLoadingMoreCatalog(true);
+    try {
+      const next = await mobileApi.getProducts({ cursor: catalogNextCursor });
+      if (!next.ok) {
+        showToast(next.error.message, 'error');
+        return;
+      }
+      const incoming = next.data.items.map((product) => ({
+        ...product,
+        description: null,
+        attributes: {},
+        images: [],
+      }));
+      setCatalogProducts((prev) => mergeUniqueMobileById(prev, incoming));
+      setCatalogNextCursor(next.data.next_cursor ?? null);
+    } finally {
+      setLoadingMoreCatalog(false);
+    }
+  }, [catalogNextCursor, configured, loadingMoreCatalog, showToast]);
+
+  useEffect(() => {
+    if (!configured) return;
+    const uniqueShopIds = Array.from(
+      new Set([
+        ...catalogProducts.map((p) => p.shop_id),
+        ...catalogVideos.map((v) => v.shop_id),
+        ...cartItems.map((c) => c.shop_id),
+        ...orders.map((o) => o.shop_id),
+        ...sellerProducts.map((p) => p.shop_id),
+      ])
+    ).filter((id) => Boolean(id) && !shopNamesRef.current[id]);
+    if (uniqueShopIds.length === 0) return;
+    void Promise.all(uniqueShopIds.slice(0, 12).map((id) => ensureShopName(id)));
+  }, [configured, catalogProducts, catalogVideos, cartItems, orders, sellerProducts, ensureShopName]);
 
   useEffect(() => {
     const start = setTimeout(() => { void reloadCatalog(); }, 0);
@@ -501,6 +657,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     if (added) showToast('Đã thêm vào giỏ hàng.', 'success');
     return added;
   }, [writeCart, showToast]);
+  const setCartQuantity = useCallback(async (product: ProductCard, qty: number) => {
+    if (!product.in_stock) { showToast('Sản phẩm tạm hết hàng.', 'warning'); return false; }
+    return writeCart(product.id, () => Math.max(1, qty));
+  }, [writeCart, showToast]);
   const updateCartQty = useCallback((id: string, qty: number) => {
     const item = cartItems.find(i => i.id === id);
     if (item) void writeCart(item.product_id, () => qty);
@@ -525,8 +685,6 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const removeAddress = useCallback(() => {
     showToast('API hiện hỗ trợ thêm và sửa địa chỉ.', 'info');
   }, [showToast]);
-
-  const checkoutOwnerScope = ('real:' + (activeOwnerId ?? 'guest'));
 
   const cancelOrder = useCallback(async (id: string) => {
     const result = await mobileApi.cancelOrder(id);
@@ -634,14 +792,100 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const signals = useMemo(() => Array.from(signalsMap.values()), [signalsMap]);
 
+  const recommendationMeta = useMemo(() => {
+    if (!configured || !serverRecommendations) return null;
+    return {
+      strategy: serverRecommendations.strategy,
+      personalized: serverRecommendations.personalized,
+      fallback_reason: serverRecommendations.fallback_reason,
+      model_version: serverRecommendations.model_version,
+      catalog_version: serverRecommendations.catalog_version,
+    };
+  }, [configured, serverRecommendations]);
+
   const recommendations = useMemo<RecommendedProductItem[]>(() => {
     if (!configured) return computeRecommendations({ catalog: catalogProducts, signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed, limit: 6 });
     return (serverRecommendations?.items ?? []).map(product => ({
       product: { ...product, description: null, attributes: {}, images: [] },
-      rawScore: 0, score: 0, reason: 'Gợi ý từ danh mục SmartShop', matchedCategory: '',
+      rawScore: 0, score: 0, reason: '', matchedCategory: '',
       contributions: [], budgetStatus: 'unset', missingInfo: [],
+      isRealApi: true,
     }));
   }, [configured, serverRecommendations, catalogProducts, signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed]);
+
+  const toggleWishlist = useCallback(
+    (productId: string) => {
+      const exists = localPrefs.wishlistIds.includes(productId);
+      updateLocalPrefs((prev) => ({
+        ...prev,
+        wishlistIds: exists
+          ? prev.wishlistIds.filter((id) => id !== productId)
+          : [productId, ...prev.wishlistIds].slice(0, 50),
+      }));
+      showToast(exists ? 'Đã bỏ khỏi danh sách yêu thích trên thiết bị' : 'Đã lưu sản phẩm yêu thích trên thiết bị', 'info');
+    },
+    [localPrefs.wishlistIds, showToast, updateLocalPrefs]
+  );
+
+  const recordRecentlyViewed = useCallback(
+    (productId: string) => {
+      if (!productId) return;
+      updateLocalPrefs((prev) => ({
+        ...prev,
+        recentlyViewedIds: [productId, ...prev.recentlyViewedIds.filter((id) => id !== productId)].slice(0, 10),
+      }));
+    },
+    [updateLocalPrefs]
+  );
+
+  const clearRecentlyViewed = useCallback(() => {
+    updateLocalPrefs((prev) => ({ ...prev, recentlyViewedIds: [] }));
+    showToast('Đã xóa lịch sử sản phẩm vừa xem', 'info');
+  }, [showToast, updateLocalPrefs]);
+
+  const toggleLikedVideo = useCallback(
+    (videoId: string) => {
+      updateLocalPrefs((prev) => {
+        const exists = prev.likedVideoIds.includes(videoId);
+        return {
+          ...prev,
+          likedVideoIds: exists
+            ? prev.likedVideoIds.filter((id) => id !== videoId)
+            : [videoId, ...prev.likedVideoIds].slice(0, 100),
+        };
+      });
+    },
+    [updateLocalPrefs]
+  );
+
+  const pinVideoMoment = useCallback(
+    (videoId: string, timestampSec: number, label: string) => {
+      const rounded = Math.max(0, Math.round(timestampSec));
+      updateLocalPrefs((prev) => ({
+        ...prev,
+        videoBookmarks: [
+          {
+            videoId,
+            timestampSec: rounded,
+            label,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.videoBookmarks.filter(
+            (b) => !(b.videoId === videoId && Math.abs(b.timestampSec - rounded) <= 2)
+          ),
+        ].slice(0, 30),
+      }));
+      showToast(`Đã ghim khoảnh khắc tại giây ${rounded}s`, 'success');
+    },
+    [showToast, updateLocalPrefs]
+  );
+
+  const setSeasonalTheme = useCallback(
+    (theme: SeasonalThemeMode) => {
+      updateLocalPrefs((prev) => ({ ...prev, seasonalTheme: theme }));
+    },
+    [updateLocalPrefs]
+  );
 
   const toggleCompareProduct = useCallback(
     (productId: string) => {
@@ -740,8 +984,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     requestPasswordRecovery,
     establishRecoverySession,
     completePasswordReset,
+    isRealMode: configured,
     cartItems,
     addToCart,
+    setCartQuantity,
     updateCartQty,
     removeCartItem,
     addresses,
@@ -754,7 +1000,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     reloadSeller,
     reloadCatalog,
     catalogError,
+    catalogNextCursor,
+    loadingMoreCatalog,
+    loadMoreCatalog,
     catalogCategories,
+    shopNamesById,
+    ensureShopName,
     sellerOrders,
     cancelOrder,
     consentGranted,
@@ -772,9 +1023,21 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     updateFairFeed,
     resetFairFeed,
     recommendations,
+    recommendationMeta,
     savedCompareIds,
     toggleCompareProduct,
     setCompareIds: setSavedCompareIds,
+    wishlistIds: localPrefs.wishlistIds,
+    toggleWishlist,
+    recentlyViewedIds: localPrefs.recentlyViewedIds,
+    recordRecentlyViewed,
+    clearRecentlyViewed,
+    likedVideoIds: localPrefs.likedVideoIds,
+    toggleLikedVideo,
+    videoBookmarks: localPrefs.videoBookmarks,
+    pinVideoMoment,
+    seasonalTheme: localPrefs.seasonalTheme,
+    setSeasonalTheme,
     catalogProducts,
     allCatalogProducts: catalogProducts,
     catalogVideos,
