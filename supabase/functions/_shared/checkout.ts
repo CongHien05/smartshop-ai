@@ -11,6 +11,7 @@ import {
   type PaymentMethod,
 } from "./quote_token.ts";
 import { createRouter, type HandlerInput } from "./router.ts";
+import { enforceQuota, type QuotaStore } from "./video_quota.ts";
 
 type QuoteSigner = Awaited<ReturnType<typeof createQuoteSigner>>;
 
@@ -89,11 +90,13 @@ export function createCheckoutHandlers(
   {
     pool,
     quoteSigner,
+    quota,
     retryAfterSeconds = 2,
     now = () => Date.now(),
   }: {
     pool: Parameters<typeof withActorTransaction>[0];
     quoteSigner: QuoteSigner;
+    quota?: QuotaStore;
     retryAfterSeconds?: number;
     now?: () => number;
   },
@@ -171,6 +174,8 @@ export function createCheckoutHandlers(
       { actor, body, idempotencyKey }: HandlerInput,
     ) => {
       if (!idempotencyKey) throw new ApiError("IDEMPOTENCY_KEY_INVALID");
+      // API §12.1: 30 checkout confirm requests (including reconciliation retries) per Customer per 60s.
+      await enforceQuota(quota, "checkout_confirm", actor.id, now());
       const { cart_item_ids, address_id, payment_method, quote_token } =
         body as {
           cart_item_ids: string[];
@@ -299,6 +304,7 @@ export function createCheckoutRouter(
     pool,
     authenticate,
     quoteSigner,
+    quota,
     allowedOrigins,
     maxBodyBytes,
     basePath,
@@ -308,6 +314,7 @@ export function createCheckoutRouter(
     pool: Parameters<typeof withActorTransaction>[0];
     authenticate: ReturnType<typeof createAuthVerifier>;
     quoteSigner: QuoteSigner;
+    quota?: QuotaStore;
     allowedOrigins: readonly string[];
     maxBodyBytes: number;
     basePath?: string;
@@ -344,6 +351,7 @@ export function createCheckoutRouter(
     handlers: createCheckoutHandlers({
       pool,
       quoteSigner,
+      quota,
       retryAfterSeconds,
       now,
     }),

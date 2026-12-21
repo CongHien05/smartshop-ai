@@ -3,14 +3,18 @@
 import React, { useState } from 'react';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_ADDRESSES } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { requestBusiness } from '@/lib/api/commerce';
+
 import { Input, Button, Dialog } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
-import type { Address } from '@/lib/types';
+import type { Address, Page } from '@/lib/types';
 
 export default function AddressPage() {
-  const { success } = useToast();
-  const [addresses, setAddresses] = useState<Address[]>(MOCK_ADDRESSES);
+  const { success, error } = useToast();
+  const initial = useBusinessQuery<Page<Address>>('/addresses');
+  const [changed, setAddresses] = useState<Address[]>();
+  const addresses = changed ?? initial.data?.items ?? [];
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Address | null>(null);
   const [form, setForm] = useState({ recipient_name: '', recipient_phone: '', address_text: '' });
@@ -33,19 +37,21 @@ export default function AddressPage() {
   async function handleSave() {
     if (!validate()) return;
     setSaving(true);
-    await new Promise(r => setTimeout(r, 600));
-    if (editing) {
-      setAddresses(prev => prev.map(a => a.id === editing.id ? { ...a, ...form } : a));
-      success('Đã cập nhật địa chỉ (Demo).');
-    } else {
-      setAddresses(prev => [...prev, { id: 'addr-' + Date.now(), ...form }]);
-      success('Đã thêm địa chỉ mới (Demo).');
-    }
-    setSaving(false); setDialogOpen(false);
+    try {
+      const saved = await requestBusiness<Address>(editing ? '/addresses/' + encodeURIComponent(editing.id) : '/addresses', {
+        method: editing ? 'PATCH' : 'POST', body: form,
+      });
+      setAddresses(editing ? addresses.map(a => a.id === saved.id ? saved : a) : [...addresses, saved]);
+      success('Đã lưu địa chỉ.');
+      setDialogOpen(false);
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'Không thể lưu địa chỉ.');
+    } finally { setSaving(false); }
   }
 
   const setField = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm(f => ({ ...f, [key]: e.target.value }));
 
+  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
@@ -53,10 +59,6 @@ export default function AddressPage() {
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl font-black text-slate-900">Địa chỉ giao hàng</h1>
           <Button size="sm" onClick={openAdd} leftIcon={<svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>}>Thêm địa chỉ</Button>
-        </div>
-
-        <div className="mb-5 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3">
-          <p className="text-xs text-amber-700 font-medium">🔧 Chế độ Demo — Thay đổi không được lưu vĩnh viễn</p>
         </div>
 
         {addresses.length === 0 ? (

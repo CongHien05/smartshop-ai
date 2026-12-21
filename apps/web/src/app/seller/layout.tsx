@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import RequireRole from '@/components/auth/RequireRole';
 
 const NAV_ITEMS = [
   {
@@ -51,13 +52,15 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
     href === '/seller' ? pathname === '/seller' : pathname.startsWith(href);
 
   return (
-    <div className="min-h-screen bg-[var(--color-bg)] flex flex-col">
-      {/* Demo banner */}
-      <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center">
-        <p className="text-xs text-amber-700 font-medium">
-          🏪 Cổng Người Bán · Chế độ Demo — Dữ liệu mẫu, chưa kết nối backend thực
-        </p>
-      </div>
+    <RequireRole access="S">
+      <div className="min-h-screen bg-[var(--color-bg)] flex flex-col">
+        {(
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center">
+            <p className="text-xs text-amber-700 font-medium">
+              🏪 Cổng Người Bán · Đã xác thực quyền Seller qua /me
+            </p>
+          </div>
+        )}
 
       <div className="flex flex-1">
         {/* Sidebar desktop */}
@@ -163,6 +166,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
           </main>
         </div>
       </div>
-    </div>
+      </div>
+    </RequireRole>
   );
 }

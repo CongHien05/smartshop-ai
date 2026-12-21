@@ -28,6 +28,17 @@ import type {
 // DEMO MODE FLAG
 // ============================================================
 
+// Public, royalty-free sample MP4 streams for Demo Mode only.
+// In Real Mode, playback URLs come from GET /api/v1/videos/{id}/playback.
+const DEMO_VIDEO_URLS: Record<string, string> = {
+  'vid-01': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+  'vid-02': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+  'vid-03': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
+  'vid-04': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4',
+  'vid-05': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4',
+  'vid-06': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+};
+
 export const DEMO_MODE = !process.env.NEXT_PUBLIC_SUPABASE_URL;
 
 // ============================================================
@@ -698,9 +709,8 @@ export const mockApi = {
 
   async getVideoPlayback(id: string): Promise<ApiResponse<{ url: string; expires_at: string }>> {
     await randomDelay();
-    // In demo mode, return a placeholder - in real mode this would be a signed URL
-    return ok({ url: '', expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString() });
-    void id;
+    const url = DEMO_VIDEO_URLS[id] ?? DEMO_VIDEO_URLS['vid-01'];
+    return ok({ url, expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString() });
   },
 
   async getVideoProducts(id: string): Promise<ApiResponse<Page<ProductCard>>> {
@@ -729,9 +739,10 @@ export const mockApi = {
   },
 
   // AI
-  async postAiChat(_question: string): Promise<ApiResponse<import('../types').AiAnswer>> {
-    await delay(1200);
-    return ok(MOCK_AI_ANSWER);
+  async postAiChat(question: string): Promise<ApiResponse<import('../types').AiAnswer>> {
+    await delay(800);
+    const { buildSmartDemoAiAnswer } = await import('../recommendation-demo-engine');
+    return ok(buildSmartDemoAiAnswer(question));
   },
 
   // Admin

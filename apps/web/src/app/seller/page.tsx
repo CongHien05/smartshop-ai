@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { MOCK_ORDERS, MOCK_SELLER_PRODUCTS, MOCK_SELLER_VIDEOS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import type { SellerProduct, SellerVideo, OrderSummary, Page } from '@/lib/types';
 import { formatVND, formatDate, orderStatusLabel, orderStatusColor } from '@/lib/utils';
 import { Badge } from '@/components/ui';
 
 const STATS = [
   {
     label: 'Sản phẩm',
-    value: MOCK_SELLER_PRODUCTS.length,
     icon: (
       <svg className="w-6 h-6 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
@@ -19,7 +19,6 @@ const STATS = [
   },
   {
     label: 'Đơn hàng',
-    value: MOCK_ORDERS.length,
     icon: (
       <svg className="w-6 h-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
@@ -30,7 +29,6 @@ const STATS = [
   },
   {
     label: 'Chờ xử lý',
-    value: MOCK_ORDERS.filter((o) => o.status === 'pending').length,
     icon: (
       <svg className="w-6 h-6 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -41,7 +39,6 @@ const STATS = [
   },
   {
     label: 'Video',
-    value: MOCK_SELLER_VIDEOS.length,
     icon: (
       <svg className="w-6 h-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.069A1 1 0 0121 8.867v6.266a1 1 0 01-1.447.902L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
@@ -53,19 +50,25 @@ const STATS = [
 ];
 
 export default function SellerDashboard() {
-  const recentOrders = MOCK_ORDERS.slice(0, 4);
+  const products = useBusinessQuery<Page<SellerProduct>>('/seller/products');
+  const orders = useBusinessQuery<Page<OrderSummary>>('/seller/orders');
+  const videos = useBusinessQuery<Page<SellerVideo>>('/seller/videos');
+  const recentOrders = orders.data?.items.slice(0, 4) ?? [];
+  const values = [products.data?.items.length, orders.data?.items.length, orders.data?.items.filter(item => item.status === 'pending').length, videos.data?.items.length];
+  const failure = products.error ?? orders.error ?? videos.error;
 
   return (
     <div className="max-w-5xl mx-auto">
       {/* Welcome */}
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-[var(--color-text)]">Tổng quan</h1>
-        <p className="text-[var(--color-muted)] mt-1">Chào mừng trở lại, Demo Seller!</p>
+        <p className="text-[var(--color-muted)] mt-1">Chào mừng trở lại, Người bán!</p>
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {STATS.map((stat) => (
+        {failure && <p role="alert">{failure}</p>}
+        {STATS.map((stat, index) => (
           <Link
             key={stat.label}
             href={stat.href}
@@ -74,7 +77,7 @@ export default function SellerDashboard() {
             <div className={`w-12 h-12 ${stat.color} rounded-xl flex items-center justify-center mb-3`}>
               {stat.icon}
             </div>
-            <p className="text-2xl font-bold text-[var(--color-text)]">{stat.value}</p>
+            <p className="text-2xl font-bold text-[var(--color-text)]">{values[index] ?? '—'}</p>
             <p className="text-sm text-[var(--color-muted)] mt-0.5">{stat.label}</p>
           </Link>
         ))}

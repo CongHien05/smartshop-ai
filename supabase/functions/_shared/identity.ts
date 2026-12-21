@@ -64,10 +64,17 @@ export function createIdentityHandlers(
     "GET /me": async ({ actor }: HandlerInput) => {
       const [result] = await run(
         actor,
-        (sql) =>
-          sql<{ data: Profile }[]>`
-          select app.ensure_profile() as data
-        `,
+        async (sql) => {
+          const name = actor.kind === "authenticated"
+            ? actor.signupDisplayName ?? ""
+            : "";
+          await sql`
+            select pg_catalog.set_config('app.signup_display_name', ${name}, true)
+          `;
+          return sql<{ data: Profile }[]>`
+            select app.ensure_profile() as data
+          `;
+        },
       );
       return result;
     },

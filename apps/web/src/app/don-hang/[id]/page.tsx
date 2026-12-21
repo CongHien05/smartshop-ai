@@ -2,14 +2,17 @@
 
 import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
-import { notFound, useParams } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_ORDER_DETAILS, MOCK_SHOPS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { requestBusiness } from '@/lib/api/commerce';
+import { OrderReviewForm } from '@/components/ui/ProductReviews';
+
 import { formatVND, formatDateTime, orderStatusLabel, paymentMethodLabel } from '@/lib/utils';
 import { Button, Dialog, Badge } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
-import type { OrderStatus } from '@/lib/types';
+import type { OrderStatus, OrderDetail } from '@/lib/types';
 
 const statusVariant: Record<OrderStatus, 'default' | 'warning' | 'info' | 'primary' | 'success' | 'error'> = {
   pending: 'warning', confirmed: 'info', shipping: 'primary', delivered: 'success', cancelled: 'default',
@@ -17,24 +20,28 @@ const statusVariant: Record<OrderStatus, 'default' | 'warning' | 'info' | 'prima
 
 function OrderDetailContent() {
   const params = useParams<{ id: string }>();
-  const { success } = useToast();
+  const { success, error } = useToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelled, setCancelled] = useState(false);
 
-  const order = MOCK_ORDER_DETAILS[params.id];
-  if (!order) notFound();
-
-  const shop = MOCK_SHOPS.find(s => s.id === order.shop_id);
+  const initial = useBusinessQuery<OrderDetail>('/orders/' + encodeURIComponent(params.id));
+  const order = initial.data;
+  if (!order) return <p className="p-8" role="status">{initial.error ?? 'Đang tải đơn hàng…'}</p>;
   const status = cancelled ? 'cancelled' : order.status;
 
   const total = order.items.reduce((sum, i) => sum + Number(i.unit_price) * Number(i.quantity), 0);
 
   async function handleCancel() {
     setCancelling(true);
-    await new Promise(r => setTimeout(r, 800));
-    setCancelled(true); setCancelling(false); setConfirmOpen(false);
-    success('Đơn hàng đã được hủy thành công (Demo).');
+    try {
+      await requestBusiness('/orders/' + encodeURIComponent(params.id) + '/cancel', { method: 'PATCH' });
+      setCancelled(true);
+      setConfirmOpen(false);
+      success('Đơn hàng đã được hủy.');
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'Không thể hủy đơn hàng.');
+    } finally { setCancelling(false); }
   }
 
   return (
@@ -55,7 +62,7 @@ function OrderDetailContent() {
           <div>
             <h1 className="text-xl font-black text-slate-900">Đơn hàng #{order.id.slice(-8).toUpperCase()}</h1>
             <p className="mt-1 text-sm text-slate-500">Đặt lúc {formatDateTime(order.created_at)}</p>
-            <p className="text-xs text-slate-400 mt-0.5">Cửa hàng: {shop?.name ?? order.shop_id}</p>
+            <p className="text-xs text-slate-400 mt-0.5">Cửa hàng: {order.shop_id}</p>
           </div>
           <Badge variant={statusVariant[status]}>{orderStatusLabel(status)}</Badge>
         </div>
@@ -72,6 +79,11 @@ function OrderDetailContent() {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-slate-900 truncate">{item.product_name}</p>
                   <p className="text-xs text-slate-500">× {item.quantity} · {formatVND(item.unit_price)} / cái</p>
+                  {status === 'delivered' && (
+                    <div className="mt-2">
+                      <OrderReviewForm orderId={order.id} productId={item.product_id} productName={item.product_name} />
+                    </div>
+                  )}
                 </div>
                 <p className="text-sm font-black text-slate-900 shrink-0">
                   {formatVND((Number(item.unit_price) * Number(item.quantity)).toString())}

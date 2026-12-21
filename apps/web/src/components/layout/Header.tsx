@@ -4,7 +4,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DEMO_MODE } from '@/lib/mocks';
-import { MOCK_CUSTOMER_PROFILE } from '@/lib/mocks';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { getInitials } from '@/lib/utils';
 
 // ---- Icons ----
@@ -107,8 +107,16 @@ function SearchBar({ className = '' }: { className?: string }) {
 
 function UserMenu() {
   const [open, setOpen] = useState(false);
-  // In demo mode, use mock profile; in real mode this would come from auth context
-  const profile = DEMO_MODE ? MOCK_CUSTOMER_PROFILE : null;
+  const { profile, status } = useAuth();
+
+  if (status === 'loading') {
+    return (
+      <div
+        className="h-8 w-24 rounded-xl bg-slate-100 animate-pulse"
+        aria-label="Đang kiểm tra phiên đăng nhập"
+      />
+    );
+  }
 
   if (!profile) {
     return (
@@ -124,6 +132,7 @@ function UserMenu() {
   }
 
   const initials = getInitials(profile.display_name);
+  const isBuyer = profile.roles.includes('customer') || profile.roles.includes('seller');
   const isSeller = profile.roles.includes('seller');
   const isAdmin = profile.roles.includes('admin');
 
@@ -161,7 +170,9 @@ function UserMenu() {
             </div>
             <nav className="py-1">
               <Link href="/tai-khoan" className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" onClick={() => setOpen(false)}>Hồ sơ cá nhân</Link>
-              <Link href="/don-hang" className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" onClick={() => setOpen(false)}>Đơn hàng của tôi</Link>
+              {isBuyer && (
+                <Link href="/don-hang" className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" onClick={() => setOpen(false)}>Đơn hàng của tôi</Link>
+              )}
               {isSeller && (
                 <Link href="/seller" className="flex items-center gap-2 px-4 py-2 text-sm text-indigo-600 font-medium hover:bg-indigo-50" onClick={() => setOpen(false)}>Cổng Seller</Link>
               )}
@@ -198,6 +209,10 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Link href="/ai" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-indigo-700 hover:bg-indigo-50" onClick={onClose}>
           <SparkleIcon /> AI Shopping
         </Link>
+        <Link href="/so-sanh" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>So sánh sản phẩm</Link>
+        <Link href="/intent-pilot" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>IntentPilot (Lập kế hoạch)</Link>
+        <Link href="/ngan-sach" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Ngân sách (Budget Guardian)</Link>
+        <Link href="/ai-lab" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>AI Evaluation Lab</Link>
         <div className="border-t border-slate-100 pt-2 mt-2 space-y-1">
           <Link href="/gio-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Giỏ hàng</Link>
           <Link href="/don-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Đơn hàng</Link>
@@ -266,16 +281,28 @@ export default function Header() {
               <Link href="/video" className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                 <VideoIcon /> Video
               </Link>
+              <Link href="/so-sanh" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                So sánh
+              </Link>
+              <Link href="/intent-pilot" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                IntentPilot
+              </Link>
+              <Link href="/ngan-sach" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                Ngân sách
+              </Link>
               <Link href="/ai" className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition">
-                <SparkleIcon /> AI Shopping
+                <SparkleIcon /> AI
+              </Link>
+              <Link href="/ai-lab" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                AI Lab
               </Link>
             </nav>
 
             {/* Right actions */}
             <div className="flex items-center gap-2 ml-auto lg:ml-2">
               {/* Cart */}
-              <Link href="/gio-hang" aria-label="Giỏ hàng (3 sản phẩm)" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition">
-                <CartIcon count={3} />
+              <Link href="/gio-hang" aria-label="Giỏ hàng" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition">
+                <CartIcon />
               </Link>
 
               {/* User */}

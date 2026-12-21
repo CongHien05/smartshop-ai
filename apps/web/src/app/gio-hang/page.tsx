@@ -4,17 +4,21 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_CART, MOCK_SHOPS } from '@/lib/mocks';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { requestBusiness } from '@/lib/api/commerce';
 import { formatVND } from '@/lib/utils';
-import { EmptyState, Button } from '@/components/ui/index';
+import { EmptyState } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
-import type { CartItem } from '@/lib/types';
+import type { Cart, CartItem } from '@/lib/types';
 
-type CartState = typeof MOCK_CART;
+
 
 export default function CartPage() {
-  const { success, info } = useToast();
-  const [cart, setCart] = useState<CartState>(MOCK_CART);
+  const { success, info, error } = useToast();
+  const initial = useBusinessQuery<Cart>('/cart');
+  const [updated, setCart] = useState<Cart>();
+  const [busy, setBusy] = useState(false);
+  const cart = updated ?? initial.data ?? { items: [] };
   const [selectedShopId, setSelectedShopId] = useState<string>('');
 
   // Group by shop
@@ -25,17 +29,17 @@ export default function CartPage() {
     }, {})
   );
 
-  function updateQty(itemId: string, delta: number) {
-    setCart(prev => ({
-      items: prev.items
-        .map(i => i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity + delta) } : i)
-        .filter(i => i.quantity > 0),
-    }));
-  }
-
-  function removeItem(itemId: string) {
-    setCart(prev => ({ items: prev.items.filter(i => i.id !== itemId) }));
-    success('Đã xóa sản phẩm khỏi giỏ hàng.');
+  async function changeQuantity(item: CartItem, quantity: number) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setCart(await requestBusiness<Cart>('/cart', { method: 'PUT', body: { product_id: item.product_id, quantity } }));
+      if (quantity === 0) success('Đã xóa sản phẩm khỏi giỏ hàng.');
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'Không thể cập nhật giỏ hàng.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   const selectedItems = selectedShopId
@@ -50,6 +54,8 @@ export default function CartPage() {
     out_of_stock: 'Hết hàng',
     unavailable: 'Không khả dụng',
   };
+
+  if (initial.loading || initial.error) return <main className="p-8" role={initial.error ? 'alert' : 'status'}>{initial.error ?? 'Đang tải giỏ hàng…'}</main>;
 
   if (cart.items.length === 0) {
     return (
@@ -78,7 +84,7 @@ export default function CartPage() {
           {/* Cart items */}
           <div className="space-y-5">
             {groups.map(([shopId, items]) => {
-              const shop = MOCK_SHOPS.find(s => s.id === shopId);
+
               const isSelected = selectedShopId === shopId;
               return (
                 <div key={shopId} className={`rounded-2xl border bg-white overflow-hidden transition ${isSelected ? 'border-indigo-300 ring-2 ring-indigo-100' : 'border-slate-100'}`}>
@@ -91,11 +97,11 @@ export default function CartPage() {
                       checked={isSelected}
                       onChange={() => setSelectedShopId(shopId)}
                       className="accent-indigo-600"
-                      aria-label={`Chọn shop ${shop?.name ?? shopId} để thanh toán`}
+                      aria-label={`Chọn shop ${shopId} để thanh toán`}
                     />
                     <label htmlFor={`shop-${shopId}`} className="flex items-center gap-2 cursor-pointer">
-                      <span className="w-7 h-7 rounded-lg bg-indigo-100 flex items-center justify-center text-xs font-black text-indigo-600" aria-hidden="true">{shop?.name.charAt(0)}</span>
-                      <span className="text-sm font-bold text-slate-900">{shop?.name ?? shopId}</span>
+                      <span className="w-7 h-7 rounded-lg bg-indigo-100 flex items-center justify-center text-xs font-black text-indigo-600" aria-hidden="true">{shopId.charAt(0)}</span>
+                      <span className="text-sm font-bold text-slate-900">{shopId}</span>
                     </label>
                     {isSelected && <span className="ml-auto text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">Đã chọn thanh toán</span>}
                   </div>
@@ -118,17 +124,17 @@ export default function CartPage() {
                                 <span className="mt-1 inline-block text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-full">{availabilityLabel[item.availability]}</span>
                               )}
                             </div>
-                            <button onClick={() => removeItem(item.id)} className="shrink-0 p-1 text-slate-300 hover:text-red-500 transition" aria-label={`Xóa ${item.product?.name}`}>
+                            <button onClick={() => void changeQuantity(item, 0)} disabled={busy} className="shrink-0 p-1 text-slate-300 hover:text-red-500 transition" aria-label={`Xóa ${item.product?.name}`}>
                               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                             </button>
                           </div>
                           <div className="mt-2 flex items-center justify-between">
                             <div className="flex items-center rounded-lg border border-slate-200 overflow-hidden">
-                              <button onClick={() => updateQty(item.id, -1)} className="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition" aria-label="Giảm">
+                              <button onClick={() => void changeQuantity(item, item.quantity - 1)} disabled={busy} className="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition" aria-label="Giảm">
                                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M20 12H4" /></svg>
                               </button>
                               <span className="w-9 text-center text-sm font-semibold" aria-live="polite">{item.quantity}</span>
-                              <button onClick={() => updateQty(item.id, 1)} className="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition" aria-label="Tăng">
+                              <button onClick={() => void changeQuantity(item, item.quantity + 1)} disabled={busy} className="w-8 h-8 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition" aria-label="Tăng">
                                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
                               </button>
                             </div>
@@ -176,7 +182,7 @@ export default function CartPage() {
               )}
 
               <Link
-                href={selectedShopId && selectedItems.length > 0 ? '/thanh-toan' : '#'}
+                href={selectedShopId && selectedItems.length > 0 ? '/thanh-toan?shop=' + encodeURIComponent(selectedShopId) : '#'}
                 className={`flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-bold text-sm transition shadow-sm ${selectedShopId && selectedItems.length > 0 ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'bg-slate-100 text-slate-400 pointer-events-none'}`}
                 aria-disabled={!selectedShopId || selectedItems.length === 0}
                 onClick={(e) => {

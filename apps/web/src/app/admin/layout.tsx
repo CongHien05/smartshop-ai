@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import RequireRole from '@/components/auth/RequireRole';
 
 const NAV_ITEMS = [
   {
@@ -60,13 +61,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     href === '/admin' ? pathname === '/admin' : pathname.startsWith(href);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Demo banner */}
-      <div className="bg-purple-900 px-4 py-2 text-center">
-        <p className="text-xs text-purple-200 font-medium">
-          🛡️ Cổng Quản Trị · Chế độ Demo — Dữ liệu mẫu
-        </p>
-      </div>
+    <RequireRole access="A">
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        {(
+          <div className="bg-purple-900 px-4 py-2 text-center">
+            <p className="text-xs text-purple-200 font-medium">
+              🛡️ Cổng Quản Trị · Đã xác thực quyền Admin qua /me
+            </p>
+          </div>
+        )}
 
       <div className="flex flex-1">
         {/* Sidebar desktop */}
@@ -167,6 +170,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <main className="flex-1 p-6">{children}</main>
         </div>
       </div>
-    </div>
+      </div>
+    </RequireRole>
   );
 }

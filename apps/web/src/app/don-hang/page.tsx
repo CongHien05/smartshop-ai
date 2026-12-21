@@ -4,10 +4,11 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_ORDERS, MOCK_SHOPS } from '@/lib/mocks';
-import { formatVND, formatDate, orderStatusLabel, orderStatusColor, paymentMethodLabel } from '@/lib/utils';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+
+import { formatVND, formatDate, orderStatusLabel, paymentMethodLabel } from '@/lib/utils';
 import { EmptyState, Badge } from '@/components/ui/index';
-import type { OrderStatus } from '@/lib/types';
+import type { OrderStatus, OrderSummary, Page } from '@/lib/types';
 
 const STATUS_TABS: { key: OrderStatus | 'all'; label: string }[] = [
   { key: 'all', label: 'Tất cả' },
@@ -29,8 +30,10 @@ const statusVariant: Record<OrderStatus, 'default' | 'warning' | 'info' | 'prima
 export default function OrdersPage() {
   const [activeTab, setActiveTab] = useState<OrderStatus | 'all'>('all');
 
-  const filtered = activeTab === 'all' ? MOCK_ORDERS : MOCK_ORDERS.filter(o => o.status === activeTab);
+  const initial = useBusinessQuery<Page<OrderSummary>>('/orders' + (activeTab === 'all' ? '' : '?status=' + activeTab));
+  const filtered = initial.data?.items ?? [];
 
+  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
@@ -64,14 +67,14 @@ export default function OrdersPage() {
         ) : (
           <div className="space-y-4" role="tabpanel">
             {filtered.map(order => {
-              const shop = MOCK_SHOPS.find(s => s.id === order.shop_id);
+
               return (
                 <div key={order.id} className="rounded-2xl border border-slate-100 bg-white overflow-hidden hover:border-indigo-200 hover:shadow-sm transition-all">
                   <div className="flex items-center justify-between px-5 py-3 bg-slate-50 border-b border-slate-100">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-medium text-slate-500">#{order.id.slice(-8).toUpperCase()}</span>
                       <span className="text-slate-200">·</span>
-                      <span className="text-xs text-slate-500">{shop?.name}</span>
+                      <span className="text-xs text-slate-500">{order.shop_id}</span>
                     </div>
                     <Badge variant={statusVariant[order.status]}>{orderStatusLabel(order.status)}</Badge>
                   </div>

@@ -7,13 +7,13 @@
     "schemas": ["public", "graphql_public"]
   },
   "functions": {
-    // Public surface runs explicitly under Guest context (7 PUB routes).
+    // Public surface runs explicitly under Guest context.
     "api-v1-public": {
       "verify_jwt": false
     },
-    // Private surface enforces ES256/RS256 JWKS verification in _shared/auth.ts (31 routes).
+    // Các tuyến private xác minh JWT độc lập trong _shared/auth.ts sau relay.
     "api-v1-private": {
-      "verify_jwt": false
+      "verify_jwt": true
     }
   }
 }

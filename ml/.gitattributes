@@ -1,0 +1,5 @@
+# Giữ nguyên byte của tệp bằng chứng đã ghi SHA-256.
+notebooks/*.ipynb -text whitespace=trailing-space,cr-at-eol
+reports/*.csv -text whitespace=trailing-space,cr-at-eol
+reports/*.json -text
+artifacts/*.json -text

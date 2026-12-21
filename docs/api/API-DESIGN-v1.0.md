@@ -65,12 +65,13 @@ Danh sách đếm theo cặp **method + path** của Edge. Thao tác SDK, chuy�
 
 | Method và path | Mục đích · quyền | Request → Response | Kiểm tra và lỗi riêng | Dữ liệu hoặc nghiệp vụ |
 | --- | --- | --- | --- | --- |
+| `GET /recommendations` | Gợi ý trên danh mục SmartShop · C | `limit?` 1–10 (mặc định 4), `context_product_id?` UUID → 200 RecommendationResult | 30 lượt/60 giây/tài khoản. Chỉ nhận danh tính từ JWT. | [Hợp đồng T016](../../specs/007-recommendation-engine/contracts/recommendations.md) |
 | `GET /me` | Hồ sơ và vai trò hiện hành · U | — → 200 `Profile` | Danh tính từ phiên, khởi tạo an toàn nếu cần. | `profiles`, `user_roles` |
 | `PATCH /me` | Sửa hồ sơ của mình · U | `display_name` → 200 `Profile` | Chỉ tên hợp lệ, cấm thay vai trò. | `profiles` |
 | `POST /seller-applications` | Đăng ký bán · C chưa có quyền Seller | — → 201 `SellerApplication` | Khởi tạo `pending`, một yêu cầu đang chờ. `APPLICATION_PENDING`, `ALREADY_SELLER`. | `seller_applications`, `user_roles` |
 | `GET /shops/{id}` | Đọc cửa hàng · PUB | Phân trang sản phẩm → 200 `{shop, products: PageData<ProductCard>}` | Shop đủ điều kiện, chỉ sản phẩm công khai. | `shops`, `products`, `product_images` |
 
-**Kết quả đối chiếu P0.** `FR-013`, `UC-04` yêu cầu trang cửa hàng công khai, đã có `GET /shops/{id}`. Theo `D-002`, mỗi Seller có một shop được bảo đảm trong giao dịch duyệt Seller. Quản lý sản phẩm, video và đơn của shop dùng các route Seller hiện có. SRS chưa quy định Seller tạo hoặc sửa hồ sơ shop riêng. `FR-006`, `FR-007`, `UC-02` yêu cầu lưu yêu cầu ở `pending` và xét duyệt. Customer nhận trạng thái ban đầu từ `POST /seller-applications` và có thể tải lại quyền hiện tại qua `GET /me`. Admin theo dõi và quyết định qua hai route quản trị hiện có. SRS chưa quy định màn hình Customer tra cứu lịch sử hoặc trạng thái bị từ chối. `GET /me` chỉ cho biết quyền hiện tại, không suy ra hồ sơ đang chờ hay bị từ chối. Giữ 38 endpoint.
+**Kết quả đối chiếu P0.** `FR-013`, `UC-04` yêu cầu trang cửa hàng công khai, đã có `GET /shops/{id}`. Theo `D-002`, mỗi Seller có một shop được bảo đảm trong giao dịch duyệt Seller. Quản lý sản phẩm, video và đơn của shop dùng các route Seller hiện có. SRS chưa quy định Seller tạo hoặc sửa hồ sơ shop riêng. `FR-006`, `FR-007`, `UC-02` yêu cầu lưu yêu cầu ở `pending` và xét duyệt. Customer nhận trạng thái ban đầu từ `POST /seller-applications` và có thể tải lại quyền hiện tại qua `GET /me`. Admin theo dõi và quyết định qua hai route quản trị hiện có. SRS chưa quy định màn hình Customer tra cứu lịch sử hoặc trạng thái bị từ chối. `GET /me` chỉ cho biết quyền hiện tại, không suy ra hồ sơ đang chờ hay bị từ chối. Mốc ban đầu có 38 endpoint. Sprint 15D.2 thêm một endpoint riêng tư, nâng tổng lên 39 (7 công khai, 32 riêng tư).
 [SRS 1.1, bảng yêu cầu và ca sử dụng](../SRS-SmartShop-AI-v1.1.md#3-yêu-cầu-chức-năng)
 
 ### 4.2. Danh mục và sản phẩm

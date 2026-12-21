@@ -79,7 +79,7 @@ const privateRouter = createRouter({
   authenticate: requireActor,
 });
 
-Deno.test("T017 v1.0 matrix matches all 38 unique method/path pairs and exact access groups", () => {
+Deno.test("T017 v1.0 matrix matches all 43 unique method/path pairs and exact access groups", () => {
   const expected = fixture.routes.map(({ method, path, access, status }) => ({
     method,
     path,
@@ -93,10 +93,10 @@ Deno.test("T017 v1.0 matrix matches all 38 unique method/path pairs and exact ac
     status,
   }));
   equal(fixture.version, "1.0");
-  equal(actual.length, 38);
-  equal(actual.filter(({ access }) => access === "PUB").length, 7);
-  equal(actual.filter(({ access }) => access !== "PUB").length, 31);
-  equal(new Set(apiV1Routes.map(({ key }) => key)).size, 38);
+  equal(actual.length, 43);
+  equal(actual.filter(({ access }) => access === "PUB").length, 8);
+  equal(actual.filter(({ access }) => access !== "PUB").length, 35);
+  equal(new Set(apiV1Routes.map(({ key }) => key)).size, 43);
   deepEqual(actual, expected);
 });
 
@@ -250,7 +250,7 @@ Deno.test("T017 fixture projections check schema and sensitive-field boundaries"
   equal(typeof samples.ProductPage.next_cursor, "string");
 });
 
-Deno.test("T017 all 31 private routes require a verified JWT", async () => {
+Deno.test("T017 all 35 private routes require a verified JWT", async () => {
   let checked = 0;
   for (const entry of fixture.routes.filter(({ access }) => access !== "PUB")) {
     const path = entry.path.replace("{id}", id);
@@ -260,7 +260,7 @@ Deno.test("T017 all 31 private routes require a verified JWT", async () => {
     await checkError(response, 401, "UNAUTHENTICATED");
     checked++;
   }
-  equal(checked, 31);
+  equal(checked, 35);
   const forged = await signedHeaders({}, true);
   await checkError(
     await privateRouter(request("GET", "/me", { headers: forged })),
