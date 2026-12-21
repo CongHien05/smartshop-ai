@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,26 +10,34 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { calculateCartSummary, groupCartItemsBySeller } from '@/lib/commerce/cart-logic';
+import { formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 export default function CartScreen() {
-  const { cartItems, updateCartQty, removeCartItem, budgetLimitVnd } = useAppStore();
+  const { cartItems, updateCartQty, removeCartItem, budgetLimitVnd, shopNamesById } = useAppStore();
+  const [unselectedIds, setUnselectedIds] = useState<string[]>([]);
+
+  const isSelected = (itemId: string) => !unselectedIds.includes(itemId);
+  const toggleItemSelection = (itemId: string) => {
+    setUnselectedIds((prev) =>
+      prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId]
+    );
+  };
 
   const sellerGroups = useMemo(
     () =>
       groupCartItemsBySeller(cartItems).map((g) => ({
         shopId: g.shopId,
-        shopName: MOCK_SHOPS.find((s) => s.id === g.shopId)?.name ?? g.shopId,
+        shopName: shopNamesById[g.shopId] ?? formatMobileShopFallback(g.shopId),
         items: g.items,
         subtotal: g.subtotalVnd,
         itemQtyCount: g.totalQuantity,
       })),
-    [cartItems]
+    [cartItems, shopNamesById]
   );
 
   const summary = useMemo(
@@ -132,14 +140,33 @@ export default function CartScreen() {
               </View>
 
               <View style={{ gap: 12 }}>
-                {group.items.map((item) => (
+                {group.items.map((item) => {
+                  const available = item.availability === 'available' && Boolean(item.product?.in_stock);
+                  const checked = available && isSelected(item.id);
+                  return (
                   <View key={item.id} style={styles.itemRow}>
+                    <TouchableOpacity
+                      disabled={!available}
+                      onPress={() => toggleItemSelection(item.id)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked, disabled: !available }}
+                      accessibilityLabel={`Chọn ${item.product?.name ?? 'sản phẩm'} để thanh toán`}
+                      style={{ padding: 4, opacity: available ? 1 : 0.4 }}
+                    >
+                      <Ionicons
+                        name={checked ? 'checkbox' : 'square-outline'}
+                        size={22}
+                        color={checked ? Palette.primary : Palette.muted}
+                      />
+                    </TouchableOpacity>
+
                     <TouchableOpacity
                       onPress={() => item.product && router.push(`/product/${item.product.id}`)}
                     >
                       <ProductVisual
                         productId={item.product_id}
                         categoryId={item.product?.category_id ?? 'cat-01'}
+                        thumbnailUrl={item.product?.thumbnail_url}
                         size={64}
                         iconSize={28}
                         borderRadius={Radius.lg}
@@ -202,23 +229,40 @@ export default function CartScreen() {
                       </View>
                     </View>
                   </View>
-                ))}
+                  );
+                })}
               </View>
 
-              <View style={styles.groupFooter}>
-                <View>
-                  <Text style={styles.subtotalLabel}>Tạm tính cửa hàng</Text>
-                  <Text style={styles.subtotalValue}>{formatVND(group.subtotal)}</Text>
-                </View>
-                <AppButton
-                  title="Thanh toán shop"
-                  variant="dark"
-                  size="sm"
-                  icon="card-outline"
-                  disabled={group.items.some((i) => i.availability !== 'available' || !i.product?.in_stock)}
-                  onPress={() => router.push(`/checkout?shopId=${group.shopId}`)}
-                />
-              </View>
+              {(() => {
+                const selectedGroupItems = group.items.filter(
+                  (i) => i.availability === 'available' && i.product?.in_stock && isSelected(i.id)
+                );
+                const selectedSubtotal = selectedGroupItems.reduce(
+                  (s, i) => s + Number(i.product!.price_amount) * i.quantity,
+                  0
+                );
+                return (
+                  <View style={styles.groupFooter}>
+                    <View>
+                      <Text style={styles.subtotalLabel}>
+                        Đã chọn {selectedGroupItems.length}/{group.items.length} món
+                      </Text>
+                      <Text style={styles.subtotalValue}>{formatVND(selectedSubtotal)}</Text>
+                    </View>
+                    <AppButton
+                      title="Thanh toán đã chọn"
+                      variant="dark"
+                      size="sm"
+                      icon="card-outline"
+                      disabled={selectedGroupItems.length === 0}
+                      onPress={() => {
+                        const idsParam = encodeURIComponent(selectedGroupItems.map((i) => i.id).join(','));
+                        router.push(`/checkout?shopId=${group.shopId}&cartItemIds=${idsParam}`);
+                      }}
+                    />
+                  </View>
+                );
+              })()}
             </View>
           ))
         )}

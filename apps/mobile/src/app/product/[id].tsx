@@ -10,10 +10,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
+import { formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import {
   AppButton,
@@ -71,14 +71,21 @@ export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     addToCart,
+    setCartQuantity,
     toggleCompareProduct,
     savedCompareIds,
     budgetLimitVnd,
     allCatalogProducts,
     catalogCategories,
     cartItems,
+    shopNamesById,
+    ensureShopName,
+    wishlistIds,
+    toggleWishlist,
+    recordRecentlyViewed,
   } = useAppStore();
   const [qty, setQty] = useState(1);
+  const [buyingNow, setBuyingNow] = useState(false);
 
   const [resource, setResource] = useState<{ id: string; data?: ProductDetail; error?: string }>();
   const real = isRealModeConfigured();
@@ -92,6 +99,15 @@ export default function ProductDetailScreen() {
   }, [id, real]);
   const product = real ? (resource?.id === id ? resource?.data : undefined) : allCatalogProducts.find(p => p.id === id);
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
+
+  useEffect(() => {
+    if (product?.id) {
+      recordRecentlyViewed(product.id);
+    }
+    if (product?.shop_id) {
+      void ensureShopName(product.shop_id);
+    }
+  }, [product?.id, product?.shop_id, recordRecentlyViewed, ensureShopName]);
 
   if (!product) {
     return (
@@ -107,13 +123,14 @@ export default function ProductDetailScreen() {
     );
   }
 
-  const shop = MOCK_SHOPS.find((s) => s.id === product.shop_id);
+  const shopName = shopNamesById[product.shop_id] ?? formatMobileShopFallback(product.shop_id);
   const category = catalogCategories.find((c) => c.id === product.category_id);
-  const evidence = getProductEvidenceBreakdown(product.id);
-  const claims = evidence.claims;
-  const supportedCount = evidence.visualSupportedCount + evidence.catalogSupportedCount;
+  const evidence = real ? null : getProductEvidenceBreakdown(product.id);
+  const claims = evidence?.claims ?? [];
+  const supportedCount = evidence ? evidence.visualSupportedCount + evidence.catalogSupportedCount : 0;
   const supportedRatio = claims.length > 0 ? Math.round((supportedCount / claims.length) * 100) : 0;
   const isSavedCompare = savedCompareIds.includes(product.id);
+  const isWishlisted = wishlistIds.includes(product.id);
   const price = Number(product.price_amount);
   const withinBudget = budgetLimitVnd ? price <= budgetLimitVnd : null;
   const visualSpec = getProductVisualSpec(product.id, product.category_id);
@@ -121,9 +138,15 @@ export default function ProductDetailScreen() {
   const attrs = Object.entries(product.attributes ?? {});
 
   const handleBuyNow = async () => {
-    if (!product.in_stock) return;
-    if (!(await addToCart(product, qty))) return;
-    router.push(`/checkout?shopId=${product.shop_id}`);
+    if (!product.in_stock || buyingNow) return;
+    setBuyingNow(true);
+    try {
+      const ok = await setCartQuantity(product, qty);
+      if (!ok) return;
+      router.push(`/checkout?shopId=${product.shop_id}&productId=${product.id}`);
+    } finally {
+      setBuyingNow(false);
+    }
   };
 
   return (
@@ -161,9 +184,18 @@ export default function ProductDetailScreen() {
           />
 
           <View style={styles.heroTopLeft}>
-            <View style={styles.glassSpecTag}>
-              <Text style={[styles.glassSpecText, { color: visualSpec.tint }]}>{visualSpec.accentTag}</Text>
-            </View>
+            <TouchableOpacity
+              onPress={() => toggleWishlist(product.id)}
+              style={styles.glassSpecTag}
+              accessibilityRole="button"
+              accessibilityLabel={isWishlisted ? 'Bỏ yêu thích' : 'Lưu yêu thích'}
+            >
+              <Ionicons
+                name={isWishlisted ? 'heart' : 'heart-outline'}
+                size={16}
+                color={isWishlisted ? Palette.rose : Palette.text}
+              />
+            </TouchableOpacity>
           </View>
 
           <TouchableOpacity
@@ -182,7 +214,7 @@ export default function ProductDetailScreen() {
 
           <View style={styles.stockFloat}>
             <StatusBadge
-              label={product.in_stock ? 'Còn hàng (Demo)' : 'Hết hàng'}
+              label={product.in_stock ? (real ? 'Còn hàng' : 'Còn hàng (Demo)') : 'Hết hàng'}
               tone={product.in_stock ? 'success' : 'error'}
               icon={product.in_stock ? 'checkmark-circle' : 'close-circle'}
             />
@@ -198,7 +230,9 @@ export default function ProductDetailScreen() {
 
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatVND(product.price_amount)}</Text>
-            <Text style={styles.demoPriceNote}>Giá Demo · VAT tính ở Backend</Text>
+            <Text style={styles.demoPriceNote}>
+              {real ? 'Giá niêm yết · Xác nhận khi đặt hàng' : 'Giá Demo · VAT tính ở Backend'}
+            </Text>
           </View>
 
           {withinBudget !== null && (
@@ -231,24 +265,22 @@ export default function ProductDetailScreen() {
         </View>
 
         {/* Shop Card */}
-        {shop && (
-          <TouchableOpacity
-            onPress={() => router.push(`/shop/${shop.id}`)}
-            style={[styles.card, styles.shopRow, Shadows.card]}
-          >
-            <View style={styles.shopAvatar}>
-              <Text style={styles.shopAvatarText}>{shop.name.charAt(0)}</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.shopLabel}>Cửa hàng chính thức (1 Seller / 1 Đơn)</Text>
-              <Text style={styles.shopName}>{shop.name}</Text>
-            </View>
-            <View style={styles.viewShopPill}>
-              <Text style={styles.viewShop}>Xem shop</Text>
-              <Ionicons name="chevron-forward" size={13} color={Palette.primary} />
-            </View>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          onPress={() => router.push(`/shop/${product.shop_id}`)}
+          style={[styles.card, styles.shopRow, Shadows.card]}
+        >
+          <View style={styles.shopAvatar}>
+            <Text style={styles.shopAvatarText}>{shopName.charAt(0).toUpperCase()}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.shopLabel}>Cửa hàng bán sản phẩm (1 Seller / 1 Đơn)</Text>
+            <Text style={styles.shopName}>{shopName}</Text>
+          </View>
+          <View style={styles.viewShopPill}>
+            <Text style={styles.viewShop}>Xem shop</Text>
+            <Ionicons name="chevron-forward" size={13} color={Palette.primary} />
+          </View>
+        </TouchableOpacity>
 
         {/* TrustLens Evidence Confidence & Timestamps */}
         <View style={[styles.card, Shadows.card]}>
@@ -257,7 +289,7 @@ export default function ProductDetailScreen() {
               <Ionicons name="shield-checkmark" size={18} color={Palette.evidence} />
               <Text style={styles.blockTitle}>Bằng chứng &amp; Thông số (TrustLens)</Text>
             </View>
-            {claims.length > 0 && (
+            {evidence && claims.length > 0 && (
               <StatusBadge
                 label={
                   evidence.visualSupportedCount > 0
@@ -269,7 +301,11 @@ export default function ProductDetailScreen() {
             )}
           </View>
 
-          {claims.length === 0 ? (
+          {real ? (
+            <Text style={styles.mutedBody}>
+              Mốc bằng chứng TrustLens cho dữ liệu thật đang chờ mở khóa từ Backend. Hãy tham khảo mô tả, thông số kỹ thuật và đánh giá thực bên dưới.
+            </Text>
+          ) : claims.length === 0 ? (
             <Text style={styles.mutedBody}>
               Chưa có mốc bằng chứng video nào cho sản phẩm này. Thiếu bằng chứng không đồng nghĩa sản phẩm vi phạm.
             </Text>
@@ -349,9 +385,10 @@ export default function ProductDetailScreen() {
         <AppButton
           title={product.in_stock ? 'Mua ngay' : 'Hết hàng'}
           variant="dark"
-          disabled={!product.in_stock}
+          loading={buyingNow}
+          disabled={!product.in_stock || buyingNow}
           icon="flash-outline"
-          onPress={handleBuyNow}
+          onPress={() => void handleBuyNow()}
           style={{ flex: 1 }}
         />
       </View>

@@ -18,6 +18,10 @@ import type { CheckoutConfirmRequest } from '@/lib/api/endpoints';
 import { useAppStore } from '@/features/store/app-store';
 import type { PaymentMethod } from '@/lib/types';
 import { formatVND, generateIdempotencyKey } from '@/lib/utils';
+import {
+  formatMobileShopFallback,
+  resolveMobileCheckoutSelection,
+} from '@/lib/commerce/v8-helpers';
 import { AppButton, EmptyStateView, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 import {
@@ -49,22 +53,76 @@ export default function CheckoutScreen() {
 }
 
 function CheckoutContent() {
-  const { shopId } = useLocalSearchParams<{ shopId?: string }>();
+  const { shopId, productId, cartItemIds } = useLocalSearchParams<{
+    shopId?: string;
+    productId?: string;
+    cartItemIds?: string;
+  }>();
   const {
     cartItems,
     addresses,
     addAddress,
     checkoutOwnerScope,
     reloadCommerce,
+    shopNamesById,
+    ensureShopName,
     showToast,
   } = useAppStore();
 
   const targetShopId = shopId ?? cartItems[0]?.shop_id ?? '';
 
-  const items = useMemo(
+  useEffect(() => {
+    if (targetShopId) {
+      void ensureShopName(targetShopId);
+    }
+  }, [targetShopId, ensureShopName]);
+
+  const availableItems = useMemo(
     () => cartItems.filter((i) => i.shop_id === targetShopId && i.availability === 'available' && i.product),
     [cartItems, targetShopId]
   );
+
+  const requestedIds = useMemo(
+    () =>
+      cartItemIds
+        ? cartItemIds
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : null,
+    [cartItemIds]
+  );
+
+  const [selectedItemIds, setSelectedItemIds] = useState<string[] | null>(null);
+
+  const effectiveSelectedIds = useMemo(() => {
+    if (selectedItemIds !== null) {
+      const availSet = new Set(availableItems.map((i) => i.id));
+      return selectedItemIds.filter((id) => availSet.has(id));
+    }
+    return resolveMobileCheckoutSelection(availableItems, {
+      productId: productId ?? null,
+      cartItemIds: requestedIds,
+    });
+  }, [availableItems, productId, requestedIds, selectedItemIds]);
+
+  const items = useMemo(
+    () => availableItems.filter((i) => effectiveSelectedIds.includes(i.id)),
+    [availableItems, effectiveSelectedIds]
+  );
+
+  const toggleCheckoutItem = (itemId: string) => {
+    if (payloadLocked) return;
+    setSelectedItemIds((prev) => {
+      const current = prev ?? effectiveSelectedIds;
+      return current.includes(itemId)
+        ? current.filter((id) => id !== itemId)
+        : [...current, itemId];
+    });
+  };
+
+  const shopDisplayName =
+    shopNamesById[targetShopId] ?? formatMobileShopFallback(targetShopId);
 
   const [selectedAddrId, setSelectedAddrId] = useState(addresses[0]?.id ?? '');
   const effectiveAddrId = addresses.some((a) => a.id === selectedAddrId)
@@ -256,7 +314,7 @@ function CheckoutContent() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {items.length === 0 ? (
+          {availableItems.length === 0 ? (
             <EmptyStateView
               title="Không có sản phẩm để thanh toán"
               actionLabel="Về Giỏ hàng"
@@ -270,16 +328,18 @@ function CheckoutContent() {
                   <StatusBadge label="1 SELLER / 1 ĐƠN" tone="indigo" icon="shield-checkmark" />
                   <StatusBadge label={stateBadgeLabel} tone={stateBadgeTone} />
                 </View>
-                <Text style={styles.heroShop}>{targetShopId}</Text>
+                <Text style={styles.heroShop}>{shopDisplayName}</Text>
                 <Text style={styles.heroSub}>
-                  Đơn được ghi vào hệ thống thử nghiệm. Không thu tiền thật.
+                  Đơn được tạo trên môi trường thử nghiệm (không thu tiền thật). Chỉ các sản phẩm được tick mới được thanh toán.
                 </Text>
-                <View style={styles.keyChip}>
-                  <Ionicons name="shield-outline" size={12} color="#A5B4FC" />
-                  <Text style={styles.keyChipText} numberOfLines={1}>
-                    Phiên bảo vệ: {attempt ? maskIdempotencyKey(attempt.idempotencyKey) : 'Khởi tạo khi bấm đặt đơn'}
-                  </Text>
-                </View>
+                {attempt && (
+                  <View style={styles.keyChip}>
+                    <Ionicons name="shield-outline" size={12} color="#A5B4FC" />
+                    <Text style={styles.keyChipText} numberOfLines={1}>
+                      Mã bảo vệ chống trùng đơn: {maskIdempotencyKey(attempt.idempotencyKey)}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               {attempt && (attempt.errorTitle || attempt.state === 'processing_unknown') && (
@@ -397,16 +457,38 @@ function CheckoutContent() {
 
               {/* Shop Items */}
               <View style={[styles.card, Shadows.card]}>
-                <View style={styles.rowTitle}>
-                  <Ionicons name="bag-handle-outline" size={17} color={Palette.primary} />
-                  <Text style={styles.cardTitle}>Sản phẩm thanh toán ({items.length})</Text>
+                <View style={styles.rowBetween}>
+                  <View style={styles.rowTitle}>
+                    <Ionicons name="bag-handle-outline" size={17} color={Palette.primary} />
+                    <Text style={styles.cardTitle}>
+                      Sản phẩm thanh toán ({items.length}/{availableItems.length})
+                    </Text>
+                  </View>
+                  {availableItems.length > items.length && (
+                    <Text style={styles.itemQty}>Món chưa chọn giữ lại giỏ</Text>
+                  )}
                 </View>
                 <View style={{ gap: 10, marginTop: 10 }}>
-                  {items.map((i) => (
-                    <View key={i.id} style={styles.prodItemRow}>
+                  {availableItems.map((i) => {
+                    const checked = effectiveSelectedIds.includes(i.id);
+                    return (
+                    <TouchableOpacity
+                      key={i.id}
+                      disabled={payloadLocked}
+                      onPress={() => toggleCheckoutItem(i.id)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked, disabled: payloadLocked }}
+                      style={[styles.prodItemRow, !checked && { opacity: 0.52 }]}
+                    >
+                      <Ionicons
+                        name={checked ? 'checkbox' : 'square-outline'}
+                        size={21}
+                        color={checked ? Palette.primary : Palette.muted}
+                      />
                       <ProductVisual
                         productId={i.product_id}
                         categoryId={i.product?.category_id ?? 'cat-01'}
+                        thumbnailUrl={i.product?.thumbnail_url}
                         size={44}
                         iconSize={20}
                         borderRadius={Radius.md}
@@ -420,8 +502,9 @@ function CheckoutContent() {
                       <Text style={styles.itemAmt}>
                         {formatVND(Number(i.product!.price_amount) * i.quantity)}
                       </Text>
-                    </View>
-                  ))}
+                    </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </View>
 
@@ -429,12 +512,12 @@ function CheckoutContent() {
               <View style={[styles.card, Shadows.card]}>
                 <View style={styles.rowTitle}>
                   <Ionicons name="card-outline" size={17} color={Palette.primary} />
-                  <Text style={styles.cardTitle}>Phương thức thanh toán (Demo)</Text>
+                  <Text style={styles.cardTitle}>Phương thức thanh toán (mô phỏng)</Text>
                 </View>
                 <View style={{ gap: 8, marginTop: 10 }}>
                   {[
-                    { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (Demo COD)', sub: 'Không cần thẻ' },
-                    { id: 'demo_paid' as const, label: 'Thanh toán trước giả lập (Demo Paid)', sub: 'Trạng thái đã thanh toán' },
+                    { id: 'demo_cod' as const, label: 'Thanh toán khi nhận hàng (COD — mô phỏng)', sub: 'Không thu tiền thật trong môi trường thử nghiệm' },
+                    { id: 'demo_paid' as const, label: 'Đánh dấu đã thanh toán (mô phỏng)', sub: 'Không kết nối cổng thanh toán thật' },
                   ].map((pm) => {
                     const active = paymentMethod === pm.id;
                     return (
