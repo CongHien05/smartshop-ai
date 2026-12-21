@@ -29,6 +29,7 @@ function createMemoryStorage(): KeyValueStorageAdapter {
   const map = new Map<string, string>();
   return {
     save: async (k, v) => {
+      assert.ok(/^[A-Za-z0-9._-]+$/.test(k));
       map.set(k, v);
     },
     get: async (k) => map.get(k) ?? null,

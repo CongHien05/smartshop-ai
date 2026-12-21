@@ -1,6 +1,14 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
-## Sprint 18C · Demo Hosted đạt · Android chờ ADB
+## Sprint 18C · Android E2E trên thiết bị thật
+
+Từ checkpoint `937cd94`, Samsung SM-N950U qua ADB và Expo Go đã đạt đăng nhập Buyer A/Seller 1, catalogue Bát trà (5 sản phẩm), đọc review, chặn đọc đơn của Buyer/shop khác, giỏ hàng, quote COD, đặt đơn và ba bước Seller tới Delivered. Hai blocker cục bộ đã sửa là lọc danh mục trên trang đầu và dấu hai chấm trong khóa SecureStore của checkout. Test idempotency mục tiêu, typecheck và lint đạt.
+
+Chỉ tạo một đơn Android `1bac99a4-b821-44e6-b8da-dc0d056f96b5` cho SKU Oribe `D18-01-03`, 1 món, 49.000 VND, dùng địa chỉ synthetic sẵn có. Review 5 sao `8e30c699-ffa6-4331-b347-7bb60d169c13` đã hiển thị; tồn kho 11, giỏ Buyer A trống theo hậu kiểm chỉ đọc. Giữ đơn và review cho buổi bảo vệ. Email giao dịch giữ OFF.
+
+Android đã phát đủ 6/6 video, xác nhận tiến độ và mở chi tiết đúng sản phẩm gắn với từng video. Recommendation hiện 6 mục và mở đúng trang chi tiết từ gợi ý. Gemini Android NOT VERIFIED vì ADB không nhập nguyên vẹn câu tiếng Việt đã duyệt; chưa gửi yêu cầu. Bước tiếp theo là nhập trên điện thoại “Tìm bát trà men Karatsu dưới 35.000 đồng” và xác minh Karatsu 29.000 VND còn hàng. Hosted Gemini trước đó PASS; còn một lượt trong hạn mức manifest.
+
+## Sprint 18C · Demo Hosted đạt · Checkpoint trước Android E2E
 
 Hosted Test `fflaqgakytndxbmrhlkt` giữ 4 tài khoản demo (`admin@demo.test`, `seller1@demo.test`, `seller2@demo.test`, `seller3@demo.test`), 3 shop, 6 danh mục, 30 sản phẩm active kèm ảnh private, 6 video, 6 đơn COD và 6 review đủ điều kiện. Đăng nhập các tài khoản mới đã xác minh qua Auth SDK. Mật khẩu ở bốn mục DPAPI chỉ ADMIN. Công cụ cục bộ `Show-DemoPassword.ps1` hiển thị đúng mật khẩu cho từng email trong cửa sổ 20 giây.
 

@@ -1,5 +1,11 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 18C · Hậu kiểm đơn Android
+
+Đối soát qua Session Pooler chỉ đọc cho thấy đúng đơn `1bac99a4-b821-44e6-b8da-dc0d056f96b5` ở trạng thái Delivered (Demo COD, 49.000 VND), đúng một review public 5 sao `8e30c699-ffa6-4331-b347-7bb60d169c13`, tồn Oribe 11, giỏ Buyer A trống. Dữ liệu mới được giữ. Outbox email giao dịch chưa tồn tại. Không thay schema, Auth hay policy.
+
+Trong kiểm tra video qua ADB, ba lần chạm khi bảng sản phẩm cũ còn mở đã thêm ngoài dự kiến ba dòng giỏ. Đã gỡ đúng các dòng `535ad2bc-824a-4d60-89ce-2c4e7e16d595`, `b4f84aa9-a71e-4ef0-b741-bcbb16b50adf`, `71e1244d-223a-4e75-986e-e917165ec9c6` của Buyer A. Hậu kiểm cuối xác nhận 7/7 đơn đúng trạng thái, 7/7 review công khai, giỏ Buyer A trống và email OFF.
+
 ## Sprint 18C · Dataset giữ cho buổi bảo vệ
 
 Operator ADMIN hoàn tất manifest trên Hosted Test `fflaqgakytndxbmrhlkt` ngày 21/12/2026 UTC. Session Pooler TLS verify-full với CA ghim, executor postgres, journal 16; bucket private giữ 50.000.000 byte và JPEG/PNG/MP4. Email giao dịch OFF, outbox #17 chưa có. Khóa secret mặc định từ CLI bị che khiến thử đầu Auth Admin trả 401 và chưa tạo tài khoản. Kiểm kê xác nhận 0 tài khoản trước khi dùng khóa server `service_role` hiện có qua Auth Admin SDK, sau đó tạo đúng bốn tài khoản và một app-role Admin mới, duyệt ba Seller qua API.

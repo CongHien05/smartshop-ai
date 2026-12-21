@@ -357,7 +357,8 @@ export interface KeyValueStorageAdapter {
 }
 
 function getPendingStorageKey(ownerScope: string, shopId: string): string {
-  return `${CHECKOUT_ATTEMPT_STORAGE_PREFIX}${ownerScope}_${shopId}`;
+  // SecureStore accepts dots but rejects the colon that separates mode from account ID.
+  return `${CHECKOUT_ATTEMPT_STORAGE_PREFIX}${ownerScope.replace(':', '.')}_${shopId}`;
 }
 
 export async function persistPendingCheckoutAttempt(

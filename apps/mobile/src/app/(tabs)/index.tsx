@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -26,6 +26,8 @@ import {
   getProductVisualSpec,
 } from '@/components/ui/MobileUI';
 import { formatVND, formatDurationMs } from '@/lib/utils';
+import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
+import type { ProductCard } from '@/lib/types';
 
 export default function HomeScreen() {
   const { width, fontScale } = useWindowDimensions();
@@ -36,6 +38,33 @@ export default function HomeScreen() {
   const [selectedCat, setSelectedCat] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'popular' | 'price_asc' | 'price_desc'>('popular');
   const [refreshing, setRefreshing] = useState(false);
+  const [catalogFilterResult, setCatalogFilterResult] = useState<{
+    key: string;
+    items: ProductCard[];
+    error?: string;
+  } | null>(null);
+  const query = searchQuery.trim();
+  const category = selectedCat === 'all' ? undefined : selectedCat;
+  const filterKey = JSON.stringify([category, query]);
+  const fetchFilteredCatalog = isRealModeConfigured() && Boolean(category || query);
+  const currentResult = catalogFilterResult?.key === filterKey ? catalogFilterResult : null;
+
+  useEffect(() => {
+    if (!fetchFilteredCatalog || refreshing) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void mobileApi.getProducts({ category_id: category, q: query || undefined }).then((result) => {
+        if (!active) return;
+        setCatalogFilterResult(result.ok
+          ? { key: filterKey, items: result.data.items }
+          : { key: filterKey, items: [], error: result.error.message });
+      });
+    }, query ? 250 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [category, fetchFilteredCatalog, filterKey, query, refreshing]);
 
   const isNarrow = width < 360;
   const useSingleColumn = (width < 340 && fontScale >= 1.25) || fontScale >= 1.45;
@@ -44,8 +73,8 @@ export default function HomeScreen() {
     : (width - Spacing.lg * 2 - Spacing.md) / 2;
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    let list = catalogProducts.filter((p) => {
+    const q = query.toLowerCase();
+    let list = fetchFilteredCatalog ? currentResult?.items ?? [] : catalogProducts.filter((p) => {
       if (selectedCat !== 'all' && p.category_id !== selectedCat) return false;
       if (q && !p.name.toLowerCase().includes(q)) return false;
       return true;
@@ -57,7 +86,7 @@ export default function HomeScreen() {
       list = [...list].sort((a, b) => Number(b.price_amount) - Number(a.price_amount));
     }
     return list;
-  }, [catalogProducts, searchQuery, selectedCat, sortBy]);
+  }, [catalogProducts, currentResult, fetchFilteredCatalog, query, selectedCat, sortBy]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -250,7 +279,7 @@ export default function HomeScreen() {
         {/* Product Grid Header & Sort */}
         <SectionHeader
           title="Sản phẩm nổi bật"
-          subtitle={`${filteredProducts.length} sản phẩm`}
+          subtitle={fetchFilteredCatalog && !currentResult ? 'Đang tải sản phẩm…' : `${filteredProducts.length} sản phẩm`}
           actionLabel="Mở AI"
           onAction={() => router.push('/(tabs)/ai')}
         />
@@ -276,11 +305,11 @@ export default function HomeScreen() {
         </View>
 
         {/* Two-column Studio Product Grid */}
-        {filteredProducts.length === 0 ? (
+        {fetchFilteredCatalog && !currentResult ? null : filteredProducts.length === 0 ? (
           <EmptyStateView
             icon="search-outline"
-            title="Không tìm thấy sản phẩm"
-            description="Hãy thử từ khóa khác hoặc đặt lại bộ lọc danh mục."
+            title={currentResult?.error ? 'Không tải được sản phẩm' : 'Không tìm thấy sản phẩm'}
+            description={currentResult?.error ?? 'Hãy thử từ khóa khác hoặc đặt lại bộ lọc danh mục.'}
             actionLabel="Xem tất cả"
             onAction={() => {
               setSearchQuery('');
