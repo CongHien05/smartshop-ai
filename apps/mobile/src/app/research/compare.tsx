@@ -6,18 +6,45 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { analyzeMobileComparison } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
+import { filterRealMobileProductIds, formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 
 export default function MobileCompareScreen() {
-  const { savedCompareIds, toggleCompareProduct, budgetLimitVnd, addToCart, catalogProducts, cartItems } =
-    useAppStore();
+  const {
+    isRealMode,
+    savedCompareIds,
+    toggleCompareProduct,
+    budgetLimitVnd,
+    addToCart,
+    catalogProducts,
+    catalogCategories,
+    shopNamesById,
+    cartItems,
+  } = useAppStore();
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
-  const analysis = useMemo(
-    () => analyzeMobileComparison(savedCompareIds, budgetLimitVnd, catalogProducts),
-    [savedCompareIds, budgetLimitVnd, catalogProducts]
+  const validCompareIds = useMemo(
+    () =>
+      isRealMode
+        ? filterRealMobileProductIds(
+            savedCompareIds,
+            catalogProducts.map((p) => p.id)
+          )
+        : savedCompareIds,
+    [isRealMode, savedCompareIds, catalogProducts]
   );
+
+  const analysis = useMemo(
+    () => analyzeMobileComparison(validCompareIds, budgetLimitVnd, catalogProducts),
+    [validCompareIds, budgetLimitVnd, catalogProducts]
+  );
+
+  const resolveCategoryName = (catId: string, fallback: string) =>
+    catalogCategories.find((c) => c.id === catId)?.name ?? fallback;
+
+  const resolveShopName = (shopId: string, fallback: string) =>
+    shopNamesById[shopId] ?? (isRealMode ? formatMobileShopFallback(shopId) : fallback);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -25,7 +52,7 @@ export default function MobileCompareScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>So sánh sản phẩm ({savedCompareIds.length}/4)</Text>
+        <Text style={styles.topTitle}>So sánh sản phẩm ({validCompareIds.length}/4)</Text>
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
@@ -35,7 +62,7 @@ export default function MobileCompareScreen() {
           <Text style={styles.cardTitle}>Chọn sản phẩm đối chiếu (2–4 món)</Text>
           <View style={styles.chipsWrap}>
             {catalogProducts.map((p) => {
-              const active = savedCompareIds.includes(p.id);
+              const active = validCompareIds.includes(p.id);
               return (
                 <TouchableOpacity
                   key={p.id}
@@ -55,9 +82,17 @@ export default function MobileCompareScreen() {
         {/* Obsidian Decision Summary */}
         <View style={[styles.decisionBanner, Shadows.floating]}>
           <View style={styles.decisionOrb} />
-          <StatusBadge label="PHÂN TÍCH ĐỐI CHIẾU QUY TẮC (DEMO)" tone="indigo" icon="git-compare" />
-          <Text style={styles.decisionNote}>{analysis.note}</Text>
-          {(analysis.bestBudget || analysis.bestEvidence) && (
+          <StatusBadge
+            label={isRealMode ? 'SO SÁNH DANH MỤC THỰC' : 'PHÂN TÍCH ĐỐI CHIẾU QUY TẮC (DEMO)'}
+            tone="indigo"
+            icon="git-compare"
+          />
+          <Text style={styles.decisionNote}>
+            {isRealMode && analysis.items.length >= 2 && analysis.bestBudget
+              ? `${analysis.bestBudget.name} đang có mức giá tốt nhất (${formatVND(analysis.bestBudget.price_amount)}) trong ${analysis.items.length} sản phẩm đang so sánh.`
+              : analysis.note}
+          </Text>
+          {(analysis.bestBudget || (!isRealMode && analysis.bestEvidence)) && (
             <View style={styles.winnersRow}>
               {analysis.bestBudget && (
                 <View style={styles.winnerBox}>
@@ -68,7 +103,7 @@ export default function MobileCompareScreen() {
                   <Text style={styles.winnerMeta}>{formatVND(analysis.bestBudget.price_amount)}</Text>
                 </View>
               )}
-              {analysis.bestEvidence && (
+              {!isRealMode && analysis.bestEvidence && (
                 <View style={styles.winnerBox}>
                   <Text style={styles.winnerLabel}>Nhiều bằng chứng nhất</Text>
                   <Text style={styles.winnerName} numberOfLines={1}>
@@ -103,9 +138,11 @@ export default function MobileCompareScreen() {
                   <View style={styles.matrixCell}>
                     <Text style={styles.matrixRowLabel}>Cửa hàng</Text>
                   </View>
-                  <View style={styles.matrixCell}>
-                    <Text style={styles.matrixRowLabel}>TrustLens</Text>
-                  </View>
+                  {!isRealMode && (
+                    <View style={styles.matrixCell}>
+                      <Text style={styles.matrixRowLabel}>TrustLens</Text>
+                    </View>
+                  )}
                   <View style={styles.matrixCell}>
                     <Text style={styles.matrixRowLabel}>Tồn kho</Text>
                   </View>
@@ -113,8 +150,9 @@ export default function MobileCompareScreen() {
 
                 {analysis.items.map((item) => {
                   const isBestPrice = analysis.bestBudget?.id === item.product.id;
-                  const isBestEv = analysis.bestEvidence?.id === item.product.id;
+                  const isBestEv = !isRealMode && analysis.bestEvidence?.id === item.product.id;
                   const supCount = item.claims.filter((c) => c.verificationStatus === 'supported').length;
+                  const resolvedShop = resolveShopName(item.product.shop_id, item.shop);
                   return (
                     <View key={item.product.id} style={styles.matrixCol}>
                       <TouchableOpacity
@@ -132,20 +170,22 @@ export default function MobileCompareScreen() {
                       </View>
                       <View style={styles.matrixCell}>
                         <Text style={styles.matrixVal} numberOfLines={1}>
-                          {item.shop}
+                          {resolvedShop}
                         </Text>
                       </View>
-                      <View style={[styles.matrixCell, isBestEv && styles.matrixHighlight]}>
-                        <Text
-                          style={[
-                            styles.matrixVal,
-                            isBestEv && { color: Palette.evidenceText },
-                          ]}
-                        >
-                          {supCount}/{item.claims.length}{' '}
-                          {item.breakdown.visualSupportedCount > 0 ? 'video' : 'catalog'}
-                        </Text>
-                      </View>
+                      {!isRealMode && (
+                        <View style={[styles.matrixCell, isBestEv && styles.matrixHighlight]}>
+                          <Text
+                            style={[
+                              styles.matrixVal,
+                              isBestEv && { color: Palette.evidenceText },
+                            ]}
+                          >
+                            {supCount}/{item.claims.length}{' '}
+                            {item.breakdown.visualSupportedCount > 0 ? 'video' : 'catalog'}
+                          </Text>
+                        </View>
+                      )}
                       <View style={styles.matrixCell}>
                         <Text
                           style={[
@@ -169,12 +209,15 @@ export default function MobileCompareScreen() {
           const evCount = item.claims.filter((c) => c.verificationStatus === 'supported').length;
           const evPct = Math.min(100, evCount * 45);
           const budgetPct = item.withinBudget === true ? 100 : item.withinBudget === false ? 30 : 70;
+          const resolvedCat = resolveCategoryName(item.product.category_id, item.cat);
+          const resolvedShop = resolveShopName(item.product.shop_id, item.shop);
           return (
             <View key={item.product.id} style={[styles.card, Shadows.card]}>
               <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                 <ProductVisual
                   productId={item.product.id}
                   categoryId={item.product.category_id}
+                  thumbnailUrl={item.product.thumbnail_url}
                   size={52}
                   iconSize={25}
                   borderRadius={Radius.lg}
@@ -185,7 +228,8 @@ export default function MobileCompareScreen() {
                 </View>
               </View>
               <Text style={styles.meta}>
-                {item.cat} · {item.shop} · Thương hiệu: {item.brand}
+                {resolvedCat} · {resolvedShop}
+                {item.brand !== 'Chưa có thông tin' ? ` · Thương hiệu: ${item.brand}` : ''}
               </Text>
               <Text style={styles.meta}>
                 Kho: {item.product.in_stock ? 'Còn hàng' : 'Hết hàng'}
@@ -194,28 +238,38 @@ export default function MobileCompareScreen() {
                   : ''}
               </Text>
 
-              <View style={{ gap: 6, marginTop: 4 }}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.barLabel}>Hợp ngân sách</Text>
-                  <Text style={styles.barLabel}>{budgetPct}%</Text>
+              {(!isRealMode || item.withinBudget !== null) && (
+                <View style={{ gap: 6, marginTop: 4 }}>
+                  {item.withinBudget !== null && (
+                    <>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.barLabel}>Hợp ngân sách</Text>
+                        <Text style={styles.barLabel}>{item.withinBudget ? 'Đạt' : 'Vượt'}</Text>
+                      </View>
+                      <View style={styles.barBg}>
+                        <View style={[styles.barFg, { width: `${budgetPct}%`, backgroundColor: item.withinBudget ? Palette.emerald : Palette.warning }]} />
+                      </View>
+                    </>
+                  )}
+                  {!isRealMode && (
+                    <>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.barLabel}>Bằng chứng TrustLens</Text>
+                        <Text style={styles.barLabel}>{evPct}%</Text>
+                      </View>
+                      <View style={styles.barBg}>
+                        <View style={[styles.barFg, { width: `${evPct}%`, backgroundColor: Palette.primary }]} />
+                      </View>
+                    </>
+                  )}
                 </View>
-                <View style={styles.barBg}>
-                  <View style={[styles.barFg, { width: `${budgetPct}%`, backgroundColor: Palette.emerald }]} />
-                </View>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.barLabel}>Bằng chứng TrustLens</Text>
-                  <Text style={styles.barLabel}>{evPct}%</Text>
-                </View>
-                <View style={styles.barBg}>
-                  <View style={[styles.barFg, { width: `${evPct}%`, backgroundColor: Palette.primary }]} />
-                </View>
-              </View>
+              )}
 
-              {item.missing.length > 0 && (
+              {!isRealMode && item.missing.length > 0 && (
                 <Text style={styles.missing}>Thiếu dữ liệu: {item.missing.join(', ')}</Text>
               )}
 
-              {item.claims.length > 0 && (
+              {!isRealMode && item.claims.length > 0 && (
                 <View style={{ gap: 6, marginTop: 4 }}>
                   {item.claims.slice(0, 2).map((c) => (
                     <TouchableOpacity

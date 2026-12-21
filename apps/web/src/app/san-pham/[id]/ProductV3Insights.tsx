@@ -9,6 +9,14 @@ import {
   subscribeRecommendationState,
 } from '@/lib/recommendation-demo-engine';
 import {
+  LOCAL_PREFS_EVENT,
+  readScopedLocalState,
+  toggleScopedComparison,
+} from '@/lib/local-preferences';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { filterRealProductIds } from '@/lib/catalog-helpers';
+import { DEMO_MODE } from '@/lib/mocks';
+import {
   getEvidenceForProduct,
   formatTimestampMmSs,
   EVIDENCE_SOURCE_LABELS,
@@ -17,6 +25,8 @@ import { formatVND } from '@/lib/utils';
 import { useToast } from '@/components/ui/Toast';
 
 export default function ProductV3Insights({ product }: { product: ProductDetail }) {
+  const { profile } = useAuth();
+  const ownerScope = profile?.id ?? 'guest';
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [budgetLimit, setBudgetLimit] = useState<number | null>(null);
   const { addToast } = useToast();
@@ -24,25 +34,37 @@ export default function ProductV3Insights({ product }: { product: ProductDetail 
   useEffect(() => {
     const sync = () => {
       const prefs = getUserPreferences();
-      setSavedIds(prefs.savedComparisonIds);
+      const local = readScopedLocalState(ownerScope);
+      const merged = Array.from(new Set([...local.comparisonIds, ...prefs.savedComparisonIds]));
+      const cleaned = DEMO_MODE ? merged : filterRealProductIds(merged);
+      setSavedIds(cleaned.slice(0, 4));
       setBudgetLimit(prefs.budgetLimitVnd);
     };
-    sync();
-    return subscribeRecommendationState(sync);
-  }, []);
+    const timer = setTimeout(sync, 0);
+    const unsub = subscribeRecommendationState(sync);
+    window.addEventListener(LOCAL_PREFS_EVENT, sync);
+    return () => {
+      clearTimeout(timer);
+      unsub();
+      window.removeEventListener(LOCAL_PREFS_EVENT, sync);
+    };
+  }, [ownerScope]);
 
   const isSavedForCompare = savedIds.includes(product.id);
-  const evidenceMarkers = getEvidenceForProduct(product.id);
+  const evidenceMarkers = DEMO_MODE ? getEvidenceForProduct(product.id) : [];
   const price = Number(product.price_amount);
 
   const handleToggleCompare = () => {
-    const res = toggleComparisonProduct(product.id);
-    if (res.limitReached) {
+    const scoped = toggleScopedComparison(ownerScope, product.id);
+    if (!scoped.limitReached) {
+      toggleComparisonProduct(product.id);
+    }
+    if (scoped.limitReached) {
       addToast('Đã đạt tối đa 4 sản phẩm trong danh sách so sánh.', 'warning');
       return;
     }
     addToast(
-      res.added
+      scoped.added
         ? `Đã thêm "${product.name}" vào danh sách so sánh.`
         : `Đã bỏ "${product.name}" khỏi danh sách so sánh.`,
       'info'
@@ -51,12 +73,11 @@ export default function ProductV3Insights({ product }: { product: ProductDetail 
 
   return (
     <div className="space-y-4 mt-4">
-      {/* Compare & Budget Actions */}
       <div className="flex flex-wrap items-center gap-2.5">
         <button
           type="button"
           onClick={handleToggleCompare}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
+          className={`min-h-10 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
             isSavedForCompare
               ? 'bg-indigo-600 text-white border-indigo-600'
               : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
@@ -67,7 +88,7 @@ export default function ProductV3Insights({ product }: { product: ProductDetail 
 
         <Link
           href="/so-sanh"
-          className="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition"
+          className="inline-flex min-h-10 items-center px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition"
         >
           Mở So sánh ({savedIds.length}) →
         </Link>
@@ -75,7 +96,7 @@ export default function ProductV3Insights({ product }: { product: ProductDetail 
         {budgetLimit !== null && (
           <Link
             href="/ngan-sach"
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+            className={`inline-flex min-h-9 items-center px-3 py-1.5 rounded-xl text-xs font-semibold ${
               price <= budgetLimit
                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                 : 'bg-amber-50 text-amber-700 border border-amber-200'
@@ -83,25 +104,19 @@ export default function ProductV3Insights({ product }: { product: ProductDetail 
           >
             {price <= budgetLimit
               ? `✓ Phù hợp ngân sách (≤ ${formatVND(String(budgetLimit))})`
-              : `⚠ Vượt ngân sách (${formatVND(String(budgetLimit))})`}
+              : `Vượt ngân sách (${formatVND(String(budgetLimit))})`}
           </Link>
         )}
       </div>
 
-      {/* Video Evidence Markers */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
-            Bằng chứng Video liên quan ({evidenceMarkers.length})
-          </h3>
-          <span className="text-[11px] text-slate-400">Nhấn mốc để mở đúng đoạn video</span>
-        </div>
-
-        {evidenceMarkers.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            Chưa có mốc bằng chứng video nào được gắn cho sản phẩm này.
-          </p>
-        ) : (
+      {DEMO_MODE && evidenceMarkers.length > 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+              Bằng chứng Video liên quan ({evidenceMarkers.length})
+            </h3>
+            <span className="text-[11px] text-slate-400">Nhấn mốc để mở đúng đoạn video</span>
+          </div>
           <div className="space-y-2">
             {evidenceMarkers.map((m) => (
               <Link
@@ -126,8 +141,8 @@ export default function ProductV3Insights({ product }: { product: ProductDetail 
               </Link>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

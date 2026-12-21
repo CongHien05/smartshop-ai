@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { mobileApi } from '@/lib/api/client';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
+import { describeRecommendationStrategyVi } from '@/lib/commerce/v8-helpers';
 import type { AiAnswer, FairFeedControls } from '@/lib/types';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
@@ -23,9 +24,9 @@ import { DemoBanner, AppButton, StatusBadge, ProductVisual } from '@/components/
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 const QUICK_QUERIES = [
-  'Tai nghe dưới 500k',
-  'Đèn bàn học dưới 300k',
-  'Giày chạy bộ',
+  'Gợi ý sản phẩm dưới 500k',
+  'Phụ kiện công nghệ nổi bật',
+  'Sản phẩm còn hàng giá tốt',
 ];
 
 const FAIRFEED_PRESETS: { label: string; values: Partial<FairFeedControls> }[] = [
@@ -64,6 +65,7 @@ const FAIRFEED_PRESETS: { label: string; values: Partial<FairFeedControls> }[] =
 export default function AiShoppingScreen() {
   const insets = useSafeAreaInsets();
   const {
+    isRealMode,
     consentGranted,
     setConsentGranted,
     signals,
@@ -75,6 +77,7 @@ export default function AiShoppingScreen() {
     updateFairFeed,
     resetFairFeed,
     recommendations,
+    recommendationMeta,
     toggleCompareProduct,
     addToCart,
     catalogProducts,
@@ -87,6 +90,28 @@ export default function AiShoppingScreen() {
   const [expandedProdId, setExpandedProdId] = useState<string | null>(null);
   const [controlsSheetOpen, setControlsSheetOpen] = useState(false);
   const [fairFeedChangeNote, setFairFeedChangeNote] = useState<string | null>(null);
+  const [localSort, setLocalSort] = useState<'server' | 'price_asc' | 'price_desc'>('server');
+  const [localInStockOnly, setLocalInStockOnly] = useState(false);
+
+  const strategyInfo = describeRecommendationStrategyVi(recommendationMeta);
+
+  const displayedRecommendations = React.useMemo(() => {
+    let list = [...recommendations];
+    if (isRealMode) {
+      if (localInStockOnly) {
+        list = list.filter((r) => r.product.in_stock);
+      }
+      if (budgetLimitVnd !== null) {
+        list = list.filter((r) => Number(r.product.price_amount) <= budgetLimitVnd);
+      }
+      if (localSort === 'price_asc') {
+        list.sort((a, b) => Number(a.product.price_amount) - Number(b.product.price_amount));
+      } else if (localSort === 'price_desc') {
+        list.sort((a, b) => Number(b.product.price_amount) - Number(a.product.price_amount));
+      }
+    }
+    return list;
+  }, [recommendations, isRealMode, localInStockOnly, budgetLimitVnd, localSort]);
 
   const [asking, setAsking] = useState(false);
   const handleAsk = async (q?: string) => {
@@ -129,7 +154,9 @@ export default function AiShoppingScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.h1}>Trợ lý AI</Text>
             <Text style={styles.subtitle}>
-              {consentGranted
+              {isRealMode
+                ? `${strategyInfo.badge} · Gợi ý từ danh mục thực`
+                : consentGranted
                 ? `Cá nhân hóa đang bật · ${signals.length} tín hiệu`
                 : 'Gemini và gợi ý từ danh mục thực'}
             </Text>
@@ -137,11 +164,13 @@ export default function AiShoppingScreen() {
           <TouchableOpacity
             onPress={() => setControlsSheetOpen(true)}
             style={styles.tuneBtn}
-            accessibilityLabel="Mở tùy chỉnh FairFeed và quyền riêng tư"
+            accessibilityLabel={isRealMode ? 'Mở bộ lọc hiển thị gợi ý' : 'Mở tùy chỉnh FairFeed và quyền riêng tư'}
           >
             <Ionicons name="options-outline" size={16} color={Palette.primaryDark} />
             <Text style={styles.tuneBtnText}>
-              FairFeed{activeWeightCount > 0 ? ` (${activeWeightCount})` : ''}
+              {isRealMode
+                ? `Lọc${localInStockOnly || localSort !== 'server' ? ' •' : ''}`
+                : `FairFeed${activeWeightCount > 0 ? ` (${activeWeightCount})` : ''}`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -192,6 +221,7 @@ export default function AiShoppingScreen() {
                     <ProductVisual
                       productId={p.id}
                       categoryId={full?.category_id ?? 'cat-01'}
+                      thumbnailUrl={full?.thumbnail_url}
                       size={42}
                       iconSize={20}
                       borderRadius={Radius.md}
@@ -247,18 +277,29 @@ export default function AiShoppingScreen() {
 
         {/* Recommended Products ABOVE THE FOLD */}
         <View style={styles.recSectionHead}>
-          <Text style={styles.sectionTitle}>Đề xuất cho bạn ({recommendations.length})</Text>
+          <Text style={styles.sectionTitle}>Đề xuất cho bạn ({displayedRecommendations.length})</Text>
           <TouchableOpacity onPress={() => setControlsSheetOpen(true)}>
-            <Text style={styles.explainLink}>Chỉnh trọng số →</Text>
+            <Text style={styles.explainLink}>{isRealMode ? 'Lọc & sắp xếp →' : 'Chỉnh trọng số →'}</Text>
           </TouchableOpacity>
         </View>
 
-        {recommendations.map((rec, idx) => {
-          const expanded = expandedProdId === rec.product.id;
-          const ev = getProductEvidenceBreakdown(rec.product.id);
-          const hasVisualEvidence = ev.visualSupportedCount > 0;
-          const hasCatalogSpec = ev.catalogSupportedCount > 0;
+        {isRealMode && (
+          <View style={styles.statusStrip}>
+            <Ionicons name="sparkles-outline" size={15} color={Palette.primary} />
+            <Text style={styles.statusStripText}>
+              {strategyInfo.badge}: {strategyInfo.description}
+            </Text>
+          </View>
+        )}
+
+        {displayedRecommendations.map((rec, idx) => {
+          const isRealItem = Boolean(rec.isRealApi || isRealMode);
+          const expanded = !isRealItem && expandedProdId === rec.product.id;
+          const ev = isRealItem ? null : getProductEvidenceBreakdown(rec.product.id);
+          const hasVisualEvidence = Boolean(ev && ev.visualSupportedCount > 0);
+          const hasCatalogSpec = Boolean(ev && ev.catalogSupportedCount > 0);
           const maxContrib = Math.max(1, ...rec.contributions.map((c) => Math.abs(c.points)));
+          const catName = catalogCategories.find((c) => c.id === rec.product.category_id)?.name;
 
           return (
             <View key={rec.product.id} style={[styles.recCard, Shadows.card]}>
@@ -278,7 +319,8 @@ export default function AiShoppingScreen() {
                   <ProductVisual
                     productId={rec.product.id}
                     categoryId={rec.product.category_id}
-                    size={46}
+                    thumbnailUrl={rec.product.thumbnail_url}
+                    size={48}
                     iconSize={22}
                     borderRadius={Radius.md}
                   />
@@ -288,7 +330,12 @@ export default function AiShoppingScreen() {
                     </Text>
                     <View style={styles.recMetaRow}>
                       <Text style={styles.recPrice}>{formatVND(rec.product.price_amount)}</Text>
-                      {rec.contributions.length > 0 && <StatusBadge label={Math.round(rec.score * 100) + "% hợp"} tone="indigo" />}
+                      {!isRealItem && rec.contributions.length > 0 && (
+                        <StatusBadge label={Math.round(rec.score * 100) + '% hợp'} tone="indigo" />
+                      )}
+                      {isRealItem && catName ? (
+                        <StatusBadge label={catName} tone="neutral" />
+                      ) : null}
                       {hasVisualEvidence ? (
                         <Ionicons name="shield-checkmark" size={14} color={Palette.evidence} />
                       ) : hasCatalogSpec ? (
@@ -299,74 +346,81 @@ export default function AiShoppingScreen() {
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => addToCart(rec.product, 1)}
+                  disabled={!rec.product.in_stock}
                   accessibilityRole="button"
-                  style={styles.recCartBtn}
+                  style={[styles.recCartBtn, !rec.product.in_stock && { opacity: 0.45 }]}
                   accessibilityLabel={`Thêm ${rec.product.name} vào giỏ`}
                 >
                   <Ionicons name="add" size={20} color={Palette.white} />
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.recReason} numberOfLines={2}>
-                {rec.reason}
-              </Text>
+              {!isRealItem && rec.reason ? (
+                <Text style={styles.recReason} numberOfLines={2}>
+                  {rec.reason}
+                </Text>
+              ) : null}
 
-              <TouchableOpacity
-                onPress={() => setExpandedProdId(expanded ? null : rec.product.id)}
-                style={styles.explainTrigger}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons
-                    name={expanded ? 'chevron-up-circle' : 'analytics-outline'}
-                    size={14}
-                    color={Palette.primary}
-                  />
-                  <Text style={styles.explainTriggerText}>
-                    {expanded ? 'Ẩn lý do chi tiết' : 'Vì sao thấy sản phẩm này?'}
-                  </Text>
-                </View>
-                <Text style={styles.rawScoreText}>Điểm thô: {rec.rawScore}</Text>
-              </TouchableOpacity>
+              {!isRealItem && rec.contributions.length > 0 ? (
+                <>
+                  <TouchableOpacity
+                    onPress={() => setExpandedProdId(expanded ? null : rec.product.id)}
+                    style={styles.explainTrigger}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Ionicons
+                        name={expanded ? 'chevron-up-circle' : 'analytics-outline'}
+                        size={14}
+                        color={Palette.primary}
+                      />
+                      <Text style={styles.explainTriggerText}>
+                        {expanded ? 'Ẩn lý do chi tiết' : 'Vì sao thấy sản phẩm này?'}
+                      </Text>
+                    </View>
+                    <Text style={styles.rawScoreText}>Điểm thô: {rec.rawScore}</Text>
+                  </TouchableOpacity>
 
-              {expanded && (
-                <View style={styles.breakdownBox}>
-                  {rec.contributions.map((c) => {
-                    const barPct = Math.min(100, Math.round((Math.abs(c.points) / maxContrib) * 100));
-                    const isPos = c.points >= 0;
-                    return (
-                      <View key={c.key} style={{ gap: 3 }}>
-                        <View style={styles.contribRow}>
-                          <Text style={styles.contribLabel}>{c.label}</Text>
-                          <Text
-                            style={[
-                              styles.contribPoints,
-                              { color: isPos ? Palette.emerald : Palette.rose },
-                            ]}
-                          >
-                            {isPos ? `+${c.points}` : c.points}
-                          </Text>
-                        </View>
-                        <View style={styles.contribBarTrack}>
-                          <View
-                            style={[
-                              styles.contribBarFill,
-                              {
-                                width: `${barPct}%`,
-                                backgroundColor: isPos ? Palette.emerald : Palette.rose,
-                              },
-                            ]}
-                          />
-                        </View>
-                      </View>
-                    );
-                  })}
-                  {rec.missingInfo.length > 0 && (
-                    <Text style={styles.missingText}>
-                      Thông tin còn thiếu: {rec.missingInfo.join(', ')}
-                    </Text>
+                  {expanded && (
+                    <View style={styles.breakdownBox}>
+                      {rec.contributions.map((c) => {
+                        const barPct = Math.min(100, Math.round((Math.abs(c.points) / maxContrib) * 100));
+                        const isPos = c.points >= 0;
+                        return (
+                          <View key={c.key} style={{ gap: 3 }}>
+                            <View style={styles.contribRow}>
+                              <Text style={styles.contribLabel}>{c.label}</Text>
+                              <Text
+                                style={[
+                                  styles.contribPoints,
+                                  { color: isPos ? Palette.emerald : Palette.rose },
+                                ]}
+                              >
+                                {isPos ? `+${c.points}` : c.points}
+                              </Text>
+                            </View>
+                            <View style={styles.contribBarTrack}>
+                              <View
+                                style={[
+                                  styles.contribBarFill,
+                                  {
+                                    width: `${barPct}%`,
+                                    backgroundColor: isPos ? Palette.emerald : Palette.rose,
+                                  },
+                                ]}
+                              />
+                            </View>
+                          </View>
+                        );
+                      })}
+                      {rec.missingInfo.length > 0 && (
+                        <Text style={styles.missingText}>
+                          Thông tin còn thiếu: {rec.missingInfo.join(', ')}
+                        </Text>
+                      )}
+                    </View>
                   )}
-                </View>
-              )}
+                </>
+              ) : null}
             </View>
           );
         })}
@@ -409,9 +463,13 @@ export default function AiShoppingScreen() {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.sheetTitle}>FairFeed &amp; Quyền riêng tư</Text>
+                <Text style={styles.sheetTitle}>
+                  {isRealMode ? 'Bộ lọc hiển thị trên thiết bị' : 'FairFeed & Quyền riêng tư'}
+                </Text>
                 <Text style={styles.sheetSub}>
-                  Thay đổi trọng số cập nhật xếp hạng heuristic theo thời gian thực
+                  {isRealMode
+                    ? 'Lọc và sắp xếp cục bộ các đề xuất mà máy chủ trả về (không thay đổi thuật toán xếp hạng máy chủ)'
+                    : 'Thay đổi trọng số cập nhật xếp hạng heuristic theo thời gian thực'}
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setControlsSheetOpen(false)} hitSlop={8}>
@@ -420,130 +478,210 @@ export default function AiShoppingScreen() {
             </View>
 
             <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 12 }}>
-              {/* Presets */}
-              <View>
-                <Text style={styles.subLabel}>Cấu hình nhanh</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {FAIRFEED_PRESETS.map((preset) => (
-                    <TouchableOpacity
-                      key={preset.label}
-                      onPress={() => applyPreset(preset.label, preset.values)}
-                      style={styles.presetChip}
-                    >
-                      <Text style={styles.presetChipText}>{preset.label}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-
-              {/* 5 FairFeed Steppers */}
-              <View style={{ gap: 11 }}>
-                {(
-                  [
-                    { key: 'personalRelevance', label: 'Độ liên quan cá nhân', color: '#4F46E5' },
-                    { key: 'priceSuitability', label: 'Phù hợp ngân sách / giá', color: '#059669' },
-                    { key: 'discoveryDiversity', label: 'Khám phá đa dạng', color: '#8B5CF6' },
-                    { key: 'evidenceQuality', label: 'Chất lượng bằng chứng TrustLens', color: '#0284C7' },
-                    { key: 'repetitionAvoidance', label: 'Tránh lặp danh mục', color: '#D97706' },
-                  ] as const
-                ).map((ctrl) => {
-                  const ratioPct = Math.round((fairFeed[ctrl.key] / 2) * 100);
-                  return (
-                    <View key={ctrl.key} style={{ gap: 5 }}>
-                      <View style={styles.stepperRow}>
-                        <Text style={styles.stepperLabel}>{ctrl.label}</Text>
-                        <View style={styles.stepperControls}>
-                          <TouchableOpacity
-                            onPress={() => adjustFairFeed(ctrl.key, ctrl.label, -0.4)}
-                            style={styles.stepBtn}
-                          >
-                            <Ionicons name="remove" size={14} color={Palette.text} />
-                          </TouchableOpacity>
-                          <Text style={styles.stepValue}>{fairFeed[ctrl.key].toFixed(1)}x</Text>
-                          <TouchableOpacity
-                            onPress={() => adjustFairFeed(ctrl.key, ctrl.label, 0.4)}
-                            style={styles.stepBtn}
-                          >
-                            <Ionicons name="add" size={14} color={Palette.text} />
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                      <View style={styles.ffBarTrack}>
-                        <View
+              {isRealMode ? (
+                <>
+                  <View>
+                    <Text style={styles.subLabel}>Sắp xếp danh sách gợi ý hiện tại</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                      {(
+                        [
+                          { id: 'server', label: 'Thứ tự máy chủ' },
+                          { id: 'price_asc', label: 'Giá thấp → cao' },
+                          { id: 'price_desc', label: 'Giá cao → thấp' },
+                        ] as const
+                      ).map((opt) => (
+                        <TouchableOpacity
+                          key={opt.id}
+                          onPress={() => setLocalSort(opt.id)}
                           style={[
-                            styles.ffBarFill,
-                            { width: `${ratioPct}%`, backgroundColor: ctrl.color },
+                            styles.catChip,
+                            localSort === opt.id && styles.catChipActive,
                           ]}
-                        />
-                      </View>
+                        >
+                          <Text
+                            style={[
+                              styles.catChipText,
+                              localSort === opt.id && { color: Palette.white },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
                     </View>
-                  );
-                })}
-              </View>
+                  </View>
 
-              {/* Consent Opt-in Toggle */}
-              <View style={styles.privacySheetCard}>
-                <View style={styles.switchRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.switchTitle}>Cá nhân hóa theo Video (Opt-in)</Text>
-                    <Text style={styles.switchSub}>
-                      {consentGranted
-                        ? `Đang bật · ${signals.length} tín hiệu video`
-                        : 'Đang tắt mặc định — chỉ dùng khi được bật'}
+                  <View style={styles.privacySheetCard}>
+                    <View style={styles.switchRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.switchTitle}>Chỉ hiển thị sản phẩm còn hàng</Text>
+                        <Text style={styles.switchSub}>
+                          Áp dụng ngay trên danh sách gợi ý đang tải
+                        </Text>
+                      </View>
+                      <Switch
+                        value={localInStockOnly}
+                        onValueChange={setLocalInStockOnly}
+                        trackColor={{ false: '#CBD5E1', true: Palette.primary }}
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.statusStrip}>
+                    <Ionicons name="information-circle-outline" size={16} color={Palette.primary} />
+                    <Text style={styles.statusStripText}>
+                      Chiến lược máy chủ: {strategyInfo.badge}. Tinh chỉnh trọng số FairFeed 5 tham số hiện chỉ áp dụng trong phòng thí nghiệm Demo.
                     </Text>
                   </View>
-                  <Switch
-                    value={consentGranted}
-                    onValueChange={setConsentGranted}
-                    trackColor={{ false: '#CBD5E1', true: Palette.primary }}
-                  />
-                </View>
 
-                {consentGranted && signals.length > 0 && (
-                  <TouchableOpacity onPress={clearSignals} style={{ marginTop: 8 }}>
-                    <Text style={styles.clearLink}>Xóa toàn bộ tín hiệu xem video</Text>
-                  </TouchableOpacity>
-                )}
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <AppButton
+                      title="Đặt lại lọc"
+                      variant="outline"
+                      size="sm"
+                      onPress={() => {
+                        setLocalSort('server');
+                        setLocalInStockOnly(false);
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <AppButton
+                      title="Áp dụng"
+                      variant="dark"
+                      size="sm"
+                      onPress={() => setControlsSheetOpen(false)}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  {/* Presets */}
+                  <View>
+                    <Text style={styles.subLabel}>Cấu hình nhanh</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                      {FAIRFEED_PRESETS.map((preset) => (
+                        <TouchableOpacity
+                          key={preset.label}
+                          onPress={() => applyPreset(preset.label, preset.values)}
+                          style={styles.presetChip}
+                        >
+                          <Text style={styles.presetChipText}>{preset.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
 
-                <Text style={[styles.subLabel, { marginTop: 12 }]}>Danh mục quan tâm:</Text>
-                <View style={styles.catWrap}>
-                  {catalogCategories.map((cat) => {
-                    const active = preferredCategoryIds.includes(cat.id);
-                    return (
-                      <TouchableOpacity
-                        key={cat.id}
-                        onPress={() => togglePreferredCategory(cat.id)}
-                        style={[styles.catChip, active && styles.catChipActive]}
-                      >
-                        <Text style={[styles.catChipText, active && { color: Palette.white }]}>
-                          {active ? '✓ ' : '+ '}
-                          {cat.name}
+                  {/* 5 FairFeed Steppers */}
+                  <View style={{ gap: 11 }}>
+                    {(
+                      [
+                        { key: 'personalRelevance', label: 'Độ liên quan cá nhân', color: '#4F46E5' },
+                        { key: 'priceSuitability', label: 'Phù hợp ngân sách / giá', color: '#059669' },
+                        { key: 'discoveryDiversity', label: 'Khám phá đa dạng', color: '#8B5CF6' },
+                        { key: 'evidenceQuality', label: 'Chất lượng bằng chứng TrustLens', color: '#0284C7' },
+                        { key: 'repetitionAvoidance', label: 'Tránh lặp danh mục', color: '#D97706' },
+                      ] as const
+                    ).map((ctrl) => {
+                      const ratioPct = Math.round((fairFeed[ctrl.key] / 2) * 100);
+                      return (
+                        <View key={ctrl.key} style={{ gap: 5 }}>
+                          <View style={styles.stepperRow}>
+                            <Text style={styles.stepperLabel}>{ctrl.label}</Text>
+                            <View style={styles.stepperControls}>
+                              <TouchableOpacity
+                                onPress={() => adjustFairFeed(ctrl.key, ctrl.label, -0.4)}
+                                style={styles.stepBtn}
+                              >
+                                <Ionicons name="remove" size={14} color={Palette.text} />
+                              </TouchableOpacity>
+                              <Text style={styles.stepValue}>{fairFeed[ctrl.key].toFixed(1)}x</Text>
+                              <TouchableOpacity
+                                onPress={() => adjustFairFeed(ctrl.key, ctrl.label, 0.4)}
+                                style={styles.stepBtn}
+                              >
+                                <Ionicons name="add" size={14} color={Palette.text} />
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                          <View style={styles.ffBarTrack}>
+                            <View
+                              style={[
+                                styles.ffBarFill,
+                                { width: `${ratioPct}%`, backgroundColor: ctrl.color },
+                              ]}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  {/* Consent Opt-in Toggle */}
+                  <View style={styles.privacySheetCard}>
+                    <View style={styles.switchRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.switchTitle}>Cá nhân hóa theo Video (Opt-in)</Text>
+                        <Text style={styles.switchSub}>
+                          {consentGranted
+                            ? `Đang bật · ${signals.length} tín hiệu video`
+                            : 'Đang tắt mặc định — chỉ dùng khi được bật'}
                         </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
+                      </View>
+                      <Switch
+                        value={consentGranted}
+                        onValueChange={setConsentGranted}
+                        trackColor={{ false: '#CBD5E1', true: Palette.primary }}
+                      />
+                    </View>
 
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <AppButton
-                  title="Đặt lại 1.0x"
-                  variant="outline"
-                  size="sm"
-                  onPress={() => {
-                    resetFairFeed();
-                    setFairFeedChangeNote('Đã đặt lại mặc định 1.0x');
-                  }}
-                  style={{ flex: 1 }}
-                />
-                <AppButton
-                  title="Xem kết quả"
-                  variant="dark"
-                  size="sm"
-                  onPress={() => setControlsSheetOpen(false)}
-                  style={{ flex: 1 }}
-                />
-              </View>
+                    {consentGranted && signals.length > 0 && (
+                      <TouchableOpacity onPress={clearSignals} style={{ marginTop: 8 }}>
+                        <Text style={styles.clearLink}>Xóa toàn bộ tín hiệu xem video</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <Text style={[styles.subLabel, { marginTop: 12 }]}>Danh mục quan tâm:</Text>
+                    <View style={styles.catWrap}>
+                      {catalogCategories.map((cat) => {
+                        const active = preferredCategoryIds.includes(cat.id);
+                        return (
+                          <TouchableOpacity
+                            key={cat.id}
+                            onPress={() => togglePreferredCategory(cat.id)}
+                            style={[styles.catChip, active && styles.catChipActive]}
+                          >
+                            <Text style={[styles.catChipText, active && { color: Palette.white }]}>
+                              {active ? '✓ ' : '+ '}
+                              {cat.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <AppButton
+                      title="Đặt lại 1.0x"
+                      variant="outline"
+                      size="sm"
+                      onPress={() => {
+                        resetFairFeed();
+                        setFairFeedChangeNote('Đã đặt lại mặc định 1.0x');
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <AppButton
+                      title="Xem kết quả"
+                      variant="dark"
+                      size="sm"
+                      onPress={() => setControlsSheetOpen(false)}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                </>
+              )}
             </ScrollView>
           </View>
         </View>

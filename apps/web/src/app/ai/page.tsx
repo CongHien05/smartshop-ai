@@ -1,25 +1,28 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import { Button, Spinner, EmptyState } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
 import { commerceApi } from '@/lib/api/commerce';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { DEMO_MODE } from '@/lib/mocks';
 import { formatVND } from '@/lib/utils';
-import type { AiAnswer } from '@/lib/types';
+import type { AiAnswer, Page, ProductCard } from '@/lib/types';
 import RecommendedProducts from '@/components/video/RecommendedProducts';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 import { toggleComparisonProduct } from '@/lib/recommendation-demo-engine';
 import { getEvidenceForProduct, formatTimestampMmSs } from '@/lib/v3-fixtures';
 
 const SUGGESTED_QUERIES = [
-  'Tai nghe dưới 500k',
-  'Áo thun đi làm phong cách',
-  'Điện thoại tầm trung pin khỏe',
-  'Giày thể thao nữ đẹp',
-  'Bàn phím cơ gaming',
-  'Kem dưỡng ẩm ban đêm',
+  'Tìm sản phẩm trang trí dưới 200k',
+  'Bình gốm hoặc bát trà làm quà tặng',
+  'Gương trang trí có sẵn hàng',
+  'Sản phẩm thủ công dưới 500k',
+  'Gợi ý tranh in đẹp giá tốt',
+  'Tìm sản phẩm rẻ nhất đang còn hàng',
 ];
 
 type Message = {
@@ -37,6 +40,16 @@ export default function AiPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { addToast: showToast } = useToast();
+
+  // Read public catalog to enrich AI Chat product cards with real thumbnail URLs when present
+  const catalogQuery = useBusinessQuery<Page<ProductCard>>('/products');
+  const thumbnailById = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    for (const item of catalogQuery.data?.items ?? []) {
+      map[item.id] = item.thumbnail_url;
+    }
+    return map;
+  }, [catalogQuery.data]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -69,11 +82,11 @@ export default function AiPage() {
       const errMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: 'Đã có lỗi xảy ra. Vui lòng thử lại.',
+        content: 'Đã có lỗi xảy ra khi kết nối trợ lý AI. Vui lòng thử lại.',
         error: true,
       };
       setMessages((prev) => [...prev, errMsg]);
-      showToast('Không thể kết nối AI. Thử lại sau.', 'error');
+      showToast('Không thể kết nối AI. Vui lòng thử lại sau.', 'error');
     } finally {
       setLoading(false);
       setTimeout(() => inputRef.current?.focus(), 100);
@@ -83,13 +96,13 @@ export default function AiPage() {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSubmit(input);
+      void handleSubmit(input);
     }
   };
 
   const handleRetry = (content: string) => {
     setMessages((prev) => prev.slice(0, -1));
-    handleSubmit(content);
+    void handleSubmit(content);
   };
 
   return (
@@ -97,78 +110,64 @@ export default function AiPage() {
       <Header />
 
       <main className="flex-1 max-w-3xl mx-auto w-full px-4 py-8 flex flex-col gap-6">
-        {/* Header */}
         <div className="text-center">
-          <div className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 text-sm font-medium px-4 py-1.5 rounded-full mb-4">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.344.346a3.001 3.001 0 00-.868 2.122V18a2 2 0 11-4 0v-.232a3.001 3.001 0 00-.868-2.122l-.344-.346z" />
-            </svg>
-            Gemini · Danh mục SmartShop
+          <div className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 text-xs font-semibold px-3.5 py-1.5 rounded-full mb-3">
+            Trợ lý mua sắm AI · Gợi ý theo danh mục thực tế
           </div>
-          <h1 className="text-3xl font-bold text-[var(--color-text)] mb-2">
+          <h1 className="text-3xl font-black text-[var(--color-text)] mb-2">
             Trợ Lý Mua Sắm AI
           </h1>
-          <p className="text-[var(--color-muted)] max-w-lg mx-auto">
-            Hỏi AI để tìm sản phẩm phù hợp nhất với nhu cầu của bạn. AI sẽ gợi ý dựa trên mô tả của bạn.
+          <p className="text-sm text-[var(--color-muted)] max-w-lg mx-auto">
+            Mô tả nhu cầu hoặc mức giá mong muốn, hệ thống sẽ đối chiếu trực tiếp với danh mục sản phẩm hiện có.
           </p>
         </div>
 
-        {/* Personalized Video-to-Shop Recommendations */}
         <RecommendedProducts
           limit={4}
           variant="ai-page"
-          title="Sản phẩm dành cho bạn (từ Video đã xem)"
+          title="Gợi ý dành cho bạn"
         />
 
-        {/* V3 Decision Tools Quick Links */}
         <div className="flex flex-wrap items-center justify-center gap-2.5">
           <Link
             href="/so-sanh"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 hover:shadow-sm transition"
+            className="inline-flex min-h-9 items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 transition"
           >
-            <svg className="w-3.5 h-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-            </svg>
-            So sánh thông minh
+            So sánh sản phẩm
           </Link>
           <Link
             href="/ngan-sach"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 hover:shadow-sm transition"
+            className="inline-flex min-h-9 items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 transition"
           >
-            <svg className="w-3.5 h-3.5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            Budget Guardian
+            Kiểm soát ngân sách
+          </Link>
+          <Link
+            href="/intent-pilot"
+            className="inline-flex min-h-9 items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 transition"
+          >
+            Lập kế hoạch mua sắm
           </Link>
           <Link
             href="/ai-lab"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 hover:shadow-sm transition"
+            className="inline-flex min-h-9 items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600 transition"
           >
-            <svg className="w-3.5 h-3.5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-            </svg>
-            AI Evaluation Lab
+            Phòng thí nghiệm AI
           </Link>
         </div>
 
-        {/* Chat area */}
-        <div className="flex-1 flex flex-col gap-4 min-h-[400px]">
+        <div className="flex-1 flex flex-col gap-4 min-h-[360px]">
           {messages.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center gap-6 py-8">
-              <div className="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center">
-                <svg className="w-8 h-8 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-              </div>
+            <div className="flex-1 flex flex-col items-center justify-center gap-5 py-6">
               <p className="text-[var(--color-muted)] text-center text-sm">
-                Thử hỏi một trong những câu gợi ý bên dưới!
+                Chọn nhanh một câu hỏi gợi ý hoặc nhập nhu cầu của bạn bên dưới:
               </p>
               <div className="flex flex-wrap gap-2 justify-center">
                 {SUGGESTED_QUERIES.map((q) => (
                   <button
                     key={q}
-                    onClick={() => handleSubmit(q)}
-                    className="px-4 py-2 bg-white border border-gray-200 rounded-full text-sm text-[var(--color-text)] hover:border-indigo-400 hover:text-indigo-600 transition-colors shadow-sm"
+                    type="button"
+                    onClick={() => void handleSubmit(q)}
+                    className="min-h-10 px-4 py-2 bg-white border border-gray-200 rounded-full text-xs sm:text-sm text-[var(--color-text)] hover:border-indigo-400 hover:text-indigo-600 transition-colors shadow-xs"
                   >
                     {q}
                   </button>
@@ -181,25 +180,24 @@ export default function AiPage() {
                 <div key={msg.id}>
                   {msg.role === 'user' ? (
                     <div className="flex justify-end">
-                      <div className="max-w-[80%] bg-indigo-600 text-white rounded-2xl rounded-br-sm px-4 py-3 text-sm leading-relaxed">
+                      <div className="max-w-[82%] bg-indigo-600 text-white rounded-2xl rounded-br-sm px-4 py-3 text-sm leading-relaxed">
                         {msg.content}
                       </div>
                     </div>
                   ) : (
                     <div className="flex gap-3">
-                      <div className="w-8 h-8 rounded-full bg-indigo-100 flex-shrink-0 flex items-center justify-center mt-1">
-                        <svg className="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.344.346a3.001 3.001 0 00-.868 2.122V18a2 2 0 11-4 0v-.232a3.001 3.001 0 00-.868-2.122l-.344-.346z" />
-                        </svg>
+                      <div className="w-8 h-8 rounded-full bg-indigo-100 flex-shrink-0 flex items-center justify-center mt-1 text-indigo-700 text-xs font-black">
+                        AI
                       </div>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         {msg.error ? (
                           <div className="bg-red-50 border border-red-200 rounded-2xl rounded-tl-sm px-4 py-3">
                             <p className="text-red-700 text-sm mb-2">{msg.content}</p>
                             {idx > 0 && messages[idx - 1]?.role === 'user' && (
                               <button
+                                type="button"
                                 onClick={() => handleRetry(messages[idx - 1].content)}
-                                className="text-xs text-red-600 underline hover:no-underline"
+                                className="text-xs font-semibold text-red-700 underline hover:no-underline"
                               >
                                 Thử lại
                               </button>
@@ -225,11 +223,19 @@ export default function AiPage() {
                                 {msg.answer?.products && msg.answer.products.length > 0 && (
                                   <div className="mt-3">
                                     <p className="text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide mb-2">
-                                      Sản phẩm gợi ý
+                                      Sản phẩm phù hợp trong danh mục
                                     </p>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                       {msg.answer.products.map((p) => (
-                                        <AiProductCard key={p.id} product={p} />
+                                        <AiProductCard
+                                          key={p.id}
+                                          product={p}
+                                          thumbnailUrl={
+                                            ('thumbnail_url' in p ? (p as { thumbnail_url?: string | null }).thumbnail_url : undefined) ??
+                                            thumbnailById[p.id] ??
+                                            null
+                                          }
+                                        />
                                       ))}
                                     </div>
                                   </div>
@@ -246,10 +252,8 @@ export default function AiPage() {
 
               {loading && (
                 <div className="flex gap-3">
-                  <div className="w-8 h-8 rounded-full bg-indigo-100 flex-shrink-0 flex items-center justify-center">
-                    <svg className="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.344.346a3.001 3.001 0 00-.868-2.122l-.344-.346z" />
-                    </svg>
+                  <div className="w-8 h-8 rounded-full bg-indigo-100 flex-shrink-0 flex items-center justify-center text-indigo-700 text-xs font-black">
+                    AI
                   </div>
                   <div className="bg-white border border-gray-100 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm flex items-center gap-2">
                     <Spinner size="sm" />
@@ -262,7 +266,6 @@ export default function AiPage() {
           )}
         </div>
 
-        {/* Input area */}
         <div className="sticky bottom-4">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-lg p-3">
             <textarea
@@ -270,7 +273,7 @@ export default function AiPage() {
               value={input}
               onChange={(e) => setInput(e.target.value.slice(0, 1000))}
               onKeyDown={handleKeyDown}
-              placeholder="Hỏi AI: 'Tôi cần tai nghe gaming dưới 1 triệu'..."
+              placeholder="Hỏi AI: 'Tìm gương trang trí dưới 150k'..."
               rows={2}
               disabled={loading}
               className="w-full resize-none text-sm text-[var(--color-text)] placeholder-[var(--color-muted)] focus:outline-none disabled:opacity-60"
@@ -280,20 +283,17 @@ export default function AiPage() {
                 {input.length}/1000 · Enter để gửi
               </span>
               <Button
-                onClick={() => handleSubmit(input)}
+                onClick={() => void handleSubmit(input)}
                 disabled={!input.trim() || loading}
                 loading={loading}
                 size="sm"
               >
-                <svg className="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                </svg>
                 Gửi
               </Button>
             </div>
           </div>
           <p className="text-center text-xs text-[var(--color-muted)] mt-2">
-            Kết quả gợi ý dựa trên danh mục hiện có.
+            Kết quả được đối chiếu trực tiếp từ danh mục sản phẩm hiện có.
           </p>
         </div>
       </main>
@@ -303,20 +303,27 @@ export default function AiPage() {
   );
 }
 
-function AiProductCard({ product }: { product: import('@/lib/types').AiProduct }) {
+function AiProductCard({
+  product,
+  thumbnailUrl,
+}: {
+  product: import('@/lib/types').AiProduct;
+  thumbnailUrl: string | null;
+}) {
   const { addToast } = useToast();
   const href = '/san-pham/' + encodeURIComponent(product.id);
-  const evidence = getEvidenceForProduct(product.id);
+  const evidence = DEMO_MODE ? getEvidenceForProduct(product.id) : [];
   const firstEv = evidence[0];
 
   return (
     <div className="flex flex-col gap-2 p-3 bg-gray-50 rounded-xl border border-gray-100 hover:border-indigo-200 transition-colors">
       <Link href={href} className="flex gap-3 hover:opacity-90">
-        <div className="w-14 h-14 rounded-lg bg-indigo-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
-          <span className="text-xl font-bold text-indigo-400">
-            {product.name.charAt(0)}
-          </span>
-        </div>
+        <ProductThumbnail
+          src={thumbnailUrl}
+          alt={product.name}
+          className="w-14 h-14 rounded-lg flex-shrink-0 border border-slate-200/70"
+          fallbackTextClassName="text-lg"
+        />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-[var(--color-text)] line-clamp-2 leading-tight">
             {product.name}

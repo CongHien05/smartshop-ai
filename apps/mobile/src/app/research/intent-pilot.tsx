@@ -16,29 +16,33 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { planMobileShoppingMission, REQUIREMENT_OPTIONS } from '@/lib/recommendation-engine';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
+import { formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatVND } from '@/lib/utils';
 import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 import type { ProductDetail } from '@/lib/types';
 
 const SAMPLE_MISSIONS = [
-  'Tôi có 2 triệu đồng và muốn mua tai nghe, webcam và đèn bàn để học online.',
-  'Ngân sách 900k cho set chạy bộ: giày thể thao và quần jogger.',
-  'Tìm loa bluetooth và balo chống thấm dưới 700k.',
+  'Ngân sách 1 triệu đồng cho phụ kiện làm việc và học tập.',
+  'Ngân sách 500k cho các sản phẩm tiện ích hằng ngày.',
+  'Chọn combo sản phẩm còn hàng dưới 2 triệu đồng.',
 ];
 
 export default function IntentPilotMobileScreen() {
   const {
+    isRealMode,
     setCompareIds,
     mustHaveRequirements,
     toggleMustHaveReq,
     addToCart,
     showToast,
     catalogProducts,
+    shopNamesById,
     cartItems,
   } = useAppStore();
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const [missionText, setMissionText] = useState(SAMPLE_MISSIONS[0]);
   const [budgetText, setBudgetText] = useState('');
+  const [addingCombo, setAddingCombo] = useState(false);
 
   const plan = useMemo(() => {
     const b = Number(budgetText.replace(/[^\d]/g, ''));
@@ -55,11 +59,38 @@ export default function IntentPilotMobileScreen() {
       ? Math.min(100, Math.round((plan.totalVnd / plan.budgetVnd) * 100))
       : 0;
 
-  const handleAddProductsToCart = (products: ProductDetail[], label: string) => {
-    for (const prod of products) {
-      addToCart(prod, 1);
+  const handleAddProductsToCart = async (
+    products: ProductDetail[],
+    label: string,
+    checkoutShopId?: string
+  ) => {
+    if (addingCombo || products.length === 0) return;
+    setAddingCombo(true);
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const prod of products) {
+        const ok = await addToCart(prod, 1);
+        if (ok) succeeded += 1;
+        else failed += 1;
+      }
+      if (succeeded === 0) {
+        return;
+      }
+      if (failed > 0) {
+        showToast(
+          `Đã thêm ${succeeded}/${products.length} sản phẩm từ ${label} (${failed} món không thêm được).`,
+          'warning'
+        );
+      } else {
+        showToast(`Đã thêm ${succeeded} sản phẩm từ ${label} vào giỏ`, 'success');
+      }
+      if (checkoutShopId && succeeded > 0) {
+        router.push(`/checkout?shopId=${checkoutShopId}`);
+      }
+    } finally {
+      setAddingCombo(false);
     }
-    showToast(`Đã thêm ${products.length} sản phẩm từ ${label} vào giỏ`, 'success');
   };
 
   return (
@@ -84,7 +115,11 @@ export default function IntentPilotMobileScreen() {
         {/* Hero Intent Composer */}
         <View style={[styles.heroBox, Shadows.floating]}>
           <View style={styles.heroOrb} />
-          <StatusBadge label="LẬP KẾ HOẠCH THEO MỤC TIÊU (DEMO)" tone="indigo" icon="compass" />
+          <StatusBadge
+            label={isRealMode ? 'LẬP KẾ HOẠCH MUA SẮM' : 'LẬP KẾ HOẠCH THEO MỤC TIÊU (DEMO)'}
+            tone="indigo"
+            icon="compass"
+          />
           <Text style={styles.heroTitle}>Biến nhu cầu thành giỏ hàng chuẩn ngân sách</Text>
           <Text style={styles.heroSub}>
             Tự động tách nhóm theo Seller (1 Seller / 1 đơn), phát hiện mặt hàng thiếu dữ liệu và cho phép thêm combo chỉ với 1 chạm.
@@ -153,7 +188,9 @@ export default function IntentPilotMobileScreen() {
           <View style={styles.warnBox}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Ionicons name="alert-circle" size={16} color="#92400E" />
-              <Text style={styles.warnTitle}>Mặt hàng chưa có trong Catalog Demo</Text>
+              <Text style={styles.warnTitle}>
+                {isRealMode ? 'Mặt hàng chưa tìm thấy trong danh mục hiện có' : 'Mặt hàng chưa có trong Catalog Demo'}
+              </Text>
             </View>
             {plan.unfulfilledNeeds.map((w, i) => (
               <Text key={i} style={styles.warnLine}>
@@ -216,7 +253,9 @@ export default function IntentPilotMobileScreen() {
                 size="sm"
                 variant="dark"
                 icon="cart-outline"
-                onPress={() => handleAddProductsToCart(plan.selected, 'kế hoạch')}
+                loading={addingCombo}
+                disabled={addingCombo}
+                onPress={() => void handleAddProductsToCart(plan.selected, 'kế hoạch')}
                 style={{ flex: 1 }}
               />
               {plan.selected.length >= 2 && (
@@ -237,9 +276,9 @@ export default function IntentPilotMobileScreen() {
 
         {/* Recommended Items */}
         {plan.selected.map((p) => {
-          const ev = getProductEvidenceBreakdown(p.id);
-          const hasVisual = ev.visualSupportedCount > 0;
-          const hasCatalog = ev.catalogSupportedCount > 0;
+          const ev = isRealMode ? null : getProductEvidenceBreakdown(p.id);
+          const hasVisual = Boolean(ev && ev.visualSupportedCount > 0);
+          const hasCatalog = Boolean(ev && ev.catalogSupportedCount > 0);
           return (
             <View key={p.id} style={[styles.itemCard, Shadows.card]}>
               <TouchableOpacity
@@ -250,6 +289,7 @@ export default function IntentPilotMobileScreen() {
                 <ProductVisual
                   productId={p.id}
                   categoryId={p.category_id}
+                  thumbnailUrl={p.thumbnail_url}
                   size={52}
                   iconSize={24}
                   borderRadius={Radius.lg}
@@ -278,11 +318,15 @@ export default function IntentPilotMobileScreen() {
               Tách đơn theo Seller ({plan.sellerGroups.length} cửa hàng)
             </Text>
             <View style={{ gap: 10, marginTop: 4 }}>
-              {plan.sellerGroups.map((g) => (
+              {plan.sellerGroups.map((g) => {
+                const resolvedShopName =
+                  shopNamesById[g.shopId] ??
+                  (isRealMode ? formatMobileShopFallback(g.shopId) : g.shopName);
+                return (
                 <View key={g.shopId} style={styles.sellerBox}>
                   <View style={styles.rowBetween}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.sellerName}>{g.shopName}</Text>
+                      <Text style={styles.sellerName}>{resolvedShopName}</Text>
                       <Text style={styles.sellerCount}>{g.products.length} sản phẩm trong nhóm</Text>
                     </View>
                     <Text style={styles.sellerAmt}>{formatVND(g.subtotalVnd)}</Text>
@@ -292,20 +336,22 @@ export default function IntentPilotMobileScreen() {
                       title="Thêm nhóm này vào giỏ"
                       variant="secondary"
                       size="sm"
-                      onPress={() => handleAddProductsToCart(g.products, g.shopName)}
+                      loading={addingCombo}
+                      disabled={addingCombo}
+                      onPress={() => void handleAddProductsToCart(g.products, resolvedShopName)}
                       style={{ flex: 1 }}
                     />
                     <AppButton
                       title="Checkout shop"
                       size="sm"
-                      onPress={() => {
-                        for (const p of g.products) addToCart(p, 1);
-                        router.push(`/checkout?shopId=${g.shopId}`);
-                      }}
+                      loading={addingCombo}
+                      disabled={addingCombo}
+                      onPress={() => void handleAddProductsToCart(g.products, resolvedShopName, g.shopId)}
                     />
                   </View>
                 </View>
-              ))}
+                );
+              })}
             </View>
           </View>
         )}

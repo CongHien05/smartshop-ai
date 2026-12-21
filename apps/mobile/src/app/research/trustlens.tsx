@@ -37,14 +37,14 @@ const SOURCE_LABELS: Record<TrustLensClaim['sourceType'], string> = {
 };
 
 export default function TrustLensHubScreen() {
-  const { allCatalogProducts, catalogVideos } = useAppStore();
+  const { isRealMode, allCatalogProducts, catalogVideos } = useAppStore();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [shopFilter, setShopFilter] = useState<string>('all');
 
   const resolvedClaims = useMemo(
-    () => getNormalizedTrustLensClaims({ videos: catalogVideos }),
-    [catalogVideos]
+    () => (isRealMode ? [] : getNormalizedTrustLensClaims({ videos: catalogVideos })),
+    [isRealMode, catalogVideos]
   );
 
   const summary = useMemo(() => {
@@ -94,6 +94,26 @@ export default function TrustLensHubScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {isRealMode ? (
+          <>
+            <View style={[styles.heroBanner, Shadows.floating]}>
+              <View style={styles.heroOrb} />
+              <StatusBadge label="TRUSTLENS · CHƯA MỞ TRÊN REAL API" tone="warning" icon="shield-outline" />
+              <Text style={styles.heroTitle}>Radar Minh Bạch Bằng Chứng Video</Text>
+              <Text style={styles.heroSub}>
+                Dữ liệu đối chiếu mốc thời gian TrustLens cho danh mục thật chưa được Backend cung cấp trong giai đoạn hiện tại. Ứng dụng không hiển thị số liệu mô phỏng thay cho dữ liệu thật.
+              </Text>
+            </View>
+            <EmptyStateView
+              icon="shield-checkmark-outline"
+              title="Chưa có dữ liệu bằng chứng TrustLens từ máy chủ"
+              description="Bạn vẫn có thể xem video thực tế từ các gian hàng và đối chiếu mô tả, thông số kỹ thuật cùng đánh giá thực trên trang chi tiết sản phẩm."
+              actionLabel="Mở Video Shopping"
+              onAction={() => router.push('/(tabs)/video')}
+            />
+          </>
+        ) : (
+        <>
         {/* Obsidian Overview Banner */}
         <View style={[styles.heroBanner, Shadows.floating]}>
           <View style={styles.heroOrb} />
@@ -229,6 +249,7 @@ export default function TrustLensHubScreen() {
                   <ProductVisual
                     productId={claim.productId}
                     categoryId={product?.category_id ?? 'cat-01'}
+                    thumbnailUrl={product?.thumbnail_url}
                     size={42}
                     iconSize={20}
                     borderRadius={Radius.md}
@@ -269,6 +290,8 @@ export default function TrustLensHubScreen() {
               </View>
             );
           })
+        )}
+        </>
         )}
       </ScrollView>
     </SafeAreaView>

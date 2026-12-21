@@ -21,7 +21,7 @@ import { AppButton, ProductVisual, StatusBadge, EmptyStateView, HeaderCartButton
 const PRESETS = [300000, 500000, 1000000, 2000000];
 
 export default function BudgetGuardianScreen() {
-  const { budgetLimitVnd, setBudgetLimitVnd, cartItems, addToCart, showToast, catalogProducts } =
+  const { isRealMode, budgetLimitVnd, setBudgetLimitVnd, cartItems, addToCart, showToast, catalogProducts } =
     useAppStore();
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const [input, setInput] = useState(budgetLimitVnd ? String(budgetLimitVnd) : '500000');
@@ -78,7 +78,11 @@ export default function BudgetGuardianScreen() {
         <View style={[styles.walletBanner, Shadows.floating]}>
           <View style={styles.walletOrb} />
           <View style={styles.rowBetween}>
-            <StatusBadge label="VÍ KIỂM SOÁT CHI TIÊU (DEMO)" tone="indigo" icon="wallet" />
+            <StatusBadge
+              label={isRealMode ? 'KIỂM SOÁT NGÂN SÁCH' : 'VÍ KIỂM SOÁT CHI TIÊU (DEMO)'}
+              tone="indigo"
+              icon="wallet"
+            />
             {parsedBudget !== null && (
               <StatusBadge
                 label={overBudget ? 'Vượt ngân sách' : `Đã dùng ${usagePct}%`}
@@ -165,12 +169,17 @@ export default function BudgetGuardianScreen() {
 
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
             <AppButton
-              title="Áp dụng vào AI Gợi ý"
+              title={isRealMode ? 'Lưu hạn mức lọc' : 'Áp dụng vào AI Gợi ý'}
               size="sm"
               icon="checkmark-outline"
               onPress={() => {
                 setBudgetLimitVnd(parsedBudget);
-                showToast('Đã đồng bộ ngân sách cho AI Gợi ý', 'success');
+                showToast(
+                  isRealMode
+                    ? 'Đã lưu hạn mức lọc ngân sách trên thiết bị'
+                    : 'Đã đồng bộ ngân sách cho AI Gợi ý',
+                  'success'
+                );
               }}
               style={{ flex: 1 }}
             />
@@ -217,6 +226,7 @@ export default function BudgetGuardianScreen() {
                   <ProductVisual
                     productId={p.id}
                     categoryId={p.category_id}
+                    thumbnailUrl={p.thumbnail_url}
                     size={48}
                     iconSize={23}
                     borderRadius={Radius.md}
