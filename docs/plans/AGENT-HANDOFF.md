@@ -1,5 +1,11 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 19A · Order Email chờ duyệt phát hành
+
+Candidate `6f4a04c` đã chứa migration #17 sửa resolver và worker của `24715c0`. Hash #17 khớp `47f2c03445bbef6650977372136addc178580f46d6660cfd8a1f32ed4f3bcd31`. Hosted Test journal 16 và #17 là bản duy nhất pending. Probe chỉ đọc dùng đúng helper Auth Admin của candidate trên Deno 2.9.8 đã đạt. Tái sử dụng 2 nhóm SQL, 10/10 unit, 1/1 tích hợp với provider giả và Deno lint cho năm trạng thái, retry và idempotency.
+
+Email và resolver OFF. Chưa có sender/key Resend đã xác minh, hộp thư E2E, cấu hình vault của tiến trình hoặc lịch worker. Admin cần duyệt một cửa sổ phát hành và tối đa sáu email thật, giữ nguyên bộ demo 18C. [Manifest duyệt Sprint 19A](SPRINT-19A-ORDER-EMAIL-APPROVAL.md).
+
 ## Sprint 18C · Android E2E trên thiết bị thật
 
 Từ checkpoint `937cd94`, Samsung SM-N950U qua ADB và Expo Go đã đạt đăng nhập Buyer A/Seller 1, catalogue Bát trà (5 sản phẩm), đọc review, chặn đọc đơn của Buyer/shop khác, giỏ hàng, quote COD, đặt đơn và ba bước Seller tới Delivered. Hai blocker cục bộ đã sửa là lọc danh mục trên trang đầu và dấu hai chấm trong khóa SecureStore của checkout. Test idempotency mục tiêu, typecheck và lint đạt.

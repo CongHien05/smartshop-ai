@@ -1,5 +1,11 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 19A · Preflight release Order Email
+
+Hosted Test `fflaqgakytndxbmrhlkt` hiện journal 16, chưa có outbox hoặc login `app_order_email_worker`. CLI đọc journal qua Session Pooler :5432 verify-full thành công. Đối chiếu danh sách version cho thấy chỉ `20261221100000` pending. Executor postgres có CREATEROLE, SET ROLE app_owner và quyền ghi journal. Helper Auth Admin đọc đúng Buyer synthetic đã xác minh, không thấy email đang đổi; không dùng hộp thư fixture đó làm người nhận thật. 4 tài khoản, 30 sản phẩm, 30 liên kết video và đơn/review Android 18C vẫn khớp.
+
+Windows Task Scheduler sẵn có, chưa có tác vụ hay tiến trình worker/resolver. Sender, key quyền gửi Resend, DSN worker, khóa fingerprint/loopback và lịch còn chờ duyệt/cấp qua vault. T011 recovery NOT VERIFIED cho #17; cần backup mã hóa với rehearsal hoặc ngoại lệ mới. Không áp migration, cấp credential worker hay gửi email. [Manifest triển khai và E2E](SPRINT-19A-ORDER-EMAIL-APPROVAL.md).
+
 ## Sprint 18C · Hậu kiểm đơn Android
 
 Đối soát qua Session Pooler chỉ đọc cho thấy đúng đơn `1bac99a4-b821-44e6-b8da-dc0d056f96b5` ở trạng thái Delivered (Demo COD, 49.000 VND), đúng một review public 5 sao `8e30c699-ffa6-4331-b347-7bb60d169c13`, tồn Oribe 11, giỏ Buyer A trống. Dữ liệu mới được giữ. Outbox email giao dịch chưa tồn tại. Không thay schema, Auth hay policy.
