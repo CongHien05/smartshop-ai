@@ -1,5 +1,11 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 19A · Hosted migration 17 PASS
+
+Test `fflaqgakytndxbmrhlkt`, RC `73101c5`, migration LF SHA-256 `47f2c03445bbef6650977372136addc178580f46d6660cfd8a1f32ed4f3bcd31`. Lead duyệt waiver backup một lần và đóng ghi theo quy trình 04:02:16.872–05:02:16.872 UTC ngày 21/12/2026. Tiền kiểm TLS/CA và snapshot đạt; một lệnh --yes đã dùng, exit 0. Journal 17/17, outbox 0, FORCE RLS, definer NOLOGIN, worker có 4 RPC, 0 membership, 0 quyền direct table/Auth. Password SCRAM riêng cho worker và hai khóa token/fingerprint được lưu DPAPI; worker login TLS xác thực đạt.
+
+Resend test vault đã xác minh ACL và cấu trúc, đúng một Buyer có email khớp inbox và confirmed. Cart, SKU 19A và outbox đều 0. Tạm dừng lúc 04:10:22.714 UTC, chờ credential đăng nhập Buyer qua DPAPI. Worker chưa chạy, 0/6 request gửi, không còn lệnh --yes được phép. Không deploy Edge, không thay đổi chính sách, scheduler OFF. T011 recovery NOT VERIFIED. Giữ toàn bộ demo 18C.
+
 ## Sprint 19A · Preflight release Order Email
 
 Hosted Test `fflaqgakytndxbmrhlkt` hiện journal 16, chưa có outbox hoặc login `app_order_email_worker`. CLI đọc journal qua Session Pooler :5432 verify-full thành công. Đối chiếu danh sách version cho thấy chỉ `20261221100000` pending. Executor postgres có CREATEROLE, SET ROLE app_owner và quyền ghi journal. Helper Auth Admin đọc đúng Buyer synthetic đã xác minh, không thấy email đang đổi; không dùng hộp thư fixture đó làm người nhận thật. 4 tài khoản, 30 sản phẩm, 30 liên kết video và đơn/review Android 18C vẫn khớp.

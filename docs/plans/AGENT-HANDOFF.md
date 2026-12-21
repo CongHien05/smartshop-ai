@@ -1,5 +1,11 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 19A · Migration 17 Hosted PASS · Real-email E2E chờ xác thực
+
+Lead duyệt checkpoint `73101c5`, waiver backup một lần cho Test và cửa sổ đóng ghi theo quy trình 2026-12-21 04:02:16.872 UTC đến 05:02:16.872 UTC. Hai snapshot ổn định, 0 phiên cạnh tranh, executor postgres có ADMIN OPTION. Một lệnh migration up --yes qua Session Pooler TLS verify-full exit 0. Journal 17, outbox rỗng, FORCE RLS, hai definer NOLOGIN, worker không membership, đúng 4 RPC và không quyền bảng/Auth trực tiếp. Đã cấp credential login worker SCRAM mới cùng khóa loopback/fingerprint vào DPAPI ADMIN; login TLS đạt. T011 recovery NOT VERIFIED.
+
+Vault Resend và inbox hợp lệ, khớp đúng một Buyer có email xác minh và không có thay đổi email chờ. Giỏ Buyer trống; chưa có SKU 19A hoặc event. Tạm dừng lúc 04:10:22.714 UTC vì mật khẩu đăng nhập Buyer chưa được nhập vào prompt DPAPI riêng. Chưa tạo hai đơn E2E hoặc gửi email; 0/6 yêu cầu. Worker/resolver và scheduler toàn cục vẫn OFF. 30 sản phẩm và 30 liên kết video demo cùng đơn Android đã được đối soát. Khi có credential, xác nhận cửa sổ đóng ghi còn hiệu lực trước khi tiếp tục manifest; không chạy lại migration.
+
 ## Sprint 19A · Order Email chờ duyệt phát hành
 
 Candidate `6f4a04c` đã chứa migration #17 sửa resolver và worker của `24715c0`. Hash #17 khớp `47f2c03445bbef6650977372136addc178580f46d6660cfd8a1f32ed4f3bcd31`. Hosted Test journal 16 và #17 là bản duy nhất pending. Probe chỉ đọc dùng đúng helper Auth Admin của candidate trên Deno 2.9.8 đã đạt. Tái sử dụng 2 nhóm SQL, 10/10 unit, 1/1 tích hợp với provider giả và Deno lint cho năm trạng thái, retry và idempotency.
