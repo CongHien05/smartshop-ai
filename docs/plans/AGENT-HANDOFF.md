@@ -1,6 +1,12 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
-## Sprint 19A · Migration 17 Hosted PASS · Real-email E2E chờ xác thực
+## Sprint 19A · Checkout và outbox PASS · Gửi email dừng trước claim
+
+Từ `efafdf1` trong cửa sổ đã duyệt, credential Buyer được nhập DPAPI; xác thực và đối chiếu Auth Admin đúng inbox. Tạo hai đơn COD 1.000 VND, giao `1dcb7736-8c30-4d09-86c1-f063f2b1181b`, hủy `0e291c5c-237d-4ad4-98f9-5920d7173018`. Replay confirm đầu tiên trả cùng ID; đúng sáu event queued, 0 trùng. Giữ SKU mới và hai đơn. Tồn SKU 1.
+
+Worker one-shot được gọi đúng một lần nhưng exit 1 trước claim. Nguyên nhân xác định qua đối chiếu launcher: PowerShell đọc cutoff JSON thành DateTime và tự chuyển giá trị sang định dạng vùng thay vì ISO UTC; guard cấu hình từ chối. Hậu kiểm 6/6 queued, attempt_count=0, first_send_at=NULL, provider_message_id=NULL. 0/6 yêu cầu Resend, delivery NOT VERIFIED. Đã sửa cách format cutoff cục bộ, giữ marker để ngăn chạy lại. Chờ duyệt riêng một invocation thay thế với nguyên sáu ID, nguyên cutoff `2026-12-21T04:14:36.142Z`, không tạo thêm đơn. Dừng 04:16:28.656 UTC, scheduler OFF, worker/resolver không chạy, fixture cũ còn nguyên.
+
+## Sprint 19A · Migration 17 Hosted PASS · Checkpoint trước E2E
 
 Lead duyệt checkpoint `73101c5`, waiver backup một lần cho Test và cửa sổ đóng ghi theo quy trình 2026-12-21 04:02:16.872 UTC đến 05:02:16.872 UTC. Hai snapshot ổn định, 0 phiên cạnh tranh, executor postgres có ADMIN OPTION. Một lệnh migration up --yes qua Session Pooler TLS verify-full exit 0. Journal 17, outbox rỗng, FORCE RLS, hai definer NOLOGIN, worker không membership, đúng 4 RPC và không quyền bảng/Auth trực tiếp. Đã cấp credential login worker SCRAM mới cùng khóa loopback/fingerprint vào DPAPI ADMIN; login TLS đạt. T011 recovery NOT VERIFIED.
 

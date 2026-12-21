@@ -1,5 +1,22 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 19A · Scoped email E2E dừng trước claim
+
+Buyer inbox đã xác minh đúng Auth. SKU `0d822e80-6d27-4dab-adf9-d4e8b6b26b3d` active, tồn còn 1. Hai đơn `1dcb7736-8c30-4d09-86c1-f063f2b1181b` (Delivered) và `0e291c5c-237d-4ad4-98f9-5920d7173018` (Cancelled), 1.000 VND mỗi đơn. Review/demo seed trước đây còn nguyên. Checkout replay cùng key trả đúng ID cũ. Ledger `s19a-execution/e2e.jsonl` SHA-256 `fdb4c3f2fe158bad2936dfd901c2ef7ea5074483affec68d023bb7ea110315c6`.
+
+Cutoff UTC `2026-12-21T04:14:36.142Z`. Sáu event giữ nguyên, trạng thái queued, attempt 0, chưa prepare/send:
+
+| Event ID | Trạng thái đơn |
+|---|---|
+| `e4314b82-b9af-448a-b074-469a0c45149b` | pending |
+| `6eff4a36-95fd-4319-9f25-2b01a84672d4` | confirmed |
+| `f7a32c50-6d89-4f9c-8b38-7492214917ae` | shipping |
+| `73862b11-4732-48e4-adb1-695508ec7343` | delivered |
+| `b4992c07-7a20-4ebc-ba6a-8bf65ba016bb` | pending |
+| `02809cd0-33c8-4a06-86d0-6bfba0caa19e` | cancelled |
+
+Worker exit 1, 0 accepted; không có provider message ID. Launcher dùng DateTime đã parse từ JSON vào môi trường tiến trình thành chuỗi vùng `12/21/2026 04:14:36`, không đáp ứng regex ISO UTC trong enabledConfig. Đã sửa cục bộ thành format `yyyy-MM-ddTHH:mm:ss.fffZ` theo UTC invariant; chưa chạy lại. Dừng 04:16:28.656 UTC, không có tiến trình worker/resolver, không scheduler. Cần duyệt một lượt worker thay thế và xác minh lại đóng ghi trước khi tiếp tục. Không áp migration lại hoặc tạo đơn mới.
+
 ## Sprint 19A · Hosted migration 17 PASS
 
 Test `fflaqgakytndxbmrhlkt`, RC `73101c5`, migration LF SHA-256 `47f2c03445bbef6650977372136addc178580f46d6660cfd8a1f32ed4f3bcd31`. Lead duyệt waiver backup một lần và đóng ghi theo quy trình 04:02:16.872–05:02:16.872 UTC ngày 21/12/2026. Tiền kiểm TLS/CA và snapshot đạt; một lệnh --yes đã dùng, exit 0. Journal 17/17, outbox 0, FORCE RLS, definer NOLOGIN, worker có 4 RPC, 0 membership, 0 quyền direct table/Auth. Password SCRAM riêng cho worker và hai khóa token/fingerprint được lưu DPAPI; worker login TLS xác thực đạt.
