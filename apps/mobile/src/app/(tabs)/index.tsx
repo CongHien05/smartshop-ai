@@ -31,6 +31,7 @@ import { useAppStore } from '@/features/store/app-store';
 import { useNoel } from '@/lib/noel/noel-store';
 import { NOEL_HERO_ASSET } from '@/lib/noel/demo-media';
 import { NOEL_MOTION_MS } from '@/lib/noel/theme-season';
+import { PULSE_DEMO_CLIPS, getPulseClipByVideoId } from '@/lib/pulse/pulse-media';
 import {
   EmptyStateView,
   ProductCardView,
@@ -48,7 +49,7 @@ const BUDGET_QUICK_FILTERS = [
 ] as const;
 
 export default function HomeScreen() {
-  const { width, fontScale } = useHydratedDimensions();
+  const { width, fontScale, hydrated } = useHydratedDimensions();
   const {
     addToCart,
     recommendations,
@@ -440,7 +441,7 @@ export default function HomeScreen() {
                 Shadows.floating,
               ]}
             >
-              {isNoel && !heroImgError && (
+              {isNoel && !heroImgError && hydrated && (
                 <>
                   <Image
                     source={NOEL_HERO_ASSET}
@@ -861,15 +862,28 @@ export default function HomeScreen() {
             Sản phẩm Demo · Ảnh minh họa
           </Text>
 
-          {/* Video Discovery Strip below first gift suggestions (design.md §5) */}
+          {/* Video Discovery Strip below first gift suggestions (Pulse 9:16 3D Demo in Demo Mode) */}
           <SectionHeader
-            title="Video nổi bật"
-            subtitle="Clip mẫu kỹ thuật · Chạm để mở toàn màn hình"
-            actionLabel="Xem tất cả"
+            title="Video Shopping nổi bật"
+            subtitle="Minh họa 3D toàn màn hình · Vuốt dọc & xem sản phẩm ngay"
+            actionLabel="Mở Khám phá"
             onAction={() => router.push('/(tabs)/video')}
           />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.videoStrip}>
-            {catalogVideos.slice(0, 5).map((vid) => {
+            {(isDemoMode
+              ? [
+                  ...PULSE_DEMO_CLIPS.map((clip) => ({
+                    id: clip.id,
+                    caption: clip.hook,
+                    duration_ms: clip.durationMs,
+                    shop_id: clip.shopId,
+                    product_ids: [clip.productId],
+                  })),
+                  ...catalogVideos.slice(0, 2),
+                ]
+              : catalogVideos.slice(0, 5)
+            ).map((vid) => {
+              const pulseClip = getPulseClipByVideoId(vid.id);
               const firstProd = catalogProducts.find((p) => vid.product_ids.includes(p.id));
               const shop = MOCK_SHOPS.find((s) => s.id === vid.shop_id);
               const claimCount = getClaimsForVideo(vid.id).length;
@@ -884,15 +898,37 @@ export default function HomeScreen() {
                   onPress={() => router.push(`/(tabs)/video?v=${vid.id}`)}
                   style={[
                     styles.videoPreviewCard,
-                    { backgroundColor: palette.heroSurface },
-                    gridMetrics.columns >= 4 && {
-                      width: gridMetrics.cardWidth,
-                      height: 122,
+                    { backgroundColor: pulseClip ? '#08090D' : palette.heroSurface },
+                    pulseClip && {
+                      width: gridMetrics.columns >= 4 ? 176 : 152,
+                      height: gridMetrics.columns >= 4 ? 268 : 236,
                     },
+                    !pulseClip &&
+                      gridMetrics.columns >= 4 && {
+                        width: gridMetrics.cardWidth,
+                        height: 268,
+                      },
                     Shadows.card,
                   ]}
                 >
-                  {visualSpec ? (
+                  {pulseClip ? (
+                    <>
+                      {hydrated && (
+                        <Image
+                          source={pulseClip.posterSource}
+                          style={StyleSheet.absoluteFill}
+                          resizeMode="cover"
+                          accessibilityLabel={pulseClip.alt}
+                        />
+                      )}
+                      <View
+                        style={[
+                          StyleSheet.absoluteFill,
+                          { backgroundColor: 'rgba(8,9,13,0.34)' },
+                        ]}
+                      />
+                    </>
+                  ) : visualSpec ? (
                     <View style={styles.videoPosterBgIcon}>
                       <Ionicons name={visualSpec.icon} size={58} color="rgba(255,255,255,0.1)" />
                     </View>
@@ -901,7 +937,7 @@ export default function HomeScreen() {
                   <View style={styles.videoTopRow}>
                     <View style={styles.videoDurationPill}>
                       <Text style={styles.videoDurationText}>
-                        {formatDurationMs(vid.duration_ms)} · Minh họa
+                        {formatDurationMs(vid.duration_ms)} · {pulseClip ? '3D Demo' : 'Minh họa'}
                       </Text>
                     </View>
                     {claimCount > 0 ? (
@@ -915,14 +951,30 @@ export default function HomeScreen() {
                   </View>
 
                   <View style={styles.videoCenterPlay}>
-                    <View style={[styles.videoPlayBadge, { backgroundColor: palette.primary }]}>
-                      <Ionicons name="play" size={14} color={Palette.white} style={{ marginLeft: 2 }} />
+                    <View
+                      style={[
+                        styles.videoPlayBadge,
+                        { backgroundColor: pulseClip ? '#D1FF51' : palette.primary },
+                      ]}
+                    >
+                      <Ionicons
+                        name="play"
+                        size={14}
+                        color={pulseClip ? '#101409' : Palette.white}
+                        style={{ marginLeft: 2 }}
+                      />
                     </View>
                   </View>
 
                   <View style={styles.videoBottomMeta}>
-                    <Text style={[styles.videoShopText, { color: palette.heroGold }]} numberOfLines={1}>
-                      @{shop?.name ?? vid.shop_id}
+                    <Text
+                      style={[
+                        styles.videoShopText,
+                        { color: pulseClip ? '#D1FF51' : palette.heroGold },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {pulseClip ? pulseClip.shortTitle : `@${shop?.name ?? vid.shop_id}`}
                     </Text>
                     <Text style={styles.videoPreviewCaption} numberOfLines={2}>
                       {vid.caption}

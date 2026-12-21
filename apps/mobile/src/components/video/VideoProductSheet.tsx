@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -11,8 +11,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { CartItem, ProductDetail } from '@/lib/types';
+import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND } from '@/lib/utils';
-import { Palette, Radius, Spacing } from '@/theme/tokens';
+import { Radius, Spacing } from '@/theme/tokens';
 import { ProductVisual } from '@/components/ui/MobileUI';
 import { useNoel } from '@/lib/noel/noel-store';
 import {
@@ -44,6 +45,47 @@ interface VideoProductSheetProps {
   onOpenProduct: (product: ProductDetail) => void;
   onToggleCompare: (productId: string) => void;
   onAskSimilarAi: (product: ProductDetail) => void;
+  onOpenTrustLens?: () => void;
+}
+
+const ATTRIBUTE_LABELS: Record<string, string> = {
+  anc: 'Chống ồn ANC',
+  bluetooth: 'Bluetooth',
+  battery: 'Pin',
+  display: 'Màn hình',
+  waterproof: 'Kháng nước',
+  power: 'Công suất',
+  material: 'Chất liệu',
+  capacity: 'Dung tích',
+  weight: 'Trọng lượng',
+};
+
+function extractCatalogSpecChips(prod: ProductDetail): string[] {
+  const attrs = prod.attributes ?? {};
+  const chips: string[] = [];
+  for (const [k, rawVal] of Object.entries(attrs)) {
+    if (k === 'brand' || k === 'sizes' || k === 'colors') continue;
+    const val = Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal ?? '').trim();
+    if (!val) continue;
+    if (k === 'anc' && val.toLowerCase() === 'có') {
+      chips.push('Chống ồn ANC');
+    } else if (k === 'battery') {
+      chips.push(`Pin ${val}`);
+    } else if (k === 'bluetooth') {
+      chips.push(`Bluetooth ${val}`);
+    } else if (k === 'waterproof') {
+      chips.push(val);
+    } else if (k === 'display') {
+      chips.push(val);
+    } else if (k === 'power') {
+      chips.push(`Công suất ${val}`);
+    } else {
+      const label = ATTRIBUTE_LABELS[k];
+      chips.push(label ? `${label} ${val}` : val);
+    }
+    if (chips.length >= 4) break;
+  }
+  return chips;
 }
 
 export default function VideoProductSheet({
@@ -61,23 +103,33 @@ export default function VideoProductSheet({
   onOpenProduct,
   onToggleCompare,
   onAskSimilarAi,
+  onOpenTrustLens,
 }: VideoProductSheetProps) {
   const [rowFeedback, setRowFeedback] = useState<
     Record<string, { tone: 'success' | 'warning' | 'error'; text: string }>
   >({});
-  const [selectedForAiId, setSelectedForAiId] = useState<string | null>(null);
-  const { palette, isWishlisted, toggleWishlist, addProductToGiftBox } = useNoel();
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const addLockRef = useRef<Record<string, number>>({});
+  const { isDemoMode, isWishlisted, toggleWishlist, addProductToGiftBox } = useNoel();
 
   const handleRowAdd = (prod: ProductDetail) => {
+    const now = Date.now();
+    if (now - (addLockRef.current[prod.id] ?? 0) < 350) return;
+    addLockRef.current[prod.id] = now;
+
     const qty = getVideoProductDraftQty(draftQuantities, videoId, prod.id);
     const outcome = onAddToCart(prod, qty);
     if (outcome.ok && outcome.addedQty > 0) {
       onResetDraftQty(videoId, prod.id);
+      setJustAddedId(prod.id);
+      setTimeout(() => {
+        setJustAddedId((curr) => (curr === prod.id ? null : curr));
+      }, 1400);
       setRowFeedback((prev) => ({
         ...prev,
         [prod.id]: {
           tone: 'success',
-          text: `Đã thêm ${outcome.addedQty} sản phẩm (hiện có ${outcome.nextQty} trong giỏ).`,
+          text: `Đã thêm ${outcome.addedQty} sản phẩm (hiện có ${outcome.nextQty}/10 trong giỏ).`,
         },
       }));
     } else {
@@ -88,32 +140,11 @@ export default function VideoProductSheet({
           text:
             outcome.message ??
             (outcome.reason === 'LIMIT_REACHED'
-              ? `Đã đạt tối đa 10 sản phẩm trong giỏ (giữ nguyên số đang chọn).`
-              : 'Sản phẩm hiện không thể thêm vào giỏ.'),
+              ? 'Đã đạt tối đa 10 sản phẩm/SKU trong giỏ (giữ nguyên số đang chọn).'
+              : 'Sản phẩm hiện hết hàng hoặc không thể thêm vào giỏ.'),
         },
       }));
     }
-  };
-
-  const handleHeaderAiShortcut = () => {
-    if (products.length === 1) {
-      onClose();
-      onAskSimilarAi(products[0]);
-      return;
-    }
-    const chosen = products.find((p) => p.id === selectedForAiId);
-    if (chosen) {
-      onClose();
-      onAskSimilarAi(chosen);
-      return;
-    }
-    setRowFeedback((prev) => ({
-      ...prev,
-      __ai_pick__: {
-        tone: 'warning',
-        text: 'Video có nhiều sản phẩm — hãy bấm nút "Tương tự AI" trên đúng món bạn muốn hỏi.',
-      },
-    }));
   };
 
   return (
@@ -128,264 +159,279 @@ export default function VideoProductSheet({
         <Pressable
           style={{ flex: 1 }}
           onPress={onClose}
-          accessibilityLabel="Đóng danh sách sản phẩm"
+          accessibilityLabel="Đóng ngăn sản phẩm"
         />
-        <View style={[styles.sheetBox, { paddingBottom: sheetBottomPad }]}>
+        <View style={[styles.sheetBox, { paddingBottom: Math.max(sheetBottomPad, 18) }]}>
           <View style={styles.sheetHandle} />
           <View style={styles.sheetHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.sheetTitle}>
-                Sản phẩm trong video ({products.length})
-              </Text>
-              <Text style={styles.sheetSub}>
-                Chọn số lượng riêng từng món · Giữ bản nháp trong phiên
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <TouchableOpacity
-                onPress={handleHeaderAiShortcut}
-                style={styles.sheetAiShortcut}
-                accessibilityRole="button"
-                accessibilityLabel="Mở Trợ lý AI tìm món tương tự"
-              >
-                <Ionicons name="sparkles" size={13} color={Palette.primaryDark} />
-                <Text style={styles.sheetAiShortcutText}>AI Gợi ý</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={onClose}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Đóng"
-                style={styles.closeBtn}
-              >
-                <Ionicons name="close" size={22} color={Palette.text} />
-              </TouchableOpacity>
-            </View>
+            <Text style={styles.sheetTitle}>
+              {products.length > 1 ? `Trong video (${products.length})` : 'Trong video'}
+            </Text>
+            <TouchableOpacity
+              onPress={onClose}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng sản phẩm"
+              style={styles.closeBtn}
+            >
+              <Ionicons name="close" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
           </View>
 
-          {rowFeedback.__ai_pick__ && (
-            <View style={styles.bannerWarn}>
-              <Ionicons name="information-circle" size={15} color={Palette.warning} />
-              <Text style={styles.bannerWarnText}>{rowFeedback.__ai_pick__.text}</Text>
-            </View>
-          )}
-
-          <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 12 }}>
+          <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 8 }}>
             {products.map((prod) => {
               const rowQty = getVideoProductDraftQty(draftQuantities, videoId, prod.id);
-              const existingInCart = cartItems.find((c) => c.product_id === prod.id)?.quantity ?? 0;
+              const existingInCart =
+                cartItems.find((c) => c.product_id === prod.id)?.quantity ?? 0;
               const lineTotal = Math.round(Number(prod.price_amount)) * rowQty;
               const compared = savedCompareIds.includes(prod.id);
+              const wishlisted = isWishlisted(prod.id);
               const fb = rowFeedback[prod.id];
+              const isJustAdded = justAddedId === prod.id;
+              const shop = MOCK_SHOPS.find((s) => s.id === prod.shop_id);
+              const specChips = extractCatalogSpecChips(prod);
 
               return (
-                <View key={`${videoId}::${prod.id}`} style={styles.sheetProductCard}>
-                  <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                <View key={prod.id} style={styles.productBlock}>
+                  {/* Top Hero Row: Studio Photo + Name + Lime Price + Shop */}
+                  <TouchableOpacity
+                    activeOpacity={0.86}
+                    onPress={() => {
+                      onClose();
+                      onOpenProduct(prod);
+                    }}
+                    style={styles.heroRow}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xem chi tiết ${prod.name}`}
+                  >
                     <ProductVisual
                       productId={prod.id}
                       categoryId={prod.category_id}
-                      size={56}
-                      iconSize={26}
-                      borderRadius={Radius.md}
+                      imageUrl={prod.thumbnail_url}
+                      isDemoMode={isDemoMode}
+                      size={84}
+                      borderRadius={16}
                     />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.sheetProdName}>{prod.name}</Text>
-                      <View style={styles.priceLine}>
-                        <Text style={styles.sheetProdPrice}>{formatVND(prod.price_amount)}</Text>
-                        <Text style={styles.lineSubtotal}>
-                          Tạm tính: {formatVND(lineTotal)}
-                        </Text>
-                      </View>
-                      <View style={styles.stockMetaRow}>
-                        <Text
-                          style={[
-                            styles.sheetProdStock,
-                            !prod.in_stock && { color: Palette.error },
-                          ]}
-                        >
-                          {prod.in_stock ? 'Còn hàng (Demo)' : 'Tạm hết hàng'}
-                        </Text>
-                        {existingInCart > 0 && (
-                          <Text style={styles.inCartBadge}>
-                            Đã có {existingInCart} trong giỏ
-                          </Text>
-                        )}
-                      </View>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.prodName} numberOfLines={2}>
+                        {prod.name}
+                      </Text>
+                      <Text style={styles.prodPrice}>{formatVND(prod.price_amount)}</Text>
+                      <Text style={styles.prodShop} numberOfLines={1}>
+                        {shop?.name ?? prod.shop_id}
+                        {existingInCart > 0 ? ` · Đang có ${existingInCart}/10` : ''}
+                      </Text>
                     </View>
-                  </View>
+                  </TouchableOpacity>
 
-                  <View style={styles.sheetActions}>
+                  {/* Real Catalog Spec Chips */}
+                  {specChips.length > 0 && (
+                    <View style={styles.specRow}>
+                      {specChips.map((chip) => (
+                        <View key={chip} style={styles.specChip}>
+                          <Text style={styles.specChipText}>{chip}</Text>
+                        </View>
+                      ))}
+                      {!prod.in_stock && (
+                        <View style={styles.oosChip}>
+                          <Text style={styles.oosChipText}>Tạm hết hàng</Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {/* TrustLens Catalog Provenance Row */}
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (onOpenTrustLens) {
+                        onClose();
+                        onOpenTrustLens();
+                      }
+                    }}
+                    style={styles.trustRow}
+                    accessibilityRole="button"
+                    accessibilityLabel="Xem nguồn thông tin sản phẩm trên TrustLens"
+                  >
+                    <Ionicons name="shield-checkmark-outline" size={18} color="#BCBCC5" />
+                    <Text style={styles.trustRowText}>
+                      {isDemoMode
+                        ? 'Thông số từ danh mục Demo'
+                        : 'Thông số từ danh mục cửa hàng'}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={16} color="#8E8F99" />
+                  </TouchableOpacity>
+
+                  {/* Quantity & Secondary Actions Row (Detail, Wishlist, Compare, Gift Box) */}
+                  <View style={styles.utilityRow}>
                     <View style={styles.qtyControl}>
                       <TouchableOpacity
-                        onPress={() => onChangeDraftQty(videoId, prod.id, Math.max(1, rowQty - 1))}
-                        disabled={rowQty <= 1}
-                        style={[styles.qtyBtn, rowQty <= 1 && { opacity: 0.4 }]}
+                        onPress={() =>
+                          onChangeDraftQty(videoId, prod.id, Math.max(1, rowQty - 1))
+                        }
+                        disabled={!prod.in_stock || rowQty <= 1}
                         accessibilityRole="button"
                         accessibilityLabel={`Giảm số lượng ${prod.name}`}
+                        style={[styles.qtyBtn, (!prod.in_stock || rowQty <= 1) && { opacity: 0.35 }]}
                       >
-                        <Ionicons name="remove" size={16} color={Palette.text} />
+                        <Ionicons name="remove" size={16} color="#FFFFFF" />
                       </TouchableOpacity>
-                      <Text
-                        style={styles.qtyVal}
-                        accessibilityLabel={`Số lượng ${prod.name}: ${rowQty}`}
-                      >
-                        {rowQty}
-                      </Text>
+                      <Text style={styles.qtyNum}>{rowQty}</Text>
                       <TouchableOpacity
-                        onPress={() => onChangeDraftQty(videoId, prod.id, Math.min(10, rowQty + 1))}
-                        disabled={rowQty >= 10}
-                        style={[styles.qtyBtn, rowQty >= 10 && { opacity: 0.4 }]}
+                        onPress={() =>
+                          onChangeDraftQty(videoId, prod.id, Math.min(10, rowQty + 1))
+                        }
+                        disabled={!prod.in_stock || rowQty >= 10}
                         accessibilityRole="button"
                         accessibilityLabel={`Tăng số lượng ${prod.name}`}
+                        style={[styles.qtyBtn, (!prod.in_stock || rowQty >= 10) && { opacity: 0.35 }]}
                       >
-                        <Ionicons name="add" size={16} color={Palette.text} />
+                        <Ionicons name="add" size={16} color="#FFFFFF" />
                       </TouchableOpacity>
                     </View>
 
-                    <TouchableOpacity
-                      disabled={!prod.in_stock}
-                      onPress={() => handleRowAdd(prod)}
-                      style={[styles.addCartBtn, !prod.in_stock && { opacity: 0.45 }]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Thêm ${rowQty} ${prod.name} vào giỏ`}
-                    >
-                      <Text style={styles.addCartBtnText}>
-                        {prod.in_stock ? `Thêm giỏ (${rowQty})` : 'Hết hàng'}
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => addProductToGiftBox(prod.id)}
-                      disabled={!prod.in_stock}
-                      style={[styles.compareIconBtn, !prod.in_stock && { opacity: 0.45 }]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Thêm ${prod.name} vào Hộp quà`}
-                    >
-                      <Ionicons name="gift-outline" size={18} color={palette.primary} />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => toggleWishlist(prod.id, prod.name)}
-                      style={styles.compareIconBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        isWishlisted(prod.id) ? `Bỏ lưu ${prod.name}` : `Lưu ${prod.name} vào Đã lưu`
-                      }
-                    >
-                      <Ionicons
-                        name={isWishlisted(prod.id) ? 'heart' : 'heart-outline'}
-                        size={18}
-                        color={isWishlisted(prod.id) ? palette.saved : palette.ink}
-                      />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => onToggleCompare(prod.id)}
-                      style={[
-                        styles.compareIconBtn,
-                        compared && {
-                          backgroundColor: Palette.primaryLight,
-                          borderColor: Palette.primary,
-                        },
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={compared ? `Bỏ so sánh ${prod.name}` : `So sánh ${prod.name}`}
-                      accessibilityState={{ selected: compared }}
-                    >
-                      <Ionicons
-                        name={compared ? 'checkmark-circle' : 'git-compare-outline'}
-                        size={18}
-                        color={compared ? Palette.primary : Palette.text}
-                      />
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.secondaryRow}>
-                    <TouchableOpacity
-                      onPress={() => {
-                        setSelectedForAiId(prod.id);
-                        onClose();
-                        onAskSimilarAi(prod);
-                      }}
-                      style={styles.similarAiBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Tìm món tương tự ${prod.name} trong ngân sách`}
-                    >
-                      <Ionicons name="sparkles-outline" size={14} color={Palette.primaryDark} />
-                      <Text style={styles.similarAiText}>Tìm tương tự trong ngân sách</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => onOpenProduct(prod)}
-                      style={styles.detailOutlineBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Xem chi tiết ${prod.name}`}
-                    >
-                      <Text style={styles.detailOutlineText}>Chi tiết</Text>
-                    </TouchableOpacity>
+                    <View style={styles.quickPillRow}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          onClose();
+                          onOpenProduct(prod);
+                        }}
+                        style={styles.quickPill}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Xem chi tiết ${prod.name}`}
+                      >
+                        <Text style={styles.quickPillText}>Chi tiết</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => toggleWishlist(prod.id, prod.name)}
+                        style={[
+                          styles.quickPill,
+                          wishlisted && { borderColor: '#FF375E', backgroundColor: 'rgba(255,55,94,0.16)' },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={wishlisted ? `Bỏ lưu ${prod.name}` : `Lưu ${prod.name}`}
+                      >
+                        <Ionicons
+                          name={wishlisted ? 'heart' : 'heart-outline'}
+                          size={14}
+                          color={wishlisted ? '#FF375E' : '#BCBCC5'}
+                        />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => onToggleCompare(prod.id)}
+                        style={[
+                          styles.quickPill,
+                          compared && { borderColor: '#D1FF51', backgroundColor: 'rgba(209,255,81,0.12)' },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={compared ? `Đã so sánh ${prod.name}` : `So sánh ${prod.name}`}
+                      >
+                        <Ionicons
+                          name="git-compare-outline"
+                          size={14}
+                          color={compared ? '#D1FF51' : '#BCBCC5'}
+                        />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => addProductToGiftBox(prod.id)}
+                        style={styles.quickPill}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Thêm ${prod.name} vào Hộp quà`}
+                      >
+                        <Ionicons name="gift-outline" size={14} color="#D1FF51" />
+                        <Text style={styles.quickPillText}>+ Hộp quà</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
 
                   {fb && (
                     <View
                       style={[
-                        styles.rowFeedbackBox,
+                        styles.feedbackRow,
                         fb.tone === 'success'
-                          ? styles.fbSuccess
+                          ? styles.feedbackOk
                           : fb.tone === 'warning'
-                            ? styles.fbWarn
-                            : styles.fbError,
+                            ? styles.feedbackWarn
+                            : styles.feedbackErr,
                       ]}
                     >
-                      <Text style={styles.rowFeedbackText}>{fb.text}</Text>
+                      <Ionicons
+                        name={fb.tone === 'success' ? 'checkmark-circle' : 'alert-circle'}
+                        size={15}
+                        color={
+                          fb.tone === 'success'
+                            ? '#D1FF51'
+                            : fb.tone === 'warning'
+                              ? '#FBBF24'
+                              : '#FB7185'
+                        }
+                      />
+                      <Text style={styles.feedbackText}>{fb.text}</Text>
                       {fb.tone === 'success' && (
-                        <View style={styles.fbActions}>
-                          <TouchableOpacity
-                            onPress={() => {
-                              onClose();
-                              router.push('/(tabs)/cart');
-                            }}
-                            style={styles.fbCartLink}
-                            accessibilityRole="button"
-                          >
-                            <Text style={styles.fbCartLinkText}>Xem giỏ →</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            onPress={() =>
-                              setRowFeedback((prev) => {
-                                const next = { ...prev };
-                                delete next[prod.id];
-                                return next;
-                              })
-                            }
-                            style={styles.fbContinueLink}
-                            accessibilityRole="button"
-                          >
-                            <Text style={styles.fbContinueText}>Tiếp tục xem</Text>
-                          </TouchableOpacity>
-                        </View>
+                        <TouchableOpacity
+                          onPress={() => {
+                            onClose();
+                            router.push('/(tabs)/cart');
+                          }}
+                          style={styles.viewCartMini}
+                        >
+                          <Text style={styles.viewCartMiniText}>Xem giỏ</Text>
+                        </TouchableOpacity>
                       )}
                     </View>
                   )}
+
+                  {/* Signature Pulse Bottom Action Row: Sparkle AI Square + Acid Lime Add to Cart */}
+                  <View style={styles.primaryActionRow}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        onClose();
+                        onAskSimilarAi(prod);
+                      }}
+                      style={styles.aiSquareBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Hỏi AI về ${prod.name}`}
+                      testID={`video-sheet-ai-${prod.id}`}
+                    >
+                      <Ionicons name="sparkles-outline" size={22} color="#FFFFFF" />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => handleRowAdd(prod)}
+                      disabled={!prod.in_stock}
+                      activeOpacity={0.86}
+                      style={[
+                        styles.addLimeBtn,
+                        !prod.in_stock && styles.addDisabledBtn,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Thêm ${rowQty} ${prod.name} vào giỏ hàng`}
+                      testID={`video-sheet-add-${prod.id}`}
+                    >
+                      <Ionicons
+                        name={isJustAdded ? 'checkmark-circle' : 'bag-handle-outline'}
+                        size={20}
+                        color={prod.in_stock ? '#101409' : '#94A3B8'}
+                      />
+                      <Text
+                        style={[
+                          styles.addLimeText,
+                          !prod.in_stock && { color: '#94A3B8' },
+                        ]}
+                      >
+                        {!prod.in_stock
+                          ? 'Hết hàng'
+                          : isJustAdded
+                            ? 'Đã thêm vào giỏ'
+                            : rowQty > 1
+                              ? `Thêm vào giỏ · ${formatVND(String(lineTotal))}`
+                              : 'Thêm vào giỏ'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               );
             })}
           </ScrollView>
-
-          {savedCompareIds.length >= 2 && (
-            <TouchableOpacity
-              onPress={() => {
-                onClose();
-                router.push('/research/compare');
-              }}
-              style={styles.compareFooterBar}
-              accessibilityRole="button"
-            >
-              <Ionicons name="git-compare" size={16} color={Palette.white} />
-              <Text style={styles.compareFooterText}>
-                Mở bảng So sánh ({savedCompareIds.length} sản phẩm) →
-              </Text>
-            </TouchableOpacity>
-          )}
         </View>
       </View>
     </Modal>
@@ -395,187 +441,243 @@ export default function VideoProductSheet({
 const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.58)',
+    backgroundColor: 'rgba(0,0,0,0.52)',
     justifyContent: 'flex-end',
   },
   sheetBox: {
-    backgroundColor: Palette.surface,
-    borderTopLeftRadius: Radius.xxl,
-    borderTopRightRadius: Radius.xxl,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+    backgroundColor: '#17181F',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 20,
+    paddingTop: 10,
     maxHeight: '84%',
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
   },
   sheetHandle: {
-    width: 38,
+    width: 42,
     height: 4,
     borderRadius: 99,
-    backgroundColor: Palette.border,
+    backgroundColor: '#60616B',
     alignSelf: 'center',
-    marginBottom: 10,
+    marginBottom: 12,
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: Spacing.md,
-    marginBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
-    gap: 8,
+    marginBottom: 14,
   },
-  sheetTitle: { fontSize: 16, fontWeight: '800', color: Palette.text },
-  sheetSub: { fontSize: 11, color: Palette.muted, marginTop: 2 },
-  closeBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  sheetAiShortcut: {
-    minHeight: 36,
+  sheetTitle: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 99,
+    backgroundColor: '#31323A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  productBlock: {
+    gap: 12,
+    paddingBottom: 6,
+  },
+  heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.primaryLight,
+    gap: 14,
+  },
+  prodName: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    lineHeight: 22,
+  },
+  prodPrice: {
+    color: '#D1FF51',
+    fontSize: 21,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  prodShop: {
+    color: '#BCBCC5',
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  specRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  specChip: {
+    backgroundColor: '#292B33',
+    borderRadius: 8,
     paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: Radius.pill,
+    paddingVertical: 6,
   },
-  sheetAiShortcutText: { fontSize: 11, fontWeight: '700', color: Palette.primaryDark },
-  bannerWarn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.warningBg,
-    borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 8,
+  specChipText: {
+    color: '#E3E3E9',
+    fontSize: 12,
+    fontWeight: '600',
   },
-  bannerWarnText: { flex: 1, fontSize: 12, fontWeight: '600', color: Palette.warning },
-  sheetProductCard: {
-    backgroundColor: Palette.background,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.md,
-    gap: 10,
+  oosChip: {
+    backgroundColor: 'rgba(255,55,94,0.18)',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  sheetProdName: { fontSize: 14, fontWeight: '700', color: Palette.text },
-  priceLine: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 2,
-    flexWrap: 'wrap',
-  },
-  sheetProdPrice: { fontSize: 14, fontWeight: '800', color: Palette.primaryDark },
-  lineSubtotal: { fontSize: 12, fontWeight: '700', color: Palette.textSecondary },
-  stockMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 3,
-    flexWrap: 'wrap',
-  },
-  sheetProdStock: { fontSize: 11, color: Palette.success, fontWeight: '600' },
-  inCartBadge: {
-    fontSize: 11,
+  oosChipText: {
+    color: '#FF7591',
+    fontSize: 12,
     fontWeight: '700',
-    color: Palette.primaryDark,
-    backgroundColor: Palette.primaryLight,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: Radius.pill,
   },
-  sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  trustRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  trustRowText: {
+    flex: 1,
+    color: '#BCBCC5',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  utilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   qtyControl: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Palette.surface,
+    backgroundColor: '#23242D',
+    borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: Radius.sm,
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
   },
   qtyBtn: {
-    minWidth: 40,
-    minHeight: 40,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qtyVal: { width: 24, textAlign: 'center', fontWeight: '800', color: Palette.text, fontSize: 13 },
-  addCartBtn: {
-    flex: 1,
-    minHeight: 44,
-    backgroundColor: Palette.obsidian,
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+  qtyNum: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+    minWidth: 28,
+    textAlign: 'center',
   },
-  addCartBtnText: { color: Palette.white, fontSize: 12, fontWeight: '700' },
-  compareIconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.sm,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    backgroundColor: Palette.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  similarAiBtn: {
-    flex: 1,
-    minHeight: 40,
+  quickPillRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
-    borderRadius: Radius.sm,
-    backgroundColor: Palette.primaryLight,
-    paddingHorizontal: 10,
   },
-  similarAiText: { fontSize: 11, fontWeight: '700', color: Palette.primaryDark },
-  detailOutlineBtn: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: Radius.sm,
+  quickPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: Radius.md,
+    backgroundColor: '#23242D',
     borderWidth: 1,
-    borderColor: Palette.border,
-    backgroundColor: Palette.surface,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  quickPillText: {
+    color: '#E3E3E9',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  feedbackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  feedbackOk: {
+    backgroundColor: 'rgba(209,255,81,0.1)',
+    borderColor: 'rgba(209,255,81,0.35)',
+  },
+  feedbackWarn: {
+    backgroundColor: 'rgba(251,191,36,0.12)',
+    borderColor: 'rgba(251,191,36,0.35)',
+  },
+  feedbackErr: {
+    backgroundColor: 'rgba(251,113,133,0.12)',
+    borderColor: 'rgba(251,113,133,0.35)',
+  },
+  feedbackText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  viewCartMini: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    backgroundColor: '#D1FF51',
+  },
+  viewCartMiniText: {
+    color: '#101409',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  primaryActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 2,
+  },
+  aiSquareBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 16,
+    backgroundColor: '#303138',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  detailOutlineText: { fontSize: 12, fontWeight: '700', color: Palette.text },
-  rowFeedbackBox: {
-    borderRadius: Radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 6,
-  },
-  fbSuccess: { backgroundColor: Palette.successBg },
-  fbWarn: { backgroundColor: Palette.warningBg },
-  fbError: { backgroundColor: Palette.errorBg },
-  rowFeedbackText: { fontSize: 12, fontWeight: '600', color: Palette.text },
-  fbActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  fbCartLink: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.sm,
-    backgroundColor: Palette.primary,
-  },
-  fbCartLinkText: { color: Palette.white, fontSize: 11, fontWeight: '700' },
-  fbContinueLink: { paddingVertical: 5 },
-  fbContinueText: { color: Palette.textSecondary, fontSize: 11, fontWeight: '700' },
-  compareFooterBar: {
-    marginTop: 6,
-    minHeight: 44,
-    borderRadius: Radius.md,
-    backgroundColor: Palette.primary,
+  addLimeBtn: {
+    flex: 1,
+    height: 54,
+    borderRadius: 16,
+    backgroundColor: '#D1FF51',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: Spacing.md,
   },
-  compareFooterText: { color: Palette.white, fontSize: 13, fontWeight: '700' },
+  addDisabledBtn: {
+    backgroundColor: '#2B2D36',
+  },
+  addLimeText: {
+    color: '#101409',
+    fontSize: 15.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
 });

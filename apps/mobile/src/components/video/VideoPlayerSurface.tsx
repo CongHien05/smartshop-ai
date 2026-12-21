@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet } from 'react-native';
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  type GestureResponderEvent,
+} from 'react-native';
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer, type VideoSource } from 'expo-video';
 import type { VideoCard } from '@/lib/types';
@@ -8,6 +14,11 @@ import {
   resolveMediaManifest,
   resolveVideoContentFit,
 } from '@/lib/video/media-manifest';
+import {
+  resolvePulseLocalVideoSource,
+  resolvePulsePosterSource,
+} from '@/lib/pulse/pulse-media';
+import { isRealModeConfigured } from '@/lib/api/client';
 import {
   computeRetryBackoffMs,
   createVideoDiagnosticEvent,
@@ -56,6 +67,7 @@ interface VideoPlayerSurfaceProps {
   seekRequest: SeekRequest | null;
   manualRetryNonce: number;
   onPressTogglePlay: () => void;
+  onDoubleTapLike?: (x: number, y: number) => void;
   onFirstFrameReady: (videoId: string, ttffMs: number) => void;
   onTimeUpdate: (videoId: string, currentSec: number, durationSec: number) => void;
   onPlayToEnd: (videoId: string) => void;
@@ -76,13 +88,18 @@ export default function VideoPlayerSurface({
   seekRequest,
   manualRetryNonce,
   onPressTogglePlay,
+  onDoubleTapLike,
   onFirstFrameReady,
   onTimeUpdate,
   onPlayToEnd,
   onSnapshotChange,
 }: VideoPlayerSurfaceProps) {
+  const isDemoMode = !isRealModeConfigured();
   const manifest = resolveMediaManifest(video);
   const contentFit = resolveVideoContentFit(manifest.aspectRatio);
+  const pulseLocalSource = resolvePulseLocalVideoSource(video.id, isDemoMode);
+  const posterSource = resolvePulsePosterSource(video.id, isDemoMode);
+  const initialSource: VideoSource = pulseLocalSource ?? video.playback_url;
 
   const [usingFallback, setUsingFallback] = useState(false);
   const [firstFrameRendered, setFirstFrameRendered] = useState(false);
@@ -95,18 +112,20 @@ export default function VideoPlayerSurface({
   const loadStartedAtRef = useRef(0);
   const autoRetryCountRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activeSourceRef = useRef<VideoSource>(video.playback_url);
+  const activeSourceRef = useRef<VideoSource>(initialSource);
   const appliedSeekIdRef = useRef<string>('');
   const pendingSeekRef = useRef<SeekRequest | null>(null);
   const pendingRestoreSecRef = useRef<number | null>(null);
   const restoredPositionRef = useRef(false);
   const isActiveRef = useRef(isActive);
   const lastManualRetryNonceRef = useRef(manualRetryNonce);
+  const lastTapRef = useRef<{ x: number; y: number; when: number } | null>(null);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const initialDurationSec =
     video.duration_ms && video.duration_ms > 0 ? video.duration_ms / 1000 : 10;
 
-  const player = useVideoPlayer(video.playback_url, (p) => {
+  const player = useVideoPlayer(initialSource, (p) => {
     p.loop = true;
     p.muted = !isActive || muted;
     p.timeUpdateEventInterval = 0.25;
@@ -189,6 +208,10 @@ export default function VideoPlayerSurface({
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
+      }
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
       }
       try {
         // Persist exact final playback position on unmount/blur before pausing
@@ -303,6 +326,10 @@ export default function VideoPlayerSurface({
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
+      }
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
       }
 
       const diag = createVideoDiagnosticEvent({
@@ -487,7 +514,7 @@ export default function VideoPlayerSurface({
     loadStartedAtRef.current = Date.now();
 
     const target: VideoSource =
-      video.is_demo_placeholder && !usingFallbackRef.current
+      !pulseLocalSource && video.is_demo_placeholder && !usingFallbackRef.current
         ? BUNDLED_DEMO_FALLBACK
         : activeSourceRef.current;
     if (target === BUNDLED_DEMO_FALLBACK && !usingFallbackRef.current) {
@@ -533,9 +560,41 @@ export default function VideoPlayerSurface({
     }
   };
 
+  const handleSurfacePress = (e: GestureResponderEvent) => {
+    if (!onDoubleTapLike) {
+      onPressTogglePlay();
+      return;
+    }
+    const { locationX, locationY } = e.nativeEvent;
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    if (
+      prev &&
+      now - prev.when <= 270 &&
+      Math.hypot(locationX - prev.x, locationY - prev.y) < 72
+    ) {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      lastTapRef.current = null;
+      onDoubleTapLike(locationX, locationY);
+      return;
+    }
+    lastTapRef.current = { x: locationX, y: locationY, when: now };
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+    }
+    singleTapTimerRef.current = setTimeout(() => {
+      lastTapRef.current = null;
+      singleTapTimerRef.current = null;
+      onPressTogglePlay();
+    }, 265);
+  };
+
   return (
     <Pressable
-      onPress={onPressTogglePlay}
+      onPress={handleSurfacePress}
       style={styles.playerPressable}
       accessibilityRole="button"
       accessibilityLabel={isPlaying ? 'Tạm dừng video' : 'Phát video'}
@@ -550,6 +609,14 @@ export default function VideoPlayerSurface({
         playsInline
         onFirstFrameRender={handleFirstFrame}
       />
+      {posterSource && !firstFrameRendered && (
+        <Image
+          source={posterSource}
+          resizeMode="cover"
+          style={styles.posterCover}
+          accessibilityIgnoresInvertColors
+        />
+      )}
     </Pressable>
   );
 }
@@ -565,6 +632,15 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   videoView: {
+    width: '100%',
+    height: '100%',
+  },
+  posterCover: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     width: '100%',
     height: '100%',
   },

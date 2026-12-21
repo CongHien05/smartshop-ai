@@ -16,6 +16,7 @@ import type { TrustLensClaim, VideoCard } from '@/lib/types';
 import type { ResolvedVideoEvidence } from '@/lib/evidence/evidence-repository';
 import { answerThisMoment, type MomentAnswer } from '@/lib/ask-this-moment';
 import { formatTimestampMmSs } from '@/lib/utils';
+import { getPulseClipByVideoId } from '@/lib/pulse/pulse-media';
 import { Palette, Radius, Spacing } from '@/theme/tokens';
 
 export type EvidenceSheetMode = 'trustlens' | 'ask';
@@ -92,6 +93,7 @@ export default function VideoEvidenceSheet({
   const [question, setQuestion] = useState('');
   const [submittedKey, setSubmittedKey] = useState<string>('');
   const [askAnswer, setAskAnswer] = useState<MomentAnswer | null>(null);
+  const pulseClip = getPulseClipByVideoId(video.id);
 
   const expectedKey = `${snapshot.videoId}:${snapshot.mediaVersion}:${Math.floor(snapshot.capturedAtSec * 10)}`;
   const visibleAnswer = submittedKey === expectedKey ? askAnswer : null;
@@ -189,7 +191,7 @@ export default function VideoEvidenceSheet({
               styles.noticeBox,
               evidence.isFallbackActive
                 ? styles.noticeFallback
-                : evidence.isTechnicalFixture
+                : evidence.isTechnicalFixture || pulseClip
                   ? styles.noticeTech
                   : styles.noticeVerified,
             ]}
@@ -197,9 +199,17 @@ export default function VideoEvidenceSheet({
             <Ionicons
               name={evidence.isFallbackActive ? 'warning' : 'information-circle'}
               size={15}
-              color={evidence.isFallbackActive || evidence.isTechnicalFixture ? '#FBBF24' : '#2DD4BF'}
+              color={
+                evidence.isFallbackActive || evidence.isTechnicalFixture || pulseClip
+                  ? '#FBBF24'
+                  : '#2DD4BF'
+              }
             />
-            <Text style={styles.noticeText}>{evidence.noticeText}</Text>
+            <Text style={styles.noticeText}>
+              {pulseClip
+                ? `${pulseClip.demoBadgeLabel} — ${pulseClip.trustDisclaimer}`
+                : evidence.noticeText}
+            </Text>
           </View>
 
           {mode === 'trustlens' ? (

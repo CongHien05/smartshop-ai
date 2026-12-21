@@ -16,6 +16,7 @@ import { MOCK_SHOPS, MOCK_CATEGORIES } from '@/lib/mocks/catalog';
 import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
 import { useAppStore } from '@/features/store/app-store';
 import { useNoel } from '@/lib/noel/noel-store';
+import { getPulseClipByProductId } from '@/lib/pulse/pulse-media';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import {
   AppButton,
@@ -362,6 +363,32 @@ export default function ProductDetailScreen() {
             <Text style={styles.similarAiText}>Tìm món tương tự trong ngân sách</Text>
             <Ionicons name="chevron-forward" size={14} color={Palette.primary} />
           </TouchableOpacity>
+
+          {(() => {
+            const pulseClip = getPulseClipByProductId(product.id);
+            if (!pulseClip) return null;
+            return (
+              <TouchableOpacity
+                onPress={() => router.push(`/(tabs)/video?v=${encodeURIComponent(pulseClip.id)}`)}
+                style={[
+                  styles.similarAiBtn,
+                  {
+                    backgroundColor: '#17181F',
+                    borderColor: 'rgba(209,255,81,0.35)',
+                    marginTop: 8,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Xem video 3D minh họa của ${product.name}`}
+              >
+                <Ionicons name="play-circle" size={17} color="#D1FF51" />
+                <Text style={[styles.similarAiText, { color: '#FFFFFF' }]}>
+                  Xem video 3D · “{pulseClip.hook}”
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color="#D1FF51" />
+              </TouchableOpacity>
+            );
+          })()}
         </View>
 
         {/* Shop Card */}

@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 import { useWebNoel } from '@/components/providers/WebNoelProvider';
 import { DEMO_MODE } from '@/lib/mocks';
+import { getWebPulseClipByProductId } from '@/lib/pulse/pulse-media';
 
 export default function ProductActions({ product }: { product: ProductDetail }) {
   const router = useRouter();
@@ -38,6 +39,7 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
   const existingCartItem = cartItems.find((i) => i.product_id === product.id);
   const inCompare = compareIds.includes(product.id);
   const saved = isWishlisted(product.id);
+  const pulseClip = DEMO_MODE ? getWebPulseClipByProductId(product.id) : null;
 
   function handleAddToCart() {
     if (!isLoggedIn || !product.in_stock) return;
@@ -252,6 +254,17 @@ export default function ProductActions({ product }: { product: ProductDetail }) 
         >
           Tìm món tương tự trong ngân sách →
         </Link>
+        {pulseClip && (
+          <Link
+            href={`/video?v=${encodeURIComponent(pulseClip.id)}`}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#17181F] hover:bg-[#222430] border border-[#D1FF51]/40 px-4 py-2 text-xs font-bold text-white transition"
+          >
+            <span className="inline-flex w-5 h-5 rounded-full bg-[#D1FF51] text-[#101409] items-center justify-center text-[10px]">
+              ▶
+            </span>
+            <span>Xem video 3D · “{pulseClip.hook}”</span>
+          </Link>
+        )}
       </div>
 
       {/* Buy Now conflict resolution box */}

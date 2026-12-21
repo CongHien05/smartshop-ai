@@ -9,6 +9,8 @@ import { getInitials } from '@/lib/utils';
 import { Card, Button, Input, Badge } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
 import { useWebNoel } from '@/components/providers/WebNoelProvider';
+import { useWebPulse } from '@/components/providers/WebPulseProvider';
+import { formatPulseClock } from '@/lib/pulse/pulse-media';
 import type { SeasonThemeMode } from '@/lib/noel/theme-season';
 
 const THEME_OPTIONS: { mode: SeasonThemeMode; label: string; desc: string }[] = [
@@ -30,6 +32,13 @@ export default function ProfilePage() {
     wishlistIds,
     giftBox,
   } = useWebNoel();
+  const {
+    likedVideoIds,
+    pinnedMoments,
+    removePinnedMoment,
+    undoRemovePinnedMoment,
+    lastRemovedPin,
+  } = useWebPulse();
 
   const profile = MOCK_CUSTOMER_PROFILE;
   const [editing, setEditing] = useState(false);
@@ -223,6 +232,82 @@ export default function ProfilePage() {
             <p className="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
               {storageNotice}
             </p>
+          )}
+        </Card>
+
+        {/* Pulse Video Pinned Moments & Liked Videos */}
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 className="font-bold text-[var(--color-text)]">
+                Mốc video đã ghim ({pinnedMoments.length})
+              </h2>
+              <p className="text-xs text-[var(--color-muted)] mt-0.5">
+                Nhấn mốc để tua đúng giây đã lưu mà không ghi đè tiến độ xem khác.
+              </p>
+            </div>
+            <Link
+              href="/video?tab=liked"
+              className="rounded-full bg-[var(--color-primary-light)] px-3 py-1.5 text-xs font-bold text-[var(--color-primary)] hover:opacity-90 transition"
+            >
+              Video đã thích ({likedVideoIds.length}) →
+            </Link>
+          </div>
+
+          {lastRemovedPin && (
+            <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-[#17181F] px-3.5 py-2.5 text-xs text-white">
+              <span>Đã bỏ ghim mốc {formatPulseClock(lastRemovedPin.timestampSec)}.</span>
+              <button
+                type="button"
+                onClick={undoRemovePinnedMoment}
+                className="rounded-full bg-[#D1FF51] px-3 py-1 text-[11px] font-extrabold text-[#101409]"
+              >
+                Hoàn tác
+              </button>
+            </div>
+          )}
+
+          {pinnedMoments.length === 0 ? (
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-4 text-xs text-[var(--color-muted)] flex flex-wrap items-center justify-between gap-3">
+              <span>Chưa có khoảnh khắc nào được ghim trong Video Shopping.</span>
+              <Link href="/video" className="font-bold text-[var(--color-primary)] hover:underline">
+                Mở Video Feed →
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {pinnedMoments.map((pin) => (
+                <div
+                  key={pin.id}
+                  className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2.5"
+                >
+                  <Link
+                    href={`/video?v=${encodeURIComponent(pin.videoId)}&t=${pin.timestampSec}&req=acc-${encodeURIComponent(pin.id)}`}
+                    className="flex items-center gap-3 min-w-0 flex-1 group"
+                  >
+                    <span className="shrink-0 rounded-lg bg-[#17181F] px-2.5 py-1 font-mono text-xs font-extrabold text-[#D1FF51] tabular-nums">
+                      {formatPulseClock(pin.timestampSec)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[var(--color-text)] truncate group-hover:text-[var(--color-primary)]">
+                        {pin.hook || pin.videoId}
+                      </p>
+                      <p className="text-[11px] text-[var(--color-muted)]">
+                        Mở đúng khoảnh khắc trong Video Feed →
+                      </p>
+                    </div>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => removePinnedMoment(pin.id)}
+                    aria-label={`Bỏ ghim mốc ${formatPulseClock(pin.timestampSec)}`}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-muted)] hover:text-red-600 hover:bg-red-50 transition shrink-0"
+                  >
+                    Xóa
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
         </Card>
 

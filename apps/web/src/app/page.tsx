@@ -14,6 +14,7 @@ import {
 import { formatVND, formatRelativeTime } from '@/lib/utils';
 import { parseVndInteger } from '@/lib/commerce-store';
 import { NOEL_HERO_BANNER_SRC } from '@/lib/noel/demo-media';
+import { WEB_PULSE_DEMO_CLIPS } from '@/lib/pulse/pulse-media';
 import { useWebCommerce } from '@/components/providers/WebCommerceProvider';
 import { useWebNoel } from '@/components/providers/WebNoelProvider';
 import { useToast } from '@/components/ui/Toast';
@@ -548,7 +549,7 @@ export default function HomePage() {
             );
           })()}
 
-          {/* Video Shopping Strip */}
+          {/* Video Shopping Strip — 9:16 3D Pulse Showcase in Demo Mode */}
           <section aria-labelledby="video-preview-heading" className="pt-2">
             <div className="mb-4 flex items-end justify-between gap-3">
               <div>
@@ -559,7 +560,7 @@ export default function HomePage() {
                   Xem nhanh qua Video Shopping
                 </h2>
                 <p className="mt-1 text-sm text-[var(--color-muted)]">
-                  Mở sản phẩm ngay trong video và thêm thẳng vào Hộp quà hoặc Giỏ hàng.
+                  Trải nghiệm vuốt dọc 9:16, ghim khoảnh khắc và mở thông số sản phẩm ngay trên video.
                 </p>
               </div>
               <Link
@@ -570,30 +571,70 @@ export default function HomePage() {
               </Link>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {MOCK_VIDEO_CARDS.slice(0, 3).map((video) => (
-                <Link
-                  key={video.id}
-                  href={`/video/${video.id}`}
-                  className="group relative overflow-hidden rounded-2xl bg-[#0B1F19] aspect-video flex items-end border border-[var(--color-border)] hover:shadow-lg transition"
-                  aria-label={video.caption ?? 'Video Shopping'}
-                >
-                  <div className="absolute inset-0 bg-gradient-to-br from-[#093E33]/80 via-[#002017] to-slate-900 flex items-center justify-center">
-                    <div className="w-12 h-12 rounded-full bg-white/15 backdrop-blur flex items-center justify-center group-hover:scale-105 group-hover:bg-white/25 transition">
-                      <svg className="w-5 h-5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M8 5v14l11-7L8 5z" />
-                      </svg>
+            {DEMO_MODE ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {WEB_PULSE_DEMO_CLIPS.map((clip) => (
+                  <Link
+                    key={clip.id}
+                    href={`/video?v=${encodeURIComponent(clip.id)}`}
+                    className="group relative overflow-hidden rounded-3xl bg-[#08090D] aspect-[9/14] sm:aspect-[4/5] flex items-end border border-white/10 shadow-md hover:shadow-xl transition"
+                    aria-label={`${clip.hook} — ${clip.shortTitle}`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={clip.posterUrl}
+                      alt={clip.alt}
+                      className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#08090D]/92 via-[#08090D]/25 to-black/25" />
+
+                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
+                      <span className="px-2.5 py-1 rounded-full bg-[#08090D]/70 backdrop-blur-md border border-white/15 text-[10.5px] font-bold text-[#D1FF51]">
+                        00:08 · 3D Demo
+                      </span>
+                      <span className="w-9 h-9 rounded-full bg-[#D1FF51] text-[#101409] flex items-center justify-center shadow group-hover:scale-105 transition">
+                        <svg className="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M8 5v14l11-7L8 5z" />
+                        </svg>
+                      </span>
                     </div>
-                  </div>
-                  <div className="relative z-10 w-full p-4 bg-gradient-to-t from-black/80 via-black/35 to-transparent">
-                    <p className="text-[11px] text-white/75">{formatRelativeTime(video.published_at)}</p>
-                    <p className="mt-0.5 text-sm font-semibold text-white line-clamp-2">
-                      {video.caption}
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
+
+                    <div className="relative z-10 w-full p-4">
+                      <p className="text-[11px] font-bold text-[#D1FF51]">{clip.shortTitle}</p>
+                      <p className="mt-0.5 text-base font-extrabold text-white leading-snug">
+                        {clip.hook}
+                      </p>
+                      <p className="mt-1 text-[11px] text-white/75">{clip.track}</p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {MOCK_VIDEO_CARDS.slice(0, 3).map((video) => (
+                  <Link
+                    key={video.id}
+                    href={`/video/${video.id}`}
+                    className="group relative overflow-hidden rounded-2xl bg-[#0B1F19] aspect-video flex items-end border border-[var(--color-border)] hover:shadow-lg transition"
+                    aria-label={video.caption ?? 'Video Shopping'}
+                  >
+                    <div className="absolute inset-0 bg-gradient-to-br from-[#093E33]/80 via-[#002017] to-slate-900 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-full bg-white/15 backdrop-blur flex items-center justify-center group-hover:scale-105 group-hover:bg-white/25 transition">
+                        <svg className="w-5 h-5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M8 5v14l11-7L8 5z" />
+                        </svg>
+                      </div>
+                    </div>
+                    <div className="relative z-10 w-full p-4 bg-gradient-to-t from-black/80 via-black/35 to-transparent">
+                      <p className="text-[11px] text-white/75">{formatRelativeTime(video.published_at)}</p>
+                      <p className="mt-0.5 text-sm font-semibold text-white line-clamp-2">
+                        {video.caption}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Compact Smart Decision & AI Tools */}

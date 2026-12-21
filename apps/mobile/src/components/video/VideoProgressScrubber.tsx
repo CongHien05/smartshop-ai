@@ -16,12 +16,14 @@ interface VideoProgressScrubberProps {
   durationSec: number;
   claims: TrustLensClaim[];
   showEvidenceMarkers: boolean;
+  pinnedTimestampsSec?: number[];
   isBuffering: boolean;
   onScrubStart: () => void;
   onScrubChange: (sec: number) => void;
   onScrubEnd: (sec: number) => void;
   onScrubCancel?: () => void;
   onSeekToMarker: (sec: number, claim: TrustLensClaim) => void;
+  onSeekToPin?: (sec: number) => void;
 }
 
 export default function VideoProgressScrubber({
@@ -29,12 +31,14 @@ export default function VideoProgressScrubber({
   durationSec,
   claims,
   showEvidenceMarkers,
+  pinnedTimestampsSec = [],
   isBuffering,
   onScrubStart,
   onScrubChange,
   onScrubEnd,
   onScrubCancel,
   onSeekToMarker,
+  onSeekToPin,
 }: VideoProgressScrubberProps) {
   const [trackWidth, setTrackWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -108,6 +112,9 @@ export default function VideoProgressScrubber({
         </View>
       )}
       <View style={styles.progressWrap}>
+        <Text style={styles.timeLeft} numberOfLines={1}>
+          {isBuffering ? '•••' : formatTimestampMmSs(shownSec)}
+        </Text>
         <View
           style={styles.touchArea}
           onLayout={handleLayout}
@@ -147,6 +154,24 @@ export default function VideoProgressScrubber({
               { width: trackWidth > 0 ? trackWidth * progressRatio : `${progressRatio * 100}%` },
             ]}
           />
+          {trackWidth > 0 &&
+            canScrub &&
+            pinnedTimestampsSec.map((pinSec, idx) => {
+              const ratio = Math.max(0, Math.min(1, pinSec / durationSec));
+              return (
+                <TouchableOpacity
+                  key={`pin-tick-${idx}-${pinSec}`}
+                  onPress={() => (onSeekToPin ? onSeekToPin(pinSec) : onScrubEnd(pinSec))}
+                  hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Nhảy tới mốc đã ghim ${formatTimestampMmSs(pinSec)}`}
+                  style={[
+                    styles.pinTick,
+                    { left: Math.max(0, Math.min(trackWidth - 3, trackWidth * ratio - 1.5)) },
+                  ]}
+                />
+              );
+            })}
           {trackWidth > 0 && (
             <View
               pointerEvents="none"
@@ -183,9 +208,8 @@ export default function VideoProgressScrubber({
         </View>
       )}
 
-      <Text style={styles.timeText} numberOfLines={1}>
-        {isBuffering ? 'Đệm... ' : ''}
-        {formatTimestampMmSs(shownSec)} / {canScrub ? formatTimestampMmSs(durationSec) : '--:--'}
+      <Text style={styles.timeRight} numberOfLines={1}>
+        {canScrub ? formatTimestampMmSs(durationSec) : '--:--'}
       </Text>
       </View>
     </View>
@@ -225,29 +249,54 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   progressTrack: {
-    height: 4,
+    height: 3,
     borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.34)',
     position: 'relative',
     justifyContent: 'center',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: Palette.primary,
+    backgroundColor: '#FFFFFF',
     borderRadius: 99,
+  },
+  pinTick: {
+    position: 'absolute',
+    width: 3,
+    height: 11,
+    borderRadius: 2,
+    backgroundColor: '#D1FF51',
+    top: -4,
+    zIndex: 4,
   },
   playHead: {
     position: 'absolute',
     width: 8,
     height: 8,
     borderRadius: 99,
-    backgroundColor: Palette.white,
-    top: -2,
+    backgroundColor: '#FFFFFF',
+    top: -2.5,
+    zIndex: 5,
+  },
+  timeLeft: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    minWidth: 34,
+  },
+  timeRight: {
+    color: '#C0C1C7',
+    fontSize: 10.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    minWidth: 34,
+    textAlign: 'right',
   },
   markersOverlay: {
     position: 'absolute',
-    left: 0,
-    right: 78,
+    left: 42,
+    right: 42,
     top: 0,
     bottom: 0,
     justifyContent: 'center',

@@ -6,6 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { useNoel } from '@/lib/noel/noel-store';
+import { usePulse } from '@/lib/pulse/pulse-context';
+import { formatPulseClock } from '@/lib/pulse/pulse-store';
 import type { SeasonThemeMode } from '@/lib/noel/theme-season';
 import { DemoBanner, AppButton, StatusBadge } from '@/components/ui/MobileUI';
 
@@ -54,6 +56,13 @@ export default function AccountScreen() {
     wishlistIds,
     giftBox,
   } = useNoel();
+  const {
+    likedVideoIds,
+    pinnedMoments,
+    removePinnedMoment,
+    undoRemovePinnedMoment,
+    lastRemovedPin,
+  } = usePulse();
 
   const giftMenus: MenuEntry[] = [
     {
@@ -327,6 +336,143 @@ export default function AccountScreen() {
         </View>
 
         {renderGroup('Quà tặng & Đã lưu', giftMenus)}
+
+        {/* Pulse Video Pinned Moments & Liked Videos */}
+        <View
+          style={[
+            styles.privacyCard,
+            { backgroundColor: palette.surface, borderColor: palette.line },
+            Shadows.card,
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="bookmark" size={17} color={palette.primary} />
+              <Text style={[styles.title, { color: palette.ink }]}>
+                Mốc video đã ghim ({pinnedMoments.length})
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => router.push('/(tabs)/video?tab=liked' as Href)}
+              accessibilityRole="button"
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: Radius.pill,
+                backgroundColor: palette.primaryLight,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: palette.primary }}>
+                Đã thích ({likedVideoIds.length}) →
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {lastRemovedPin ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                backgroundColor: '#17181F',
+                borderRadius: Radius.md,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                marginTop: 8,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 12, flex: 1 }}>
+                Đã bỏ ghim mốc {formatPulseClock(lastRemovedPin.timestampSec)}.
+              </Text>
+              <TouchableOpacity
+                onPress={undoRemovePinnedMoment}
+                accessibilityRole="button"
+                style={{
+                  backgroundColor: '#D1FF51',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: Radius.pill,
+                }}
+              >
+                <Text style={{ color: '#101409', fontSize: 11, fontWeight: '800' }}>
+                  Hoàn tác
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {pinnedMoments.length === 0 ? (
+            <Text style={[styles.sub, { color: palette.muted, marginTop: 6 }]}>
+              Chưa có mốc video nào. Chạm nút Ghim trong màn hình Khám phá để lưu đúng giây cần xem lại.
+            </Text>
+          ) : (
+            <View style={{ gap: 8, marginTop: 10 }}>
+              {pinnedMoments.map((pin) => (
+                <View
+                  key={pin.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    backgroundColor: palette.page,
+                    borderWidth: 1,
+                    borderColor: palette.line,
+                    borderRadius: Radius.md,
+                    padding: 8,
+                  }}
+                >
+                  <TouchableOpacity
+                    onPress={() =>
+                      router.push(
+                        `/(tabs)/video?v=${encodeURIComponent(pin.videoId)}&t=${pin.timestampSec}&req=acc-${pin.id}-${Date.now()}` as Href
+                      )
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mở mốc ${formatPulseClock(pin.timestampSec)}: ${pin.hook}`}
+                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                  >
+                    <View
+                      style={{
+                        backgroundColor: '#17181F',
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        borderRadius: Radius.sm,
+                      }}
+                    >
+                      <Text style={{ color: '#D1FF51', fontSize: 11, fontWeight: '800' }}>
+                        {formatPulseClock(pin.timestampSec)}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }} numberOfLines={1}>
+                        {pin.hook || pin.videoId}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: palette.muted }} numberOfLines={1}>
+                        Nhấn để tua đúng khoảnh khắc
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => removePinnedMoment(pin.id)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xóa mốc ${formatPulseClock(pin.timestampSec)}`}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 17,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={palette.muted} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+
         {renderGroup('Mua sắm & Giao nhận', orderMenus)}
         {renderGroup('Kênh Người bán', sellerMenus)}
         {renderGroup('Công cụ Quyết định & AI', researchMenus)}

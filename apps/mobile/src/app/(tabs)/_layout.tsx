@@ -22,8 +22,8 @@ export function buildTabBarStyle(
       ? Math.floor((viewportWidth - 720) / 2)
       : 4;
   return {
-    backgroundColor: dark ? Palette.videoBg : surfaceBg,
-    borderTopColor: dark ? Palette.videoBorder : borderColor,
+    backgroundColor: dark ? '#08090D' : surfaceBg,
+    borderTopColor: dark ? '#24252C' : borderColor,
     borderTopWidth: StyleSheet.hairlineWidth,
     height: 58 + safeBottom,
     paddingTop: 4,
@@ -129,17 +129,20 @@ export default function TabsLayout() {
         options={{
           title: lVideo,
           tabBarAccessibilityLabel: 'Tab Video Khám phá',
-          tabBarStyle: buildTabBarStyle(true, safeBottomInset, layoutWidth),
-          tabBarActiveTintColor: Palette.white,
-          tabBarInactiveTintColor: '#94A3B8',
-          tabBarActiveBackgroundColor: 'rgba(81,70,229,0.34)',
+          tabBarStyle:
+            Platform.OS === 'web' && layoutWidth >= 900
+              ? { display: 'none' }
+              : buildTabBarStyle(true, safeBottomInset, layoutWidth),
+          tabBarActiveTintColor: '#D1FF51',
+          tabBarInactiveTintColor: '#B8B9C1',
+          tabBarActiveBackgroundColor: 'transparent',
           tabBarLabel: ({ color, focused }) =>
-            renderTabLabel(lVideo, typeof color === 'string' ? color : Palette.white, focused),
+            renderTabLabel(lVideo, typeof color === 'string' ? color : '#D1FF51', focused),
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'play-circle' : 'play-circle-outline'}
-              size={23}
-              color={typeof color === 'string' ? color : Palette.white}
+              size={24}
+              color={typeof color === 'string' ? color : '#D1FF51'}
             />
           ),
         }}
