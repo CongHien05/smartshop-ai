@@ -1,5 +1,9 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 19B · Hosted acceptance PASS
+
+Cửa sổ UTC 04:41:40–05:01:12.179 ngày 21/12/2026, operator ADMIN. Hai migration đã áp theo một lệnh --yes, journal 19; một private deployment --yes v3 ACTIVE JWT=true, public v2 giữ JWT=false. Postflight ACL/RLS/NOLOGIN đạt, worker vẫn 4 RPC, sáu event cũ nguyên hash. Buyer verified khớp inbox mới; GET /me trả tên và re-login giữ tên. Tạo đúng một order COD `57355788-bb54-49db-9090-ee76dc40ccb0` với replay cùng ID; event `2deaae66-61c3-467e-8e25-554bd83953dc` accepted, attempt 1, provider resend, receipt `01a296f8-1f19-7e22-9619-27edabe60c65`. Lead xác nhận nhận email thật; tổng outbox 1 accepted/1 failed/5 queued, hash 6 event cũ `36fb2ec4faa8bacc637281e0602a7967`. Cart 0, SKU synthetic tồn 0. 0 lease trên event mới, 0 worker/resolver, scheduler OFF. Không thay Auth redirects (hoãn APK). T011 NOT VERIFIED theo waiver Test. Release notes: [SPRINT-19B-RELEASE-NOTES.md](SPRINT-19B-RELEASE-NOTES.md).
+
 ## Sprint 19B · Profile và scoped email claim
 
 Migration 18–19 được Lead duyệt cùng waiver backup Test riêng, T011 NOT VERIFIED, cửa sổ 04:41:40–05:41:40 UTC ngày 21/12/2026. Preflight qua Pooler :5432 TLS verify-full + CA ghim: journal 17, executor postgres, ADMIN OPTION trên app_writer và app_order_email_store, owner đúng; 2 snapshot cùng hash, 0 phiên ghi cạnh tranh, outbox hash `36fb2ec4faa8bacc637281e0602a7967`, 1 failed/5 queued. Bản sửa local không thêm DB ACL hoặc sửa role. SQL scoped claim và profile PASS. [Phạm vi duyệt](SPRINT-19B-APPROVAL.md). APK hoãn theo ưu tiên Lead, scheduler OFF.

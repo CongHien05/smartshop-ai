@@ -1,5 +1,9 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 19B · Email E2E và profile PASS · Chờ tích hợp Git
+
+Hosted Test journal 19, migration 18–19 và private Edge v3 ACTIVE JWT=true, public v2 ACTIVE JWT=false. Một đơn COD pending `57355788-bb54-49db-9090-ee76dc40ccb0`, event `2deaae66-61c3-467e-8e25-554bd83953dc` accepted attempt 1, receipt Resend `01a296f8-1f19-7e22-9619-27edabe60c65`; Lead xác nhận đã nhận email thật. Checkout replay cùng order ID, cart trống, tồn SKU 0. Sáu event cũ giữ nguyên hash `36fb2ec4faa8bacc637281e0602a7967`. Scheduler OFF, worker/resolver 0, kết thúc đóng ghi 05:01:12.179 UTC. Buyer có tên hồ sơ và re-login giữ nguyên; SQL kiểm tên đăng ký, PATCH và RBAC đạt, Web/Mobile typecheck/lint đạt. APK/native redirects hoãn theo Lead; Expo Go đủ cho defense. Android sau reconnect ADB trả câu trả lời AI cho quick query Giày chạy bộ, tiêu chí Karatsu dưới 35.000 VND NOT VERIFIED do chạm nhầm quick query trong lượt thay thế được duyệt. [Release notes và kế hoạch Git](SPRINT-19B-RELEASE-NOTES.md).
+
 ## Sprint 19B · Checkpoint trước release Hosted
 
 Lead ưu tiên hoàn tất email/profile và chuẩn bị tích hợp Git; Expo Go đủ cho buổi bảo vệ. APK và native redirects hoãn. Profile tên NULL từ metadata đăng ký đã sửa qua RPC cùng ACL; tên đã cập nhật và RBAC được giữ. Đã phát hiện claim migration 17 tự sweep event cũ, bổ sung migration 19 giới hạn đúng UUID. PostgreSQL scratch 19 migration, kiểm tra SQL profile/claim PASS; 21/21 Deno Auth/one-shot PASS và ca metadata sau sửa lint PASS. Hai script DPAPI inbox mới và mật khẩu Buyer mới đã được Lead xác nhận thành công; test Windows PowerShell 5.1 với blob giả PASS. Lead duyệt hai migration, private deploy và một đơn/một email theo [manifest Sprint 19B](SPRINT-19B-APPROVAL.md). Tiền kiểm 2 snapshot ổn định, 0 phiên cạnh tranh, journal 17, role executor và ADMIN OPTION đúng, 1 failed/5 queued. Scheduler giữ OFF.
