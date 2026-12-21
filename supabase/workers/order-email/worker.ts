@@ -1,4 +1,5 @@
 import type { EmailMessage, Provider } from "./providers.ts";
+import { RecipientRetry } from "./recipient.ts";
 
 const statusLabels = {
   pending: "Đã đặt đơn",
@@ -118,11 +119,20 @@ export async function processOrderEmails(options: {
       onResult?.(claim.id, state ?? "lease_lost");
     };
 
-    const delivery = await outbox.resolve(claim);
-    if (!delivery) {
-      onResult?.(claim.id, "lease_lost");
-      continue;
-    }
+    const resolve = async () => {
+      try {
+        const delivery = await outbox.resolve(claim);
+        if (!delivery) onResult?.(claim.id, "lease_lost");
+        return delivery;
+      } catch (error) {
+        if (!(error instanceof RecipientRetry)) throw error;
+        await finish("retry");
+        return null;
+      }
+    };
+
+    const delivery = await resolve();
+    if (!delivery) continue;
     if (!delivery.recipient || !isMailbox(delivery.recipient)) {
       await finish("skip");
       continue;
@@ -153,11 +163,8 @@ export async function processOrderEmails(options: {
 
     // Re-check the authoritative recipient and time remaining after storing the
     // payload binding, before the outgoing request. No DB lock is held for I/O.
-    const current = await outbox.resolve(claim);
-    if (!current) {
-      onResult?.(claim.id, "lease_lost");
-      continue;
-    }
+    const current = await resolve();
+    if (!current) continue;
     if (current.recipient !== message.to) {
       await finish("binding_changed");
       continue;

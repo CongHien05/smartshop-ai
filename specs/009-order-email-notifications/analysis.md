@@ -12,4 +12,4 @@ Bao phủ 5/5 yêu cầu và 16/16 trường ràng buộc. Đã đối chiếu b
 
 - **Crash sau tiếp nhận.** Tránh cam kết exactly-once vô điều kiện. Adapter giữ provider, payload và khóa idempotency qua retry; hết kỳ hạn dừng ở unknown nếu trạng thái gửi bất định.
 - **Nguồn địa chỉ.** Xác minh Auth và lease ngay trước gửi. Không có giao dịch nguyên tử bao gồm cả Auth và provider; một email đổi sau khi request đã bắt đầu không thể thu hồi. Bất kỳ lần gửi lại nào phải tái xác minh và giữ nguyên payload.
-- **Hạ tầng.** Xác nhận quyền cột Auth và ngữ nghĩa xác minh trước khi kích hoạt, không thay ACL Auth hiện hữu của các vai trò khác. Đã kiểm worker mock cục bộ. Kích hoạt provider thật, lịch Hosted và credential vẫn chờ duyệt riêng.
+- **Hạ tầng.** Không cần thêm quyền DB hoặc policy Auth. Xác minh ngữ nghĩa xác minh Auth, credential Admin được cô lập và project ghim trước khi kích hoạt. Đã kiểm worker mock cục bộ. Kích hoạt provider thật, lịch Hosted và credential vẫn chờ duyệt riêng.

@@ -15,7 +15,7 @@ Thiết kế đã duyệt. Các nhiệm vụ dưới đây hoàn thành cục b�
 ## Giai đoạn 3 — US2 / Người nhận và quyền
 
 - [X] T005 [US2] Viết EM-T02/05 về quyền theo lease, nguồn Auth và log trong `supabase/tests/database/order_email_outbox_test.sql` và `supabase/workers/order-email/worker_test.ts`.
-- [X] T006 [US2] Tạo RPC resolve/prepare giới hạn event/lease và quyền Auth theo cột trong `supabase/migrations/20261221100000_order_email_outbox.sql`.
+- [X] T006 [US2] Tạo RPC resolve/prepare giới hạn event/lease, giữ Auth ngoài DB trong `supabase/migrations/20261221100000_order_email_outbox.sql`.
 - [X] T007 [US2] Dựng template phiên bản hóa, khóa fingerprint và config OFF/fake ở `supabase/workers/order-email/worker.ts` và `supabase/workers/order-email/providers.ts`.
 
 ## Giai đoạn 4 — US3 / Gửi, retry và kết thúc

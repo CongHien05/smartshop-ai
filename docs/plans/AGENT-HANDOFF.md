@@ -1,5 +1,9 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 17B · Auth Admin resolver · Checkpoint cục bộ
+
+Reviews Hosted đã nghiệm thu riêng ở RC f2b8c114, journal 16 theo lần kiểm gần nhất. Checkpoint email mới nằm trên codex/sprint-17b-email-auth-admin và được xác định bằng commit chứa mục này. Migration #17 bỏ truy cập DB Auth; resolver loopback gọi Auth Admin theo buyer và lease. Kết quả tái sử dụng: 17/17 migration local, 2 nhóm SQL, 10/10 unit, 1/1 tích hợp, Deno lint. Chờ duyệt executor, backup, host/lịch, credential, provider và sender. Worker/resolver giữ OFF. Xem [manifest phát hành email](SPRINT-17B-EMAIL-AUTH-ADMIN-RELEASE.md).
+
 ## Sprint 17B · Order Email Notifications · Đã nghiệm thu cục bộ
 
 Candidate nằm trên nhánh `codex/sprint-17b-order-email` từ `f2b8c114`. Xem commit chứa mục bàn giao này để lấy SHA checkpoint. PostgreSQL 17.12 áp dụng 17/17 migration, hai nhóm kiểm tra SQL đạt, 6/6 unit và 1/1 tích hợp PostgreSQL với provider giả đạt. Deno lint đạt. Entrypoint mặc định thoát khi không có quyền mạng hoặc kết nối DB. Sprint 17A và PR #23 giữ nguyên.

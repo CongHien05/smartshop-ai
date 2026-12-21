@@ -11,13 +11,14 @@ BEGIN
     WHERE has_any_column_privilege(r, 'app.order_email_outbox', 'SELECT,INSERT,UPDATE,REFERENCES')
       OR has_table_privilege(r, 'app.order_email_outbox', 'DELETE')
   ) OR has_function_privilege('app_runtime','app.claim_order_email(timestamptz)','EXECUTE')
-    OR has_column_privilege('app_order_email_worker','auth.users','email','SELECT')
+    OR has_schema_privilege('app_order_email_worker','auth','USAGE')
+    OR has_schema_privilege('app_order_email_store','auth','USAGE')
+    OR has_any_column_privilege('app_order_email_store','auth.users','SELECT')
+    OR EXISTS (SELECT FROM pg_policy WHERE polrelid='auth.users'::regclass AND polname='order_email_verified_auth')
   THEN RAISE EXCEPTION 'Outbox ACL leak'; END IF;
 END
 $$;
 
-UPDATE auth.users SET email = 'buyer-a@example.test', email_confirmed_at = now()
-WHERE id = '10000000-0000-4000-8000-000000000001';
 
 SET LOCAL ROLE app_runtime;
 SELECT set_config('app.actor_kind','authenticated',true),
@@ -101,7 +102,8 @@ BEGIN
   IF event_id IS NULL OR lease IS NULL THEN RAISE EXCEPTION 'Missing claim'; END IF;
   IF app.resolve_order_email(event_id, gen_random_uuid()) IS NOT NULL THEN RAISE EXCEPTION 'Stale lease resolved recipient'; END IF;
   resolved := app.resolve_order_email(event_id, lease);
-  IF resolved->>'recipient' IS DISTINCT FROM 'buyer-a@example.test' THEN RAISE EXCEPTION 'Wrong authoritative email'; END IF;
+  IF resolved->>'buyer_id' IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
+    OR resolved ? 'recipient' THEN RAISE EXCEPTION 'Incorrect lease-bound buyer projection'; END IF;
   IF NOT app.prepare_order_email(event_id, lease, 'fake', repeat('a',64)) THEN RAISE EXCEPTION 'Prepare failed'; END IF;
   IF app.prepare_order_email(event_id, lease, 'fake', repeat('b',64)) THEN RAISE EXCEPTION 'Changed payload allowed'; END IF;
   IF app.finish_order_email(event_id, gen_random_uuid(), 'accepted', 'test-id', 0) IS NOT NULL THEN RAISE EXCEPTION 'Stale lease acknowledged'; END IF;
@@ -119,5 +121,5 @@ BEGIN
   THEN RAISE EXCEPTION 'Provider failure invalidated order or retry not scheduled'; END IF;
 END
 $$;
-\echo PASS verified email, rollout cutoff, stale leases, payload pin, retry and committed order
+\echo PASS lease-bound buyer, no Auth grants or policy, rollout cutoff, stale leases, payload pin, retry and committed order
 ROLLBACK;

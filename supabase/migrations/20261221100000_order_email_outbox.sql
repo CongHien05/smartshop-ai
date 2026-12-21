@@ -5,13 +5,6 @@ CREATE ROLE app_order_email_store NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCR
 CREATE ROLE app_order_email_worker LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB NOREPLICATION PASSWORD NULL;
 GRANT app_order_email_enqueue, app_order_email_store TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 
--- Use the authoritative Auth row even when auth.users has RLS enabled.
--- This role has no login and can execute only the lease-bound worker routines.
-GRANT USAGE ON SCHEMA auth TO app_order_email_store;
-GRANT SELECT (id, email, email_confirmed_at, email_change) ON auth.users TO app_order_email_store;
-CREATE POLICY order_email_verified_auth ON auth.users FOR SELECT TO app_order_email_store
-  USING (email_confirmed_at IS NOT NULL AND nullif(btrim(email),'') IS NOT NULL
-    AND nullif(btrim(email_change),'') IS NULL);
 
 SET LOCAL ROLE app_owner;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -116,8 +109,8 @@ BEGIN
     JOIN app.order_email_outbox start ON start.order_id=e.order_id AND start.status='pending'
     WHERE (e.delivery_state='queued' OR (e.delivery_state='leased' AND e.lease_expires_at<=tick))
       AND (start.created_at < p_not_before OR e.attempt_count>=6 OR
-        e.created_at + interval '24 hours' <= tick + interval '25 seconds' OR
-        e.first_send_at + interval '12 hours' <= tick + interval '25 seconds')
+        e.created_at + interval '24 hours' <= tick + interval '35 seconds' OR
+        e.first_send_at + interval '12 hours' <= tick + interval '35 seconds')
     ORDER BY e.created_at,e.id LIMIT 20 FOR UPDATE OF e SKIP LOCKED
   )
   UPDATE app.order_email_outbox e
@@ -136,8 +129,8 @@ BEGIN
     WHERE ((e.delivery_state='queued' AND e.available_at<=tick)
       OR (e.delivery_state='leased' AND e.lease_expires_at<=tick))
       AND start.created_at>=p_not_before
-      AND e.attempt_count<6 AND e.created_at+interval '24 hours'>tick+interval '25 seconds'
-      AND (e.first_send_at IS NULL OR e.first_send_at+interval '12 hours'>tick+interval '25 seconds')
+      AND e.attempt_count<6 AND e.created_at+interval '24 hours'>tick+interval '35 seconds'
+      AND (e.first_send_at IS NULL OR e.first_send_at+interval '12 hours'>tick+interval '35 seconds')
     ORDER BY e.created_at,e.id LIMIT 1 FOR UPDATE OF e SKIP LOCKED
   )
   UPDATE app.order_email_outbox e
@@ -156,14 +149,12 @@ LANGUAGE sql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp SET row_security = on
 RETURN (
   SELECT jsonb_build_object('order_id',o.id,'status',e.status,'occurred_at',e.created_at,
-    'template_version',e.template_version,'recipient',u.email)
+    'template_version',e.template_version,'buyer_id',o.buyer_id)
   FROM app.order_email_outbox e JOIN app.orders o ON o.id=e.order_id
-  LEFT JOIN auth.users u ON u.id=o.buyer_id AND u.email_confirmed_at IS NOT NULL
-    AND nullif(btrim(u.email),'') IS NOT NULL AND nullif(btrim(u.email_change),'') IS NULL
   WHERE e.id=p_id AND e.lease_token=p_lease AND e.delivery_state='leased'
-    AND e.lease_expires_at>clock_timestamp()+interval '25 seconds'
-    AND e.created_at+interval '24 hours'>clock_timestamp()+interval '25 seconds'
-    AND (e.first_send_at IS NULL OR e.first_send_at+interval '12 hours'>clock_timestamp()+interval '25 seconds')
+    AND e.lease_expires_at>clock_timestamp()+interval '35 seconds'
+    AND e.created_at+interval '24 hours'>clock_timestamp()+interval '35 seconds'
+    AND (e.first_send_at IS NULL OR e.first_send_at+interval '12 hours'>clock_timestamp()+interval '35 seconds')
 );
 
 CREATE FUNCTION app.prepare_order_email(p_id uuid,p_lease uuid,p_provider text,p_fingerprint text) RETURNS boolean
@@ -179,9 +170,9 @@ BEGIN
       payload_fingerprint=coalesce(payload_fingerprint,p_fingerprint),
       first_send_at=coalesce(first_send_at,clock_timestamp())
   WHERE id=p_id AND lease_token=p_lease AND delivery_state='leased'
-    AND lease_expires_at>clock_timestamp()+interval '25 seconds'
-    AND created_at+interval '24 hours'>clock_timestamp()+interval '25 seconds'
-    AND (first_send_at IS NULL OR first_send_at+interval '12 hours'>clock_timestamp()+interval '25 seconds')
+    AND lease_expires_at>clock_timestamp()+interval '35 seconds'
+    AND created_at+interval '24 hours'>clock_timestamp()+interval '35 seconds'
+    AND (first_send_at IS NULL OR first_send_at+interval '12 hours'>clock_timestamp()+interval '35 seconds')
     AND (provider_binding IS NULL OR (provider_binding=p_provider AND payload_fingerprint=p_fingerprint));
 
   RETURN FOUND;
@@ -211,7 +202,7 @@ BEGIN
     WHERE id=p_id AND lease_token=p_lease AND delivery_state='leased' FOR UPDATE;
   tick := clock_timestamp();
   IF NOT FOUND OR event.lease_expires_at<=tick THEN RETURN NULL; END IF;
-  IF p_outcome IN ('accepted','retry','uncertain','permanent','unknown') AND event.first_send_at IS NULL
+  IF p_outcome IN ('accepted','uncertain','permanent','unknown') AND event.first_send_at IS NULL
   THEN RAISE SQLSTATE '22023'; END IF;
 
   uncertain := event.delivery_uncertain OR p_outcome IN ('uncertain','unknown');
@@ -230,7 +221,7 @@ BEGIN
     ELSE
       next_at := tick + make_interval(secs => greatest(p_retry_after,
         (ARRAY[60,300,900,3600,10800,10800])[event.attempt_count] * (1 + random() * 0.2)));
-      IF event.attempt_count>=6 OR next_at+interval '25 seconds'>=
+      IF event.attempt_count>=6 OR next_at+interval '35 seconds'>=
           least(event.created_at+interval '24 hours',event.first_send_at+interval '12 hours') THEN
         next_state := CASE WHEN uncertain THEN 'unknown' ELSE 'failed' END;
         reason := 'retry_exhausted';

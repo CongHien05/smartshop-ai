@@ -14,13 +14,14 @@ Dữ liệu tổng hợp trên PostgreSQL loopback, provider giả và fetch gi�
 
 - PostgreSQL 17.12: 17/17 migration. Hai nhóm SQL đạt, gồm checkout/replay, tiến trạng thái/hủy, rollback, tồn kho, Auth, cutoff, lease và retry.
 - Deno: 6/6 unit và 1/1 tích hợp PostgreSQL thật với adapter giả. Hai worker cạnh tranh, mất ACK sau provider accept, khóa provider thay đổi, đơn lịch sử, email đang đổi và hết hạn đều được kiểm tra.
-- Deno lint đạt. Entrypoint chạy thành công ở chế độ tắt mặc định mà không cấp quyền mạng.
+- Deno lint đạt. Worker và resolver thoát ở mặc định OFF mà không cấp quyền mạng. Redesign Auth Admin có 10/10 unit và 1/1 tích hợp local. Migration #17 áp dụng dưới role không phải superuser, không có quyền schema Auth. Hai nhóm SQL xác minh ACL và hành vi đơn như trước.
 
 Từ `supabase/functions`, với `ORDER_EMAIL_ENABLED` chưa đặt, chạy:
 
 ```powershell
 deno run --config ./deno.json --cached-only --frozen --no-prompt --allow-env=ORDER_EMAIL_ENABLED ../workers/order-email/main.ts
-deno test --cached-only --frozen --no-prompt ../workers/order-email/worker_test.ts
+deno run --config ./deno.json --cached-only --frozen --no-prompt --allow-env=ORDER_EMAIL_RESOLVER_ENABLED ../workers/order-email/resolver.ts
+deno test --cached-only --frozen --no-prompt ../workers/order-email/worker_test.ts ../workers/order-email/resolver_test.ts
 ```
 
 Ca tích hợp `worker_db_test.ts` yêu cầu database scratch `smartshop_email_test` trên 127.0.0.1 với fixture đơn cũ nạp trước migration 17, hai DSN riêng `SMARTSHOP_EMAIL_WORKER_TEST_URL` và `SMARTSHOP_EMAIL_OBSERVER_TEST_URL`. Không dùng dữ liệu hoặc credential Hosted.

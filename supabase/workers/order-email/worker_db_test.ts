@@ -1,6 +1,8 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import postgres from "postgres";
-import { createOutbox } from "./db.ts";
+import { createOutbox, resolveDeliveryTarget } from "./db.ts";
+import { createRecipientResolver } from "./resolver.ts";
+import { RecipientRetry } from "./recipient.ts";
 import type { Provider } from "./providers.ts";
 import {
   createFingerprint,
@@ -44,9 +46,8 @@ Deno.test({
       const [{ cutoff }] = await observer<{ cutoff: string }[]>`
         select (clock_timestamp()-interval '10 seconds')::text as cutoff
       `;
-      await observer`
-        update auth.users set email='verified@example.test',email_confirmed_at=clock_timestamp() where id=${buyerId}::uuid
-      `;
+      let pendingEmailChange = false;
+      let authUnavailable = false;
 
       const insertOrder = async (historical = false) => {
         const key = crypto.randomUUID();
@@ -68,8 +69,30 @@ Deno.test({
       const historical = await insertOrder(true);
       await observer`update app.orders set status='confirmed' where id=${historical}::uuid`;
       const order = await insertOrder();
-      const a = createOutbox(first);
-      const b = createOutbox(second);
+      const mockAuth = (id: string) => {
+        equal(id, buyerId);
+        if (authUnavailable) return Promise.reject(new RecipientRetry());
+        return Promise.resolve({
+          id,
+          email: "verified@example.test",
+          email_confirmed_at: "2026-01-01T00:00:00Z",
+          new_email: pendingEmailChange ? "new@example.test" : "",
+        });
+      };
+      const a = createOutbox(
+        first,
+        createRecipientResolver(
+          (claim) => resolveDeliveryTarget(first, claim),
+          mockAuth,
+        ),
+      );
+      const b = createOutbox(
+        second,
+        createRecipientResolver(
+          (claim) => resolveDeliveryTarget(second, claim),
+          mockAuth,
+        ),
+      );
       const fingerprint = await createFingerprint("ab".repeat(32));
       let crashAfterSend = true;
       const accepted = new Set<string>();
@@ -173,7 +196,19 @@ Deno.test({
         result_code: "retry_exhausted",
       });
 
-      await observer`update auth.users set email_change='new@example.test' where id=${buyerId}::uuid`;
+      pendingEmailChange = true;
+      authUnavailable = true;
+      const authFailure = await insertOrder();
+      await run(a);
+      const [queued] =
+        await observer`select delivery_state,first_send_at,attempt_count
+        from app.order_email_outbox where order_id=${authFailure}::uuid`;
+      deepEqual({ ...queued }, {
+        delivery_state: "queued",
+        first_send_at: null,
+        attempt_count: 1,
+      });
+      authUnavailable = false;
       const pendingChange = await insertOrder();
       await run(a);
       const [skipped] =

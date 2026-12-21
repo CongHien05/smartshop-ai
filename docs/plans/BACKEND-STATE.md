@@ -1,5 +1,9 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 17B · Migration 17 sửa resolver · Checkpoint cục bộ mới
+
+Pin LF mới cho migration #17 là `47f2c03445bbef6650977372136addc178580f46d6660cfd8a1f32ed4f3bcd31`. 17/17 migration local và 2 nhóm SQL đạt. #17 chạy dưới executor không superuser, không quyền Auth. 10/10 unit, 1/1 tích hợp mock và lint đạt. Resolver chỉ dùng Auth Admin server-side qua loopback, không thêm grant hoặc policy Auth. Không thay Hosted, worker và resolver OFF. Journal Hosted gần nhất là 16 đã nghiệm thu Reviews-only. T011 recovery NOT VERIFIED. Các yêu cầu deploy và cấu hình mới nằm trong [manifest email](SPRINT-17B-EMAIL-AUTH-ADMIN-RELEASE.md); phần 17B tiếp theo là checkpoint lịch sử.
+
 ## Sprint 17B · Migration 17 và worker email · Local ACCEPT
 
 Migration `20261221100000_order_email_outbox.sql`, SHA-256 LF `ab26c88ebec660dda84afe81aabf78d371532be3b890b25e0d5fd8628cde014c`. PostgreSQL 17.12 local áp dụng 17/17 migration, hai nhóm SQL đạt, Deno 6/6 unit + 1/1 tích hợp PostgreSQL với provider giả đạt, lint đạt. Đã xác minh checkout, chuyển trạng thái, hủy và tồn kho giữ nguyên. Đã kiểm lease cạnh tranh, mất ACK, xoay credential, hết hạn retry và loại đơn lịch sử. Cụm scratch đã dừng và dọn.
