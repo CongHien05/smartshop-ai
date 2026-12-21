@@ -12,6 +12,7 @@ import {
 import { AppStoreProvider, useAppStore } from '@/features/store/app-store';
 import { GlobalToast } from '@/components/ui/MobileUI';
 import { NoelProvider, useNoel } from '@/lib/noel/noel-store';
+import { PulseProvider } from '@/lib/pulse/pulse-context';
 import { NOEL_FONT_ASSETS } from '@/lib/noel/demo-media';
 
 if (Platform.OS !== 'web') {
@@ -64,7 +65,9 @@ export default function RootLayout() {
   const content = (
     <AppStoreProvider>
       <NoelProvider>
-        <RootShell fontsReady={fontsReady} />
+        <PulseProvider>
+          <RootShell fontsReady={fontsReady} />
+        </PulseProvider>
       </NoelProvider>
     </AppStoreProvider>
   );

@@ -32,12 +32,21 @@ import type {
 // In Real Mode, playback URLs come strictly from GET /api/v1/videos/{id}/playback.
 const DEMO_LOCAL_VIDEO_URL = '/videos/demo-cc0-fallback.mp4';
 const DEMO_VIDEO_URLS: Record<string, string> = {
+  'pulse-anc-night-v1': '/demo-pulse/anc-night.mp4',
+  'pulse-gt5-sunrise-v1': '/demo-pulse/gt5-sunrise.mp4',
+  'pulse-mini-creek-v1': '/demo-pulse/mini-creek.mp4',
   'vid-01': DEMO_LOCAL_VIDEO_URL,
   'vid-02': DEMO_LOCAL_VIDEO_URL,
   'vid-03': DEMO_LOCAL_VIDEO_URL,
   'vid-04': DEMO_LOCAL_VIDEO_URL,
   'vid-05': DEMO_LOCAL_VIDEO_URL,
   'vid-06': DEMO_LOCAL_VIDEO_URL,
+};
+
+const DEMO_PULSE_PRODUCT_MAP: Record<string, string[]> = {
+  'pulse-anc-night-v1': ['prod-01'],
+  'pulse-gt5-sunrise-v1': ['prod-03'],
+  'pulse-mini-creek-v1': ['prod-09'],
 };
 
 export const DEMO_MODE = !process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -716,6 +725,11 @@ export const mockApi = {
 
   async getVideoProducts(id: string): Promise<ApiResponse<Page<ProductCard>>> {
     await randomDelay();
+    const pulseProductIds = DEMO_PULSE_PRODUCT_MAP[id];
+    if (pulseProductIds) {
+      const products = MOCK_PRODUCT_CARDS.filter((p) => pulseProductIds.includes(p.id));
+      return page(products);
+    }
     const video = MOCK_SELLER_VIDEOS.find(v => v.id === id);
     if (!video) return page([]);
     const products = MOCK_PRODUCT_CARDS.filter(p => video.product_ids.includes(p.id));

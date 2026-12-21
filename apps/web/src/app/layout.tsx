@@ -5,6 +5,7 @@ import './globals.css';
 import { ToastProvider } from '@/components/ui/Toast';
 import { WebCommerceProvider } from '@/components/providers/WebCommerceProvider';
 import { WebNoelProvider } from '@/components/providers/WebNoelProvider';
+import { WebPulseProvider } from '@/components/providers/WebPulseProvider';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -40,7 +41,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full flex flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
         <ToastProvider>
           <WebCommerceProvider>
-            <WebNoelProvider>{children}</WebNoelProvider>
+            <WebNoelProvider>
+              <WebPulseProvider>{children}</WebPulseProvider>
+            </WebNoelProvider>
           </WebCommerceProvider>
         </ToastProvider>
       </body>
