@@ -72,6 +72,11 @@ function LoginForm() {
           Phiên đăng nhập trước đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.
         </div>
       )}
+      {(searchParams.has('error') || searchParams.has('error_code')) && (
+        <p role="alert" className="mb-5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          Liên kết xác nhận không hợp lệ hoặc đã hết hạn. Hãy kiểm tra email mới nhất.
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {errors.general && (

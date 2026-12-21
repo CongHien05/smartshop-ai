@@ -32,6 +32,14 @@ import {
   onMobileSessionInvalidated,
 } from '@/lib/api/client';
 import { MOBILE_AUTH_EMAIL_PATH, type RecoveryDeepLinkPayload } from '@/lib/auth/auth-core';
+import { explainRecommendation } from '../../../../shared/recommendation-explanation';
+import { signupConfirmationRedirect } from '../../../../shared/signup-confirmation';
+
+type DisplayRecommendation = RecommendedProductItem | {
+  product: ProductDetail;
+  reason: string;
+  source: 'server';
+};
 
 interface ToastState {
   message: string;
@@ -112,7 +120,7 @@ interface AppStoreValue {
   fairFeed: FairFeedControls;
   updateFairFeed: (partial: Partial<FairFeedControls>) => void;
   resetFairFeed: () => void;
-  recommendations: RecommendedProductItem[];
+  recommendations: DisplayRecommendation[];
   savedCompareIds: string[];
   toggleCompareProduct: (productId: string) => { added: boolean; limitReached: boolean };
   setCompareIds: (ids: string[]) => void;
@@ -283,12 +291,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
             setProfile(null);
             setSessionExpired(true);
             setAuthStatus('guest');
+          } else if (profile?.display_name === null) {
+            void reloadSession();
           }
         });
       }
     });
     return () => sub.remove();
-  }, [authStatus]);
+  }, [authStatus, profile?.display_name, reloadSession]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
@@ -308,7 +318,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const signUp = useCallback(
     async (params: { displayName: string; email: string; password: string }) => {
-      const redirectUrl = Linking.createURL(MOBILE_AUTH_EMAIL_PATH.confirmation);
+      const appRedirect = Linking.createURL(MOBILE_AUTH_EMAIL_PATH.confirmation);
+      const supabaseOrigin = process.env.EXPO_PUBLIC_SUPABASE_URL;
+      const redirectUrl = supabaseOrigin
+        ? signupConfirmationRedirect(supabaseOrigin, appRedirect)
+        : appRedirect;
       const res = await mobileAuth.signUp(
         {
           displayName: params.displayName,
@@ -634,12 +648,13 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const signals = useMemo(() => Array.from(signalsMap.values()), [signalsMap]);
 
-  const recommendations = useMemo<RecommendedProductItem[]>(() => {
+  const recommendations = useMemo<DisplayRecommendation[]>(() => {
     if (!configured) return computeRecommendations({ catalog: catalogProducts, signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed, limit: 6 });
-    return (serverRecommendations?.items ?? []).map(product => ({
+    if (!serverRecommendations) return [];
+    return serverRecommendations.items.map(product => ({
       product: { ...product, description: null, attributes: {}, images: [] },
-      rawScore: 0, score: 0, reason: 'Gợi ý từ danh mục SmartShop', matchedCategory: '',
-      contributions: [], budgetStatus: 'unset', missingInfo: [],
+      source: 'server' as const,
+      reason: explainRecommendation(serverRecommendations),
     }));
   }, [configured, serverRecommendations, catalogProducts, signals, consentGranted, preferredCategoryIds, budgetLimitVnd, mustHaveRequirements, fairFeed]);
 

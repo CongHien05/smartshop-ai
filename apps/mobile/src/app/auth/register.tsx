@@ -86,7 +86,7 @@ export default function RegisterScreen() {
                   <Text style={styles.confirmTitle}>Đã tiếp nhận yêu cầu đăng ký</Text>
                   <Text style={styles.confirmText}>
                     Nếu email {email.trim()} chưa được sử dụng, hệ thống đã gửi liên kết xác nhận.
-                    Mở liên kết trong email, sau đó quay lại ứng dụng để đăng nhập.
+                    Mở liên kết xác nhận trong trình duyệt, sau đó quay lại Expo Go hoặc ứng dụng để đăng nhập.
                   </Text>
                 </View>
               </View>

@@ -419,6 +419,8 @@ export async function POST(request: NextRequest, ctx: AuthRouteCtx) {
       );
       if (patched.ok) {
         finalProfile = patched.profile;
+      } else {
+        return jsonError(patched.status, patched.code, patched.message, patched.requestId, cookiesToSet);
       }
     }
 
