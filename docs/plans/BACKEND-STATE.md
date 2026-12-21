@@ -1,5 +1,17 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 18C · Dataset giữ cho buổi bảo vệ
+
+Operator ADMIN hoàn tất manifest trên Hosted Test `fflaqgakytndxbmrhlkt` ngày 21/12/2026 UTC. Session Pooler TLS verify-full với CA ghim, executor postgres, journal 16; bucket private giữ 50.000.000 byte và JPEG/PNG/MP4. Email giao dịch OFF, outbox #17 chưa có. Khóa secret mặc định từ CLI bị che khiến thử đầu Auth Admin trả 401 và chưa tạo tài khoản. Kiểm kê xác nhận 0 tài khoản trước khi dùng khóa server `service_role` hiện có qua Auth Admin SDK, sau đó tạo đúng bốn tài khoản và một app-role Admin mới, duyệt ba Seller qua API.
+
+Phạm vi đã giữ gồm 6 danh mục, 30 sản phẩm/ảnh, 6 video và 30 liên kết sản phẩm, 2 địa chỉ synthetic, 6 đơn COD (3 Delivered, 1 Confirmed, 1 Shipping, 1 Cancelled) và 6 review. Sáu video hoàn tất qua signed TUS và đọc HTTP Range 206. Public catalogue 30/30, review 6/6; Buyer/Seller ngoài phạm vi 404, Guest cart 401. Hai đơn bằng chứng 16D vẫn đúng trạng thái; giỏ Buyer A/B trống sau seed.
+
+Ledger cục bộ `s18c-execution.jsonl` ghi ID/path chính xác, SHA-256 `1c087597174381dd5936a569dc82d6c5840ff82bccd2585eb8942b58fc1caac4`. Gemini `a4353271-c51c-4905-a546-58d27fdfc50c` trả A1 demo 29.000 VND còn hàng; Recommendation 5 mục. Đây là bằng chứng Hosted, Android vẫn NOT VERIFIED do thiếu thiết bị ADB. [Manifest đã duyệt](SPRINT-18C-HOSTED-APPROVAL.md).
+
+## Sprint 18B · Hosted Test Auth redirect
+
+Hai URL Expo Go LAN đã được thêm theo duyệt trước. Auth vẫn trả HTTP 303 về `http://localhost:3000` cho cả hai đường dẫn trong kiểm tra với mã giả lập, phù hợp với kiểm tra IP dạng số ngoài loopback của Supabase Auth. Không sửa Hosted trong lượt chẩn đoán. Public catalogue và Reviews A1 trả 200, video feed trống. Xem [sổ Android E2E](SPRINT-18B-ANDROID-E2E.md).
+
 ## Sprint 17B · Migration 17 sửa resolver · Checkpoint cục bộ mới
 
 Pin LF mới cho migration #17 là `47f2c03445bbef6650977372136addc178580f46d6660cfd8a1f32ed4f3bcd31`. 17/17 migration local và 2 nhóm SQL đạt. #17 chạy dưới executor không superuser, không quyền Auth. 10/10 unit, 1/1 tích hợp mock và lint đạt. Resolver chỉ dùng Auth Admin server-side qua loopback, không thêm grant hoặc policy Auth. Không thay Hosted, worker và resolver OFF. Journal Hosted gần nhất là 16 đã nghiệm thu Reviews-only. T011 recovery NOT VERIFIED. Các yêu cầu deploy và cấu hình mới nằm trong [manifest email](SPRINT-17B-EMAIL-AUTH-ADMIN-RELEASE.md); phần 17B tiếp theo là checkpoint lịch sử.

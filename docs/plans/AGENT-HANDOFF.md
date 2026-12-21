@@ -1,5 +1,17 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 18C · Demo Hosted đạt · Android chờ ADB
+
+Hosted Test `fflaqgakytndxbmrhlkt` giữ 4 tài khoản demo (`admin@demo.test`, `seller1@demo.test`, `seller2@demo.test`, `seller3@demo.test`), 3 shop, 6 danh mục, 30 sản phẩm active kèm ảnh private, 6 video, 6 đơn COD và 6 review đủ điều kiện. Đăng nhập các tài khoản mới đã xác minh qua Auth SDK. Mật khẩu ở bốn mục DPAPI chỉ ADMIN. Công cụ cục bộ `Show-DemoPassword.ps1` hiển thị đúng mật khẩu cho từng email trong cửa sổ 20 giây.
+
+Android 18B PASS đăng ký, xác minh qua email và đăng nhập thủ công. Android E2E 18C NOT VERIFIED cho toàn bộ hành trình vì ADB thấy 0 thiết bị. Metro LAN `exp://192.168.1.7:8081` trả 200. Lượt kế tiếp kết nối và cấp ADB, dùng tài khoản synthetic cho tự động hóa, để Lead tự đăng ký Buyer riêng. Giữ trạng thái callback tự động chờ native build. Checkpoint Git cục bộ trên `codex/sprint-18c-demo-android`, base `24715c0`.
+
+Hosted smoke PASS cho chặn Guest 401, truy cập chéo Buyer/Seller 404, Recommendation 5 mục strategy content, Gemini 1 kết quả đúng Karatsu 29.000 VND còn hàng. Android chưa tiêu ngân sách còn lại. [Manifest 18C](SPRINT-18C-HOSTED-APPROVAL.md).
+
+## Sprint 18B · Android thiết bị thật · Auth một phần đạt
+
+Lead báo đăng ký, xác minh email và đăng nhập thủ công đã đạt. Callback Expo Go qua IP LAN vẫn về Site URL. Đã tái hiện với hai yêu cầu Hosted không dùng mã thật. [Kịch bản Android, bằng chứng redirect và bộ fixture demo](SPRINT-18B-ANDROID-E2E.md) ghi các bước đã đạt, lượt chỉ đọc kế tiếp và những fixture cần duyệt trước khi tạo.
+
 ## Sprint 17B · Auth Admin resolver · Checkpoint cục bộ
 
 Reviews Hosted đã nghiệm thu riêng ở RC f2b8c114, journal 16 theo lần kiểm gần nhất. Checkpoint email mới nằm trên codex/sprint-17b-email-auth-admin và được xác định bằng commit chứa mục này. Migration #17 bỏ truy cập DB Auth; resolver loopback gọi Auth Admin theo buyer và lease. Kết quả tái sử dụng: 17/17 migration local, 2 nhóm SQL, 10/10 unit, 1/1 tích hợp, Deno lint. Chờ duyệt executor, backup, host/lịch, credential, provider và sender. Worker/resolver giữ OFF. Xem [manifest phát hành email](SPRINT-17B-EMAIL-AUTH-ADMIN-RELEASE.md).

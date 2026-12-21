@@ -85,7 +85,8 @@ export default function RegisterScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.confirmTitle}>Đã tiếp nhận yêu cầu đăng ký</Text>
                   <Text style={styles.confirmText}>
-                    Nếu email {email.trim()} chưa được sử dụng, hệ thống đã gửi liên kết kích hoạt tài khoản tới hộp thư của bạn. Vui lòng xác nhận email trước khi đăng nhập.
+                    Nếu email {email.trim()} chưa được sử dụng, hệ thống đã gửi liên kết xác nhận.
+                    Mở liên kết trong email, sau đó quay lại ứng dụng để đăng nhập.
                   </Text>
                 </View>
               </View>

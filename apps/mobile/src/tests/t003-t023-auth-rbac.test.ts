@@ -13,6 +13,8 @@ import {
   createMobileAuthService,
   hasMobileRole,
   LEGACY_DEMO_SESSION_KEY,
+  MOBILE_AUTH_EMAIL_PATH,
+  parseAuthEmailCallback,
   parseRecoveryDeepLink,
   SUPABASE_AUTH_STORAGE_KEY,
 } from '../lib/auth/auth-core';
@@ -208,6 +210,10 @@ test('T023 Mobile Supabase Auth SDK purges demo session, integrates GET/PATCH /m
   const nowMs = Date.now();
   const validJwt = makeFakeJwt(Math.floor(nowMs / 1000) + 3600);
   let offlineMode = false;
+  const redirects: string[] = [];
+  const metro = 'exp://192.168.1.7:8081/--/';
+  const confirmationUrl = metro + MOBILE_AUTH_EMAIL_PATH.confirmation;
+  const recoveryUrl = metro + MOBILE_AUTH_EMAIL_PATH.recovery;
 
   const authService = createMobileAuthService({
     getBaseUrl: () => 'https://fflaqgakytndxbmrhlkt.supabase.co',
@@ -219,6 +225,14 @@ test('T023 Mobile Supabase Auth SDK purges demo session, integrates GET/PATCH /m
         throw new TypeError('Network request failed');
       }
       const url = String(input);
+      const endpoint = new URL(url);
+      if (endpoint.pathname === '/auth/v1/signup' || endpoint.pathname === '/auth/v1/recover') {
+        redirects.push(endpoint.searchParams.get('redirect_to') ?? '');
+        return new Response(JSON.stringify(makeSupabaseUser()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.includes('/auth/v1/token?grant_type=password')) {
         const body = JSON.parse(String(init?.body ?? '{}')) as { password?: string };
         if (body.password === 'wrong') {
@@ -289,6 +303,17 @@ test('T023 Mobile Supabase Auth SDK purges demo session, integrates GET/PATCH /m
     },
   };
 
+  const signup = await authService.signUp({
+    email: 'new@example.test',
+    displayName: 'New Buyer',
+    password: 'SignupPass123!',
+    emailRedirectTo: confirmationUrl,
+  }, mockProfileApi);
+  assert.deepEqual(signup, { ok: true, requiresEmailConfirmation: true, profile: null });
+  assert.equal(await authService.getAccessToken(), null);
+  assert.deepEqual(await authService.requestPasswordRecovery('new@example.test', recoveryUrl), { ok: true });
+  assert.deepEqual(redirects, [confirmationUrl, recoveryUrl]);
+
   // 1. Sai mật khẩu -> AUTH_INVALID_CREDENTIALS và tự dọn khóa demo cũ
   const badRes = await authService.signIn('mobile@example.com', 'wrong', mockProfileApi);
   assert.equal(badRes.ok, false);
@@ -314,6 +339,13 @@ test('T023 Mobile Supabase Auth SDK purges demo session, integrates GET/PATCH /m
   assert.equal(parsedHashLink?.accessToken, 'at1');
   assert.equal(parsedHashLink?.type, 'recovery');
 
+  const wrongPurpose = await authService.establishRecoverySession({
+    tokenHash: 'signup-hash',
+    type: 'signup',
+  });
+  assert.equal(wrongPurpose.ok, false);
+  assert.equal(authService.hasActiveRecoverySession(), false);
+
   const expiredRec = await authService.establishRecoverySession({
     tokenHash: 'expired-token',
     type: 'recovery',
@@ -331,6 +363,7 @@ test('T023 Mobile Supabase Auth SDK purges demo session, integrates GET/PATCH /m
   const resetDone = await authService.completePasswordReset('UpdatedPassword123!');
   assert.equal(resetDone.ok, true);
   assert.equal(authService.hasActiveRecoverySession(), false);
+  assert.equal(await authService.getAccessToken(), validJwt);
 
   // 4. Đăng xuất khi mất mạng -> xóa phiên SecureStore cục bộ ngay và trả AUTH_REVOCATION_UNCONFIRMED
   offlineMode = true;
@@ -339,6 +372,21 @@ test('T023 Mobile Supabase Auth SDK purges demo session, integrates GET/PATCH /m
   assert.equal(logoutRes.revocationConfirmed, false);
   assert.equal(logoutRes.code, 'AUTH_REVOCATION_UNCONFIRMED');
   assert.equal(await storage.getItem(SUPABASE_AUTH_STORAGE_KEY), null);
+});
+
+test('Mobile email callbacks accept the exact Expo Go or native route for the current app', () => {
+  const confirmation = 'exp://192.168.1.7:8081/--/auth/confirm-email';
+  const recovery = 'exp://192.168.1.7:8081/--/auth/reset-password';
+  const nativeRecovery = 'mobile://auth/reset-password';
+  const fragment = '#access_token=test-access&refresh_token=test-refresh&type=recovery';
+  assert.equal(parseAuthEmailCallback(confirmation + '#error=access_denied', confirmation)?.error, 'access_denied');
+  assert.equal(parseAuthEmailCallback(recovery + fragment, recovery)?.type, 'recovery');
+  assert.equal(parseAuthEmailCallback(recovery + '?channel=test' + fragment, recovery + '?channel=test')?.type, 'recovery');
+  assert.equal(parseAuthEmailCallback(nativeRecovery + '?token_hash=test&type=recovery', nativeRecovery)?.tokenHash, 'test');
+  assert.equal(parseAuthEmailCallback(confirmation + fragment, recovery), null);
+  assert.equal(parseAuthEmailCallback(recovery.replace('192.168.1.7', '192.168.1.8') + fragment, recovery), null);
+  assert.equal(parseAuthEmailCallback(recovery + '-other' + fragment, recovery), null);
+  assert.equal(parseAuthEmailCallback('http://localhost:3000/auth/reset-password' + fragment, recovery), null);
 });
 
 test('T003 Mobile API requires HTTPS off-device and accepts only clean origins', () => {

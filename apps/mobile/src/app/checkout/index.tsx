@@ -204,7 +204,7 @@ function CheckoutContent() {
         if (!activeRef.current) return;
         await clearPendingCheckoutAttempt(SECURE_STORAGE_ADAPTER, checkoutOwnerScope, targetShopId);
         showToast('Đã tạo đơn hàng.', 'success');
-        router.replace('/orders/' + next.orderId);
+        router.replace({ pathname: '/orders/[id]', params: { id: next.orderId } });
       } else if (next.state === 'failed') {
         setQuote(null);
       }

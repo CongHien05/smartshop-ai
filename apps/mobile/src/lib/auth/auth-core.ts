@@ -54,6 +54,20 @@ export interface RecoveryDeepLinkPayload {
   error?: string;
 }
 
+export const MOBILE_AUTH_EMAIL_PATH = {
+  confirmation: 'auth/confirm-email',
+  recovery: 'auth/reset-password',
+} as const;
+
+/** Match the route for this app and Metro host before reading any callback credentials. */
+export function parseAuthEmailCallback(
+  rawUrl: string | null,
+  redirectUrl: string
+): RecoveryDeepLinkPayload | null {
+  if (!rawUrl || rawUrl.split(/[?#]/, 1)[0] !== redirectUrl.split(/[?#]/, 1)[0]) return null;
+  return parseRecoveryDeepLink(rawUrl);
+}
+
 /** Phân tích URL deep link khôi phục mật khẩu (hỗ trợ cả query ?token_hash/?code và hash #access_token). */
 export function parseRecoveryDeepLink(rawUrl: string | null | undefined): RecoveryDeepLinkPayload | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -590,7 +604,7 @@ export function createMobileAuthService(deps: MobileAuthServiceDeps) {
     ): Promise<{ ok: true } | { ok: false; error: ApiErrorBody; message: string }> {
       activeRecoveryTokens = null;
 
-      if (payload.error) {
+      if (payload.error || (payload.type && payload.type !== 'recovery')) {
         const err: ApiErrorBody = {
           code: 'AUTH_RECOVERY_INVALID',
           message: 'Liên kết khôi phục không hợp lệ, đã được sử dụng hoặc đã hết hạn.',
@@ -626,7 +640,7 @@ export function createMobileAuthService(deps: MobileAuthServiceDeps) {
         }
 
         if (payload.accessToken && payload.refreshToken) {
-          if (payload.type && payload.type !== 'recovery') {
+          if (payload.type !== 'recovery') {
             const err: ApiErrorBody = {
               code: 'AUTH_RECOVERY_INVALID',
               message: 'Liên kết này không phải phiên khôi phục mật khẩu hợp lệ.',

@@ -31,7 +31,7 @@ import {
   mobileAuth,
   onMobileSessionInvalidated,
 } from '@/lib/api/client';
-import type { RecoveryDeepLinkPayload } from '@/lib/auth/auth-core';
+import { MOBILE_AUTH_EMAIL_PATH, type RecoveryDeepLinkPayload } from '@/lib/auth/auth-core';
 
 interface ToastState {
   message: string;
@@ -308,7 +308,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const signUp = useCallback(
     async (params: { displayName: string; email: string; password: string }) => {
-      const redirectUrl = Linking.createURL('auth/login');
+      const redirectUrl = Linking.createURL(MOBILE_AUTH_EMAIL_PATH.confirmation);
       const res = await mobileAuth.signUp(
         {
           displayName: params.displayName,
@@ -386,7 +386,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const requestPasswordRecovery = useCallback(async (email: string) => {
-    const redirectTo = Linking.createURL('auth/reset-password');
+    const redirectTo = Linking.createURL(MOBILE_AUTH_EMAIL_PATH.recovery);
     const res = await mobileAuth.requestPasswordRecovery(email, redirectTo);
     if (!res.ok) {
       return { ok: false as const, message: res.message };

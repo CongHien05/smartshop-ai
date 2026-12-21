@@ -11,29 +11,23 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
-import { parseRecoveryDeepLink, type RecoveryDeepLinkPayload } from '@/lib/auth/auth-core';
+import {
+  MOBILE_AUTH_EMAIL_PATH,
+  parseAuthEmailCallback,
+  parseRecoveryDeepLink,
+  type RecoveryDeepLinkPayload,
+} from '@/lib/auth/auth-core';
 import { AppButton, StatusBadge } from '@/components/ui/MobileUI';
 
 type ResetPhase = 'awaiting_token' | 'verifying' | 'ready' | 'invalid' | 'done';
 
 export default function ResetPasswordScreen() {
-  const params = useLocalSearchParams<{
-    recoveryUrl?: string;
-    token_hash?: string;
-    token?: string;
-    code?: string;
-    access_token?: string;
-    refresh_token?: string;
-    type?: string;
-    error?: string;
-    error_description?: string;
-  }>();
-  const liveUrl = Linking.useURL();
+  const liveUrl = Linking.useLinkingURL();
   const { establishRecoverySession, completePasswordReset, showToast } = useAppStore();
 
   const [phase, setPhase] = useState<ResetPhase>('awaiting_token');
@@ -45,24 +39,10 @@ export default function ResetPasswordScreen() {
   const handledKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const candidatePayload: RecoveryDeepLinkPayload | null =
-      parseRecoveryDeepLink(params.recoveryUrl) ??
-      parseRecoveryDeepLink(liveUrl) ??
-      (params.error ||
-      params.error_description ||
-      params.token_hash ||
-      params.token ||
-      params.code ||
-      (params.access_token && params.refresh_token)
-        ? {
-            error: params.error_description ?? params.error,
-            tokenHash: params.token_hash ?? params.token,
-            code: params.code,
-            accessToken: params.access_token,
-            refreshToken: params.refresh_token,
-            type: params.type,
-          }
-        : null);
+    const candidatePayload = parseAuthEmailCallback(
+      liveUrl,
+      Linking.createURL(MOBILE_AUTH_EMAIL_PATH.recovery)
+    );
 
     if (!candidatePayload) return;
 
@@ -80,7 +60,7 @@ export default function ResetPasswordScreen() {
       }
       setPhase('ready');
     });
-  }, [params, liveUrl, establishRecoverySession]);
+  }, [liveUrl, establishRecoverySession]);
 
   const handleManualVerify = async () => {
     const raw = manualInput.trim();
@@ -220,7 +200,8 @@ export default function ResetPasswordScreen() {
                 ) : null}
                 <Text style={styles.cardTitle}>Xác minh khôi phục mật khẩu</Text>
                 <Text style={styles.desc}>
-                  Mở trực tiếp liên kết từ email trên thiết bị này, hoặc dán liên kết / mã token_hash khôi phục bên dưới để tiếp tục.
+                  Nếu liên kết không mở lại ứng dụng, hãy dán liên kết gốc từ email vào đây.
+                  Bạn cũng có thể dùng mã khôi phục từ email.
                 </Text>
 
                 {error ? (
@@ -236,7 +217,8 @@ export default function ResetPasswordScreen() {
                   onChangeText={setManualInput}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  placeholder="mobile://auth/reset-password?token_hash=..."
+                  secureTextEntry
+                  placeholder="Dán liên kết hoặc mã từ email"
                   placeholderTextColor={Palette.muted}
                   style={styles.input}
                 />
