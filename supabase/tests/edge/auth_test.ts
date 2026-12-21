@@ -43,6 +43,28 @@ Deno.test("T015 discards client actor fields and JWT business role metadata", as
   });
 });
 
+Deno.test("Signup name is bounded metadata, while identity and roles remain independent", async () => {
+  const headers = await signedHeaders({
+    user_metadata: { display_name: "  Nguyễn Minh Anh  ", role: "admin" },
+  });
+  deepEqual(await requireActor(headers), {
+    kind: "authenticated",
+    id: ids.buyerA,
+    signupDisplayName: "Nguyễn Minh Anh",
+  });
+  for (const display_name of [" ", "a".repeat(121), "a\u0000b", 123]) {
+    deepEqual(
+      await requireActor(
+        await signedHeaders({ user_metadata: { display_name } }),
+      ),
+      {
+        kind: "authenticated",
+        id: ids.buyerA,
+      },
+    );
+  }
+});
+
 Deno.test("T015 rejects malformed Authorization and a forged signature", async () => {
   for (
     const authorization of [

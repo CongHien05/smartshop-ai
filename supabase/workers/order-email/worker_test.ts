@@ -245,3 +245,76 @@ Deno.test("Resend adapter uses provider idempotency and classifies responses via
     outcome: "permanent",
   });
 });
+
+Deno.test("Resend rejection diagnostics retain status without exposing provider body", async () => {
+  const eventId = "e0000000-0000-4000-8000-000000000001";
+  const message = {
+    from: "onboarding@resend.dev",
+    to: "private@example.test",
+    subject: "fixture",
+    text: "fixture",
+  };
+  let response = new Response(
+    JSON.stringify({
+      name: "validation_error",
+      message:
+        "You can only send testing emails to your own email address (private@example.test).",
+      other: "re_fake_secret",
+    }),
+    { status: 403 },
+  );
+  const diagnostics: unknown[] = [];
+  const provider = createResendProvider(
+    "fixture-not-a-real-key",
+    () => Promise.resolve(response),
+    (details) => diagnostics.push(details),
+  );
+  deepEqual(await provider.send(message, `smartshop-order/${eventId}`), {
+    outcome: "permanent",
+  });
+  deepEqual(diagnostics[0], {
+    event_id: eventId,
+    http_status: 403,
+    error_name: "validation_error",
+    reason: "test_recipient_restricted",
+  });
+  response = new Response(
+    JSON.stringify({
+      name: "restricted_api_key",
+      message: "This API key is restricted to only send emails",
+    }),
+    { status: 401 },
+  );
+  deepEqual(await provider.send(message, "private@example.test"), {
+    outcome: "permanent",
+  });
+  deepEqual(diagnostics[1], {
+    event_id: null,
+    http_status: 401,
+    error_name: "restricted_api_key",
+    reason: "key_permission",
+  });
+  response = new Response("private@example.test".repeat(1000), { status: 503 });
+  deepEqual(await provider.send(message, `smartshop-order/${eventId}`), {
+    outcome: "uncertain",
+  });
+  deepEqual(diagnostics[2], {
+    event_id: eventId,
+    http_status: 503,
+    error_name: "unrecognized",
+    reason: "unclassified",
+  });
+  const throwingObserver = createResendProvider(
+    "fixture-not-a-real-key",
+    () => Promise.resolve(new Response(null, { status: 403 })),
+    () => {
+      throw new Error("simulated diagnostic failure");
+    },
+  );
+  deepEqual(
+    await throwingObserver.send(message, `smartshop-order/${eventId}`),
+    {
+      outcome: "permanent",
+    },
+  );
+});

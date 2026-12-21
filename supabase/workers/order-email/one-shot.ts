@@ -13,18 +13,21 @@ export function testDeliveryScope(
   const oneShot = env("ORDER_EMAIL_TEST_ONE_SHOT");
   const inbox = env("ORDER_EMAIL_TEST_INBOX") ?? "";
   const eventIds = (env("ORDER_EMAIL_TEST_EVENT_IDS") ?? "").split(",");
+  const count = env("ORDER_EMAIL_TEST_EVENT_COUNT") ?? "6";
   if (
     mode !== "resend" || from !== testSender || oneShot !== "true" ||
     !isMailbox(inbox) ||
     /@resend\.dev$|\.(?:test|invalid|localhost|example)$/i.test(inbox) ||
-    eventIds.length !== 6 || new Set(eventIds).size !== 6 ||
+    (count !== "1" && count !== "6") ||
+    eventIds.length !== Number(count) ||
+    new Set(eventIds).size !== Number(count) ||
     eventIds.some((id) => !uuidPattern.test(id))
   ) throw new RecipientConfigurationError();
 
   return { inbox, eventIds };
 }
 
-/** Hold the single approved run to six claims and stop before preparing a
+/** Hold the single approved run to its exact event count and stop before preparing a
  * delivery when its authoritative recipient or event is outside the scope. */
 export function restrictTestOutbox(
   outbox: Outbox,

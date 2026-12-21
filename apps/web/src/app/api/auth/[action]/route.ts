@@ -411,7 +411,7 @@ export async function POST(request: NextRequest, ctx: AuthRouteCtx) {
     // Khởi tạo hồ sơ idempotent qua GET /me rồi lưu display_name qua PATCH /me
     const initMe = await fetchEdgeProfile(regRes.data.session.access_token, 'GET');
     let finalProfile: Profile | null = initMe.ok ? initMe.profile : null;
-    if (initMe.ok && displayName.trim()) {
+    if (initMe.ok && initMe.profile.display_name === null && displayName.trim()) {
       const patched = await fetchEdgeProfile(
         regRes.data.session.access_token,
         'PATCH',

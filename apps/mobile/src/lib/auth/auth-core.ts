@@ -494,10 +494,10 @@ export function createMobileAuthService(deps: MobileAuthServiceDeps) {
       await purgeLegacyDemoArtifacts();
       const displayName = input.displayName.trim();
       const cleanEmail = input.email.trim().toLowerCase();
-      if (displayName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || input.password.length < 8) {
+      if (displayName.length < 2 || displayName.length > 120 || /\p{Cc}/u.test(displayName) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || input.password.length < 8) {
         const err: ApiErrorBody = {
           code: 'AUTH_INPUT_INVALID',
-          message: 'Vui lòng nhập tên tối thiểu 2 ký tự, email hợp lệ và mật khẩu từ 8 ký tự.',
+          message: 'Vui lòng nhập tên 2–120 ký tự, email hợp lệ và mật khẩu từ 8 ký tự.',
         };
         return { ok: false, error: err, message: err.message };
       }
@@ -546,7 +546,7 @@ export function createMobileAuthService(deps: MobileAuthServiceDeps) {
         }
 
         let finalProfile = initMe.data;
-        if (displayName) {
+        if (displayName && finalProfile.display_name === null) {
           const patched = await profileApi.patchMe(displayName);
           if (patched.ok) {
             finalProfile = patched.data;

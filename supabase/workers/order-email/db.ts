@@ -58,10 +58,31 @@ export async function resolveDeliveryTarget(
 export function createOutbox(
   sql: postgres.Sql,
   resolve: Outbox["resolve"],
+  scopedEventId?: string,
 ): Outbox {
   return {
     resolve,
     async claim(notBefore) {
+      if (scopedEventId) {
+        return await sql.begin(async (transaction) => {
+          // An older deployment silently ignores the scope and sweeps the
+          // backlog. Require the scoped implementation before any claim.
+          const [version] = await transaction<{ scoped: boolean }[]>`
+            select position('app.order_email_claim_id' in
+              pg_get_functiondef('app.claim_order_email(timestamptz)'::regprocedure)) > 0 as scoped
+          `;
+          if (!version?.scoped) {
+            throw new Error("Scoped order email claim is unavailable.");
+          }
+          await transaction`
+            select pg_catalog.set_config('app.order_email_claim_id', ${scopedEventId}, true)
+          `;
+          const [row] = await transaction<{ data: Claim | null }[]>`
+            select app.claim_order_email(${notBefore}::text::timestamptz) as data
+          `;
+          return row.data;
+        });
+      }
       const [row] = await sql<{ data: Claim | null }[]>`
         select app.claim_order_email(${notBefore}::text::timestamptz) as data
       `;

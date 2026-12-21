@@ -236,13 +236,13 @@ export async function signUpWithEmailPassword(
 > {
   const email = input.email.trim().toLowerCase();
   const displayName = input.displayName.trim();
-  if (!displayName || displayName.length < 2) {
+  if (displayName.length < 2 || displayName.length > 120 || /\p{Cc}/u.test(displayName)) {
     return {
       ok: false,
       error: {
         status: 400,
         code: 'AUTH_INPUT_INVALID',
-        message: 'Tên hiển thị phải có ít nhất 2 ký tự.',
+        message: 'Tên hiển thị phải có từ 2 đến 120 ký tự.',
       },
     };
   }

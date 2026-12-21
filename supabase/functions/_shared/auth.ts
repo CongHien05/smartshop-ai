@@ -4,6 +4,7 @@ declare const actorBrand: unique symbol;
 type ActorIdentity = { kind: "guest"; id: "" } | {
   kind: "authenticated";
   id: string;
+  signupDisplayName?: string;
 };
 export type Actor = Readonly<ActorIdentity & { [actorBrand]: true }>;
 
@@ -84,9 +85,20 @@ export function createAuthVerifier(
       ) {
         throw new AuthenticationError();
       }
+      // Auth user metadata is user-editable. Only carry a bounded display name;
+      // the actor identity and authorization still come from verified claims/DB.
+      const metadata = claims.user_metadata;
+      const suppliedName = metadata && typeof metadata === "object"
+        ? (metadata as Record<string, unknown>).display_name
+        : undefined;
+      const name = typeof suppliedName === "string" ? suppliedName.trim() : "";
       return issueActor({
         kind: "authenticated",
         id: claims.sub.toLowerCase(),
+        ...(name.length >= 2 && name.length <= 120 &&
+            !/\p{Cc}/u.test(name)
+          ? { signupDisplayName: name }
+          : {}),
       });
     } catch {
       // SDK errors can contain upstream response details. Do not forward them.

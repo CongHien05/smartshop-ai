@@ -70,7 +70,12 @@ export async function runOrderEmailJob(
   const pool = await openWorkerPool(config.database, config.mode === "fake");
   try {
     const provider: Provider = config.apiKey
-      ? createResendProvider(config.apiKey)
+      ? createResendProvider(
+        config.apiKey,
+        fetch,
+        (details) =>
+          console.warn(JSON.stringify({ provider: "resend", ...details })),
+      )
       : {
         name: "fake",
         send: (_message, key) =>
@@ -82,6 +87,9 @@ export async function runOrderEmailJob(
     const outbox = createOutbox(
       pool,
       createRecipientClient(config.endpoint, config.token),
+      config.testScope?.eventIds.length === 1
+        ? config.testScope.eventIds[0]
+        : undefined,
     );
     await processOrderEmails({
       outbox: config.testScope

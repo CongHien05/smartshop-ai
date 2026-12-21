@@ -1,5 +1,13 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 19B · Checkpoint trước release Hosted
+
+Lead ưu tiên hoàn tất email/profile và chuẩn bị tích hợp Git; Expo Go đủ cho buổi bảo vệ. APK và native redirects hoãn. Profile tên NULL từ metadata đăng ký đã sửa qua RPC cùng ACL; tên đã cập nhật và RBAC được giữ. Đã phát hiện claim migration 17 tự sweep event cũ, bổ sung migration 19 giới hạn đúng UUID. PostgreSQL scratch 19 migration, kiểm tra SQL profile/claim PASS; 21/21 Deno Auth/one-shot PASS và ca metadata sau sửa lint PASS. Hai script DPAPI inbox mới và mật khẩu Buyer mới đã được Lead xác nhận thành công; test Windows PowerShell 5.1 với blob giả PASS. Lead duyệt hai migration, private deploy và một đơn/một email theo [manifest Sprint 19B](SPRINT-19B-APPROVAL.md). Tiền kiểm 2 snapshot ổn định, 0 phiên cạnh tranh, journal 17, role executor và ADMIN OPTION đúng, 1 failed/5 queued. Scheduler giữ OFF.
+
+## Sprint 19A · Chẩn đoán provider_rejected
+
+Từ `8c7bde7`, đối soát chỉ đọc xác nhận 1 failed, 5 queued, 0 accepted. Vault DPAPI ADMIN hợp lệ, sender `onboarding@resend.dev`, Buyer confirmed khớp inbox cũ. Resend GET /logs trả HTTP 401 `restricted_api_key`, phù hợp với Sending access. Lead xác nhận từ Dashboard Logs rằng POST /emails lúc 04:19:47 UTC ngày 21/12/2026 trả HTTP 403 do testing domain restriction: inbox cũ khác email chủ tài khoản Resend. Giữ key và sender, dùng inbox đúng chủ tài khoản cùng Buyer đã xác minh cho một E2E mới sau duyệt riêng; không xử lý lại sáu event cũ. Adapter đã bổ sung log status, mã lỗi và lý do cố định với event ID; 2/2 test mock, typecheck và lint PASS. Scheduler OFF, không còn worker/resolver. Không gửi thêm, không sửa dữ liệu Hosted.
+
 ## Sprint 19A · Lượt worker thay thế dừng do Resend từ chối
 
 Lead duyệt đúng một lượt thay thế từ `c603430`. UTC 04:18:59.763 còn trong cửa sổ đến 05:02:16.872; ledger đủ 6/6 event chưa claim, cutoff ISO UTC đúng. Worker chạy một lần và dừng sau khi Resend từ chối event đầu `e4314b82-b9af-448a-b074-469a0c45149b`. Hậu kiểm: 1/6 yêu cầu gửi, 0 accepted, 1 failed (provider_rejected, attempt_count=1), 5 queued (attempt_count=0). Không có provider message ID. HTTP status/body chi tiết chưa được adapter lưu; inbox delivery NOT VERIFIED. Không reset/requeue hoặc gửi lại. Dừng lúc 04:20:56.296 UTC, không còn worker/resolver hoặc task scheduler. Giữ nguyên hai đơn thử, 30 sản phẩm và 30 liên kết video demo. Muốn tiếp tục phải xác định nguyên nhân trong Resend Logs trước khi xin duyệt lại.

@@ -1,5 +1,13 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 19B · Profile và scoped email claim
+
+Migration 18–19 được Lead duyệt cùng waiver backup Test riêng, T011 NOT VERIFIED, cửa sổ 04:41:40–05:41:40 UTC ngày 21/12/2026. Preflight qua Pooler :5432 TLS verify-full + CA ghim: journal 17, executor postgres, ADMIN OPTION trên app_writer và app_order_email_store, owner đúng; 2 snapshot cùng hash, 0 phiên ghi cạnh tranh, outbox hash `36fb2ec4faa8bacc637281e0602a7967`, 1 failed/5 queued. Bản sửa local không thêm DB ACL hoặc sửa role. SQL scoped claim và profile PASS. [Phạm vi duyệt](SPRINT-19B-APPROVAL.md). APK hoãn theo ưu tiên Lead, scheduler OFF.
+
+## Sprint 19A · Provider rejection diagnostics (local)
+
+Event `e4314b82-b9af-448a-b074-469a0c45149b` có attempt 1, failed; 5 event còn lại queued và chưa gửi. Lead xác nhận Dashboard Logs cho POST /emails lúc 2026-12-21 04:19:47 UTC trả HTTP 403, testing domain restriction: inbox khớp Buyer cũ nhưng khác email chủ tài khoản Resend. GET /logs với DPAPI Sending key trả 401 `restricted_api_key`. Giữ nguyên account, key và sender; cập nhật inbox bảo mật cho Buyer đã xác minh khớp chủ tài khoản Resend và xin duyệt một E2E mới với giới hạn event riêng, không xử lý lại sáu event cũ. Bổ sung log cục bộ HTTP status, allowlist error name và nhóm lý do, với event ID; không ghi body, địa chỉ hay credential. Kết quả 2/2 test mock Resend, Deno check/lint PASS. Scheduler OFF, 0 worker/resolver; không resend, reset hay tạo event.
+
 ## Sprint 19A · Replacement worker: provider_rejected
 
 Lượt thay thế duy nhất theo phê duyệt từ `c603430` giữ nguyên cutoff `2026-12-21T04:14:36.142Z` và sáu event ID. Hậu kiểm Hosted: journal 17, event `e4314b82-b9af-448a-b074-469a0c45149b` pending → failed, attempt_count 1, first_send_at có giá trị, provider_binding=resend, result_code=provider_rejected, không provider_message_id hoặc lease. Năm event còn lại queued, attempt_count 0, chưa prepare. Tổng 6 event, đúng 1 yêu cầu provider, 0 accepted, 0 message ID. Adapter phân loại phản hồi non-OK thành permanent và hủy response body; HTTP status và chi tiết lỗi chưa xác minh. Worker exit 1; không retry hoặc thao tác outbox. Hai đơn vẫn Delivered/Cancelled, 30 sản phẩm và 30 liên kết video 18C còn nguyên. UTC dừng 04:20:56.296 ngày 21/12/2026, không có tiến trình worker/resolver hoặc task scheduler. T011 recovery NOT VERIFIED.

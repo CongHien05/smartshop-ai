@@ -97,6 +97,17 @@ Deno.test("temporary sender requires explicit one-shot, a single inbox and six d
     () => testDeliveryScope(testSender, "resend", (key) => values[key]),
     RecipientConfigurationError,
   );
+  values.ORDER_EMAIL_TEST_EVENT_COUNT = "1";
+  values.ORDER_EMAIL_TEST_EVENT_IDS = eventIds[0];
+  deepEqual(testDeliveryScope(testSender, "resend", (key) => values[key]), {
+    inbox,
+    eventIds: [eventIds[0]],
+  });
+  values.ORDER_EMAIL_TEST_EVENT_IDS = eventIds.join(",");
+  throws(
+    () => testDeliveryScope(testSender, "resend", (key) => values[key]),
+    RecipientConfigurationError,
+  );
 });
 
 Deno.test("one-shot sends only the six approved events with the normal idempotency key", async () => {
