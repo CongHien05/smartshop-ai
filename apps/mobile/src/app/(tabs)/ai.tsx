@@ -248,9 +248,9 @@ export default function AiShoppingScreen() {
         {/* Recommended Products ABOVE THE FOLD */}
         <View style={styles.recSectionHead}>
           <Text style={styles.sectionTitle}>Đề xuất cho bạn ({recommendations.length})</Text>
-          <TouchableOpacity onPress={() => setControlsSheetOpen(true)}>
+          {recommendations.some(rec => 'contributions' in rec) && <TouchableOpacity onPress={() => setControlsSheetOpen(true)}>
             <Text style={styles.explainLink}>Chỉnh trọng số →</Text>
-          </TouchableOpacity>
+          </TouchableOpacity>}
         </View>
 
         {recommendations.map((rec, idx) => {
@@ -258,7 +258,8 @@ export default function AiShoppingScreen() {
           const ev = getProductEvidenceBreakdown(rec.product.id);
           const hasVisualEvidence = ev.visualSupportedCount > 0;
           const hasCatalogSpec = ev.catalogSupportedCount > 0;
-          const maxContrib = Math.max(1, ...rec.contributions.map((c) => Math.abs(c.points)));
+          const local = 'contributions' in rec ? rec : null;
+          const maxContrib = Math.max(1, ...(local?.contributions ?? []).map((c) => Math.abs(c.points)));
 
           return (
             <View key={rec.product.id} style={[styles.recCard, Shadows.card]}>
@@ -288,10 +289,10 @@ export default function AiShoppingScreen() {
                     </Text>
                     <View style={styles.recMetaRow}>
                       <Text style={styles.recPrice}>{formatVND(rec.product.price_amount)}</Text>
-                      {rec.contributions.length > 0 && <StatusBadge label={Math.round(rec.score * 100) + "% hợp"} tone="indigo" />}
-                      {hasVisualEvidence ? (
+                      {local && local.contributions.length > 0 && <StatusBadge label={Math.round(local.score * 100) + "% hợp"} tone="indigo" />}
+                      {local && hasVisualEvidence ? (
                         <Ionicons name="shield-checkmark" size={14} color={Palette.evidence} />
-                      ) : hasCatalogSpec ? (
+                      ) : local && hasCatalogSpec ? (
                         <Ionicons name="document-text-outline" size={14} color={Palette.primary} />
                       ) : null}
                     </View>
@@ -307,11 +308,11 @@ export default function AiShoppingScreen() {
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.recReason} numberOfLines={2}>
+              <Text style={styles.recReason}>
                 {rec.reason}
               </Text>
 
-              <TouchableOpacity
+              {local && <TouchableOpacity
                 onPress={() => setExpandedProdId(expanded ? null : rec.product.id)}
                 style={styles.explainTrigger}
               >
@@ -325,12 +326,12 @@ export default function AiShoppingScreen() {
                     {expanded ? 'Ẩn lý do chi tiết' : 'Vì sao thấy sản phẩm này?'}
                   </Text>
                 </View>
-                <Text style={styles.rawScoreText}>Điểm thô: {rec.rawScore}</Text>
-              </TouchableOpacity>
+                <Text style={styles.rawScoreText}>Điểm thô: {local.rawScore}</Text>
+              </TouchableOpacity>}
 
-              {expanded && (
+              {expanded && local && (
                 <View style={styles.breakdownBox}>
-                  {rec.contributions.map((c) => {
+                  {local.contributions.map((c) => {
                     const barPct = Math.min(100, Math.round((Math.abs(c.points) / maxContrib) * 100));
                     const isPos = c.points >= 0;
                     return (
@@ -360,9 +361,9 @@ export default function AiShoppingScreen() {
                       </View>
                     );
                   })}
-                  {rec.missingInfo.length > 0 && (
+                  {local.missingInfo.length > 0 && (
                     <Text style={styles.missingText}>
-                      Thông tin còn thiếu: {rec.missingInfo.join(', ')}
+                      Thông tin còn thiếu: {local.missingInfo.join(', ')}
                     </Text>
                   )}
                 </View>

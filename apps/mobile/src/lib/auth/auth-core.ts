@@ -548,9 +548,8 @@ export function createMobileAuthService(deps: MobileAuthServiceDeps) {
         let finalProfile = initMe.data;
         if (displayName && finalProfile.display_name === null) {
           const patched = await profileApi.patchMe(displayName);
-          if (patched.ok) {
-            finalProfile = patched.data;
-          }
+          if (!patched.ok) return { ok: false, error: patched.error, message: describeApiError(patched.error) };
+          finalProfile = patched.data;
         }
 
         return { ok: true, requiresEmailConfirmation: false, profile: finalProfile };

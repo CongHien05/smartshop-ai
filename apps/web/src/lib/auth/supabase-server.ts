@@ -7,6 +7,7 @@
 import { createClient, type AuthError, type Session } from '@supabase/supabase-js';
 import { parseTrustedSupabaseOrigin } from '../api/routing';
 import { parseAllowedWebOrigins } from './cookie-config';
+import { signupConfirmationRedirect } from '../../../../shared/signup-confirmation';
 
 export const AUTH_TIMEOUT_MS = 14_000;
 
@@ -267,7 +268,7 @@ export async function signUpWithEmailPassword(
       password: input.password,
       options: {
         data: { display_name: displayName },
-        ...(input.emailRedirectTo ? { emailRedirectTo: input.emailRedirectTo } : {}),
+        ...(input.emailRedirectTo ? { emailRedirectTo: signupConfirmationRedirect(config.supabaseOrigin, input.emailRedirectTo) } : {}),
       },
     });
 

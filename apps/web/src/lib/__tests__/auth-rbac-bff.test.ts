@@ -299,14 +299,18 @@ test('T022 Supabase Auth SDK Adapter: signIn, neutral signUp, password recovery/
 
   // 2. Đăng ký trùng email -> phản hồi công khai trung tính (không lộ tài khoản)
   const dupRegister = await signUpWithEmailPassword(
-    { email: 'existing@example.com', password: 'Password123!', displayName: 'Người Mua' },
+    { email: 'existing@example.com', password: 'Password123!', displayName: 'Người Mua', emailRedirectTo: 'http://localhost:3000/dang-nhap' },
     {
       env: TEST_ENV,
-      fetchFn: async () =>
-        new Response(
+      fetchFn: async (input, init) => {
+        const url = new URL(String(input));
+        assert.equal(url.searchParams.get('redirect_to'), 'https://fflaqgakytndxbmrhlkt.supabase.co/functions/v1/auth-confirmation');
+        assert.deepEqual(JSON.parse(String(init?.body)).data, { display_name: 'Người Mua' });
+        return new Response(
           JSON.stringify({ code: 'user_already_exists', msg: 'User already registered' }),
           { status: 422, headers: { 'Content-Type': 'application/json' } }
-        ),
+        );
+      },
     }
   );
   assert.equal(dupRegister.ok, true);

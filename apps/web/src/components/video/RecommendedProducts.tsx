@@ -5,11 +5,10 @@ import { useAuth } from '@/components/auth/AuthProvider';
 import { useBusinessQuery } from '@/lib/api/use-business-query';
 import type { ProductCard } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
+import { explainRecommendation, type RecommendationExplanation } from '../../../../shared/recommendation-explanation';
 
-interface Recommendations {
+interface Recommendations extends RecommendationExplanation {
   items: ProductCard[];
-  strategy: 'content' | 'popularity' | 'recent';
-  personalized: boolean;
 }
 
 export default function RecommendedProducts({
@@ -31,8 +30,7 @@ export default function RecommendedProducts({
       {result.data && (
         <>
           <p className="text-xs mb-3">
-            {result.data.strategy === 'content' ? 'Gợi ý theo nội dung' : result.data.strategy === 'popularity' ? 'Gợi ý phổ biến' : 'Sản phẩm mới'}
-            {result.data.personalized ? ' · Cá nhân hóa' : ''}
+            {explainRecommendation(result.data)}
           </p>
           {result.data.items.length === 0 && <p className="text-sm">Chưa có sản phẩm phù hợp.</p>}
           <ul className="grid gap-2">
