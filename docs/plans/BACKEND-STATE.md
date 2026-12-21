@@ -4,7 +4,7 @@
 
 Hosted Test `fflaqgakytndxbmrhlkt` hiện journal 16, chưa có outbox hoặc login `app_order_email_worker`. CLI đọc journal qua Session Pooler :5432 verify-full thành công. Đối chiếu danh sách version cho thấy chỉ `20261221100000` pending. Executor postgres có CREATEROLE, SET ROLE app_owner và quyền ghi journal. Helper Auth Admin đọc đúng Buyer synthetic đã xác minh, không thấy email đang đổi; không dùng hộp thư fixture đó làm người nhận thật. 4 tài khoản, 30 sản phẩm, 30 liên kết video và đơn/review Android 18C vẫn khớp.
 
-Windows Task Scheduler sẵn có, chưa có tác vụ hay tiến trình worker/resolver. Sender, key quyền gửi Resend, DSN worker, khóa fingerprint/loopback và lịch còn chờ duyệt/cấp qua vault. T011 recovery NOT VERIFIED cho #17; cần backup mã hóa với rehearsal hoặc ngoại lệ mới. Không áp migration, cấp credential worker hay gửi email. [Manifest triển khai và E2E](SPRINT-19A-ORDER-EMAIL-APPROVAL.md).
+Windows Task Scheduler sẵn có, không có job order email và phải giữ OFF với sender `onboarding@resend.dev`. Script cục bộ chuẩn bị DPAPI cho khóa Sending access và inbox. Worker one-shot chặn email nếu recipient hoặc event ID lệch và dừng ở lỗi provider đầu tiên. Chưa nhập khóa thật hoặc xác minh inbox/Buyer. T011 recovery NOT VERIFIED cho #17; cần backup mã hóa với rehearsal hoặc ngoại lệ mới. Chưa áp migration, cấp credential worker hay gửi email. [Manifest triển khai và E2E](SPRINT-19A-ORDER-EMAIL-APPROVAL.md).
 
 ## Sprint 18C · Hậu kiểm đơn Android
 

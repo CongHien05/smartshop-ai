@@ -4,7 +4,7 @@
 
 Candidate `6f4a04c` đã chứa migration #17 sửa resolver và worker của `24715c0`. Hash #17 khớp `47f2c03445bbef6650977372136addc178580f46d6660cfd8a1f32ed4f3bcd31`. Hosted Test journal 16 và #17 là bản duy nhất pending. Probe chỉ đọc dùng đúng helper Auth Admin của candidate trên Deno 2.9.8 đã đạt. Tái sử dụng 2 nhóm SQL, 10/10 unit, 1/1 tích hợp với provider giả và Deno lint cho năm trạng thái, retry và idempotency.
 
-Email và resolver OFF. Chưa có sender/key Resend đã xác minh, hộp thư E2E, cấu hình vault của tiến trình hoặc lịch worker. Admin cần duyệt một cửa sổ phát hành và tối đa sáu email thật, giữ nguyên bộ demo 18C. [Manifest duyệt Sprint 19A](SPRINT-19A-ORDER-EMAIL-APPROVAL.md).
+Lead đã tạo khóa Resend Sending access. Chạy `Set-SmartShopResendTestVault.ps1` dưới Windows ADMIN để nhập khóa và inbox vào một bản ghi DPAPI Test. Người gửi tạm là `onboarding@resend.dev`; guard chỉ nhận sáu event ID đã chốt và inbox trùng tuyệt đối với email xác minh của Buyer. Scheduler toàn cục giữ OFF. Chờ Lead nhập vault, đối chiếu inbox/Buyer qua Auth Admin, duyệt cửa sổ và backup, rồi cho phép migration #17 và một lần chạy worker tối đa sáu email. [Manifest duyệt Sprint 19A](SPRINT-19A-ORDER-EMAIL-APPROVAL.md).
 
 ## Sprint 18C · Android E2E trên thiết bị thật
 

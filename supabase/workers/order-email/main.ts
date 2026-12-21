@@ -1,4 +1,5 @@
 import { createOutbox, openWorkerPool, workerDatabase } from "./db.ts";
+import { restrictTestOutbox, testDeliveryScope } from "./one-shot.ts";
 import { createResendProvider, type Provider } from "./providers.ts";
 import {
   createRecipientClient,
@@ -45,6 +46,7 @@ export function enabledConfig(env: (name: string) => string | undefined) {
   if (!resolverTokenPattern.test(token)) {
     throw new RecipientConfigurationError();
   }
+  const testScope = testDeliveryScope(from, mode, env);
 
   return {
     mode,
@@ -55,6 +57,7 @@ export function enabledConfig(env: (name: string) => string | undefined) {
     apiKey,
     endpoint,
     token,
+    testScope,
   };
 }
 
@@ -76,11 +79,14 @@ export async function runOrderEmailJob(
             messageId: `fake-${key.slice(-36)}`,
           }),
       };
+    const outbox = createOutbox(
+      pool,
+      createRecipientClient(config.endpoint, config.token),
+    );
     await processOrderEmails({
-      outbox: createOutbox(
-        pool,
-        createRecipientClient(config.endpoint, config.token),
-      ),
+      outbox: config.testScope
+        ? restrictTestOutbox(outbox, config.testScope)
+        : outbox,
       provider,
       fingerprint: await createFingerprint(
         config.fingerprintKey,
