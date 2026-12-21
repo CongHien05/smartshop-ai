@@ -3,6 +3,7 @@ import {
   View,
   FlatList,
   AppState,
+  Platform,
   StyleSheet,
   type LayoutChangeEvent,
 } from 'react-native';
@@ -10,7 +11,8 @@ import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type { VideoCard } from '@/lib/types';
 import { useAppStore } from '@/features/store/app-store';
-import { EmptyStateView } from '@/components/ui/MobileUI';
+import { isLikelyExpoWebCorsError } from '@/lib/commerce/v8-helpers';
+import { EmptyStateView, ErrorStateView } from '@/components/ui/MobileUI';
 import NativeVideoItem from '@/components/video/NativeVideoItem';
 import {
   allocatePlayerSlots,
@@ -26,7 +28,8 @@ const VIEWABILITY_CONFIG = {
 
 export default function VideoFeedScreen() {
   const { v, t, req } = useLocalSearchParams<{ v?: string; t?: string; req?: string }>();
-  const { catalogVideos } = useAppStore();
+  const { catalogVideos, catalogError, reloadCatalog } = useAppStore();
+  const webCorsBlocked = isLikelyExpoWebCorsError(catalogError, Platform.OS);
 
   const [isScreenFocused, setIsScreenFocused] = useState(true);
   const [containerHeight, setContainerHeight] = useState<number>(0);
@@ -140,13 +143,26 @@ export default function VideoFeedScreen() {
       {isScreenFocused && <StatusBar style="light" />}
       {containerHeight > 0 && catalogVideos.length === 0 ? (
         <View style={styles.emptyWrap}>
-          <EmptyStateView
-            icon="videocam-off-outline"
-            title="Hiện chưa có video công khai"
-            description="Seller đang ẩn hoặc chưa phát hành video trong phiên này."
-            actionLabel="Về Trang chủ"
-            onAction={() => router.push('/(tabs)')}
-          />
+          {catalogError ? (
+            <ErrorStateView
+              title={webCorsBlocked ? 'Video Mobile cần chạy trên Expo Go' : 'Không tải được danh sách video'}
+              description={
+                webCorsBlocked
+                  ? 'Trình duyệt Expo Web bị chính sách CORS chặn khi gọi trực tiếp máy chủ thử nghiệm. Hãy mở Web Next.js (localhost:3000/video) hoặc quét QR Expo Go trên điện thoại.'
+                  : catalogError
+              }
+              onRetry={() => void reloadCatalog()}
+              retryLabel="Thử tải lại"
+            />
+          ) : (
+            <EmptyStateView
+              icon="videocam-off-outline"
+              title="Hiện chưa có video công khai"
+              description="Seller đang ẩn hoặc chưa phát hành video trong phiên này."
+              actionLabel="Về Trang chủ"
+              onAction={() => router.push('/(tabs)')}
+            />
+          )}
         </View>
       ) : (
         containerHeight > 0 && (

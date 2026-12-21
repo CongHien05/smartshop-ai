@@ -8,11 +8,13 @@ interface VideoActionRailProps {
   liked: boolean;
   linkedProductCount: number;
   askAvailable: boolean;
+  pinCount?: number;
   bottomOffset?: number;
   onOpenShop: () => void;
   onToggleLike: () => void;
   onOpenProducts: () => void;
   onOpenAsk: () => void;
+  onPinMoment?: () => void;
 }
 
 export default function VideoActionRail({
@@ -20,11 +22,13 @@ export default function VideoActionRail({
   liked,
   linkedProductCount,
   askAvailable,
+  pinCount = 0,
   bottomOffset = 132,
   onOpenShop,
   onToggleLike,
   onOpenProducts,
   onOpenAsk,
+  onPinMoment,
 }: VideoActionRailProps) {
   return (
     <View style={[styles.actionRail, { bottom: bottomOffset }]}>
@@ -82,6 +86,26 @@ export default function VideoActionRail({
             </View>
           </View>
           <Text style={styles.railLabel}>Sản phẩm</Text>
+        </TouchableOpacity>
+      )}
+
+      {onPinMoment && (
+        <TouchableOpacity
+          onPress={onPinMoment}
+          style={styles.railBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Ghim khoảnh khắc hiện tại của video"
+          testID="video-rail-pin"
+        >
+          <View style={styles.railCircle}>
+            <Ionicons name="bookmark-outline" size={21} color={Palette.white} />
+            {pinCount > 0 && (
+              <View style={styles.countDot}>
+                <Text style={styles.countDotText}>{pinCount}</Text>
+              </View>
+            )}
+          </View>
+          <Text style={styles.railLabel}>Ghim</Text>
         </TouchableOpacity>
       )}
 
@@ -145,9 +169,9 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 999,
-    backgroundColor: 'rgba(11,16,32,0.62)',
+    backgroundColor: 'rgba(0,0,0,0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: 'rgba(255,255,255,0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -166,5 +190,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   countDotText: { color: Palette.white, fontSize: 10, fontWeight: '800' },
-  railLabel: { color: Palette.white, fontSize: 10, fontWeight: '700' },
+  railLabel: {
+    color: Palette.white,
+    fontSize: 10,
+    fontWeight: '700',
+    textShadowColor: 'rgba(0,0,0,0.85)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
 });

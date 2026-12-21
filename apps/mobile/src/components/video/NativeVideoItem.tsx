@@ -12,9 +12,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ProductDetail, TrustLensClaim, VideoCard } from '@/lib/types';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { getVideoEvidenceBundle } from '@/lib/evidence/evidence-repository';
+import { formatMobileShopFallback } from '@/lib/commerce/v8-helpers';
 import { formatPlaybackErrorForUser } from '@/lib/video/diagnostics';
 import {
   createOpaqueSeekRequestId,
@@ -69,12 +69,24 @@ export default function NativeVideoItem({
   onPositionUpdate,
 }: NativeVideoItemProps) {
   const insets = useSafeAreaInsets();
-  const { addToCart, toggleCompareProduct, savedCompareIds, recordSignal, catalogProducts } =
-    useAppStore();
+  const {
+    addToCart,
+    setCartQuantity,
+    toggleCompareProduct,
+    savedCompareIds,
+    recordSignal,
+    catalogProducts,
+    shopNamesById,
+    ensureShopName,
+    likedVideoIds,
+    toggleLikedVideo,
+    videoBookmarks,
+    pinVideoMoment,
+  } = useAppStore();
 
   const [muted, setMuted] = useState(true);
   const [userPaused, setUserPaused] = useState(false);
-  const [likedLocal, setLikedLocal] = useState(false);
+  const [heartBurst, setHeartBurst] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(video.duration_ms ? video.duration_ms / 1000 : 10);
@@ -91,8 +103,25 @@ export default function NativeVideoItem({
   const seekSeqRef = useRef(0);
   const lastRecordedSecRef = useRef(0);
   const prevActiveRef = useRef(isActive);
+  const lastTapRef = useRef(0);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const shop = MOCK_SHOPS.find((s) => s.id === video.shop_id);
+  const likedLocal = likedVideoIds.includes(video.id);
+  const pinCount = videoBookmarks.filter((b) => b.videoId === video.id).length;
+
+  useEffect(() => {
+    if (video.shop_id) {
+      void ensureShopName(video.shop_id);
+    }
+  }, [video.shop_id, ensureShopName]);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+    };
+  }, []);
+
+  const shopName = shopNamesById[video.shop_id] ?? formatMobileShopFallback(video.shop_id);
   const signed = video.media_kind === 'backend_signed';
   const [playback, setPlayback] = useState<{ id: string; url: string; expiresAt: string }>();
   const [playbackError, setPlaybackError] = useState<string>();
@@ -188,12 +217,43 @@ export default function NativeVideoItem({
   };
 
   const handleTogglePlayPause = () => {
-    setUserPaused((p) => !p);
+    const now = Date.now();
+    if (now - lastTapRef.current < 260) {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      lastTapRef.current = 0;
+      if (!likedLocal) {
+        toggleLikedVideo(video.id);
+        recordSignal({ videoId: video.id, type: 'like' });
+      }
+      setHeartBurst(true);
+      setTimeout(() => setHeartBurst(false), 620);
+      return;
+    }
+    lastTapRef.current = now;
+    singleTapTimerRef.current = setTimeout(() => {
+      setUserPaused((p) => !p);
+      singleTapTimerRef.current = null;
+    }, 240);
   };
 
   const handleLike = () => {
-    setLikedLocal((v) => !v);
+    toggleLikedVideo(video.id);
     recordSignal({ videoId: video.id, type: 'like' });
+  };
+
+  const handlePinMoment = () => {
+    const label = primaryProduct?.name ?? video.caption ?? shopName;
+    pinVideoMoment(video.id, currentTime, label);
+  };
+
+  const handleBuyNowFromSheet = async (prod: ProductDetail, qty: number) => {
+    const ok = await setCartQuantity(prod, qty);
+    if (!ok) return;
+    setProductSheetOpen(false);
+    router.push(`/checkout?shopId=${prod.shop_id}&productId=${prod.id}`);
   };
 
   const handleOpenEvidence = (mode: EvidenceSheetMode) => {
@@ -240,12 +300,13 @@ export default function NativeVideoItem({
         <ProductVisual
           productId={primaryProduct?.id ?? 'prod-01'}
           categoryId={primaryProduct?.category_id ?? 'cat-01'}
+          thumbnailUrl={primaryProduct?.thumbnail_url}
           size={92}
           iconSize={44}
           borderRadius={Radius.xxl}
         />
         <Text style={styles.posterTitle} numberOfLines={1}>
-          {primaryProduct?.name ?? `@${shop?.name ?? video.shop_id}`}
+          {primaryProduct?.name ?? `@${shopName}`}
         </Text>
         <Text style={styles.posterMeta}>
           {evidence.isTechnicalFixture
@@ -339,6 +400,12 @@ export default function NativeVideoItem({
           </Pressable>
         )}
 
+      {heartBurst && (
+        <View pointerEvents="none" style={styles.heartBurstWrap}>
+          <Ionicons name="heart" size={84} color="#FB7185" />
+        </View>
+      )}
+
       {/* Subtle Top & Bottom Scrims */}
       <View pointerEvents="none" style={styles.topScrim} />
       <View pointerEvents="none" style={styles.bottomScrimMid} />
@@ -403,22 +470,24 @@ export default function NativeVideoItem({
         </View>
       </View>
 
-      {/* Consolidated Right Vertical Action Rail (<=4 actions) */}
+      {/* Consolidated Right Vertical Action Rail (<=5 actions) */}
       <VideoActionRail
-        shopName={shop?.name ?? video.shop_id}
+        shopName={shopName}
         liked={likedLocal}
         linkedProductCount={linkedProducts.length}
         askAvailable={evidence.claims.length > 0 && !evidence.isFallbackActive}
+        pinCount={pinCount}
         onOpenShop={() => router.push(`/shop/${video.shop_id}`)}
         onToggleLike={handleLike}
         onOpenProducts={() => setProductSheetOpen(true)}
         onOpenAsk={() => handleOpenEvidence('ask')}
+        onPinMoment={handlePinMoment}
       />
 
       {/* Bottom Info, Single Primary Product Card & Interactive Scrubber */}
       <View style={styles.bottomArea}>
         <TouchableOpacity onPress={() => router.push(`/shop/${video.shop_id}`)}>
-          <Text style={styles.sellerName}>@{shop?.name ?? video.shop_id}</Text>
+          <Text style={styles.sellerName}>@{shopName}</Text>
         </TouchableOpacity>
         {video.caption ? (
           <Text style={styles.caption} numberOfLines={2}>
@@ -438,6 +507,7 @@ export default function NativeVideoItem({
               <ProductVisual
                 productId={primaryProduct.id}
                 categoryId={primaryProduct.category_id}
+                thumbnailUrl={primaryProduct.thumbnail_url}
                 size={42}
                 iconSize={22}
                 borderRadius={Radius.sm}
@@ -486,6 +556,7 @@ export default function NativeVideoItem({
         sheetBottomPad={sheetBottomPad}
         onClose={() => setProductSheetOpen(false)}
         onAddToCart={(prod, qty) => addToCart(prod, qty)}
+        onBuyNow={(prod, qty) => void handleBuyNowFromSheet(prod, qty)}
         onOpenProduct={handleOpenProduct}
         onToggleCompare={(pid) => toggleCompareProduct(pid)}
       />
@@ -600,8 +671,8 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 110,
-    backgroundColor: 'rgba(0,0,0,0.2)',
+    height: 120,
+    backgroundColor: 'rgba(0,0,0,0.42)',
     zIndex: 5,
   },
   bottomScrimMid: {
@@ -609,8 +680,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: 250,
-    backgroundColor: 'rgba(0,0,0,0.18)',
+    height: 290,
+    backgroundColor: 'rgba(0,0,0,0.34)',
     zIndex: 5,
   },
   bottomScrimDeep: {
@@ -618,9 +689,15 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: 145,
-    backgroundColor: 'rgba(0,0,0,0.44)',
+    height: 175,
+    backgroundColor: 'rgba(0,0,0,0.68)',
     zIndex: 6,
+  },
+  heartBurstWrap: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 14,
   },
   trustLensChip: {
     flexDirection: 'row',

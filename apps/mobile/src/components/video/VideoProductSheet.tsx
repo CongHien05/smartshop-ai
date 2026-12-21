@@ -11,6 +11,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { ProductDetail } from '@/lib/types';
+import { isRealModeConfigured } from '@/lib/api/client';
+import { getMobileItemQty, setMobileItemQty } from '@/lib/commerce/v8-helpers';
 import { formatVND } from '@/lib/utils';
 import { Palette, Radius, Spacing } from '@/theme/tokens';
 import { ProductVisual } from '@/components/ui/MobileUI';
@@ -22,6 +24,7 @@ interface VideoProductSheetProps {
   sheetBottomPad: number;
   onClose: () => void;
   onAddToCart: (product: ProductDetail, qty: number) => void;
+  onBuyNow?: (product: ProductDetail, qty: number) => void;
   onOpenProduct: (product: ProductDetail) => void;
   onToggleCompare: (productId: string) => void;
 }
@@ -33,10 +36,12 @@ export default function VideoProductSheet({
   sheetBottomPad,
   onClose,
   onAddToCart,
+  onBuyNow,
   onOpenProduct,
   onToggleCompare,
 }: VideoProductSheetProps) {
-  const [selectedQty, setSelectedQty] = useState(1);
+  const [qtyByProductId, setQtyByProductId] = useState<Record<string, number>>({});
+  const real = isRealModeConfigured();
 
   return (
     <Modal
@@ -86,12 +91,14 @@ export default function VideoProductSheet({
           <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 12 }}>
             {products.map((prod) => {
               const compared = savedCompareIds.includes(prod.id);
+              const qty = getMobileItemQty(qtyByProductId, prod.id);
               return (
                 <View key={prod.id} style={styles.sheetProductCard}>
                   <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                     <ProductVisual
                       productId={prod.id}
                       categoryId={prod.category_id}
+                      thumbnailUrl={prod.thumbnail_url}
                       size={56}
                       iconSize={26}
                       borderRadius={Radius.md}
@@ -105,7 +112,7 @@ export default function VideoProductSheet({
                           !prod.in_stock && { color: Palette.error },
                         ]}
                       >
-                        {prod.in_stock ? 'Còn hàng (Demo)' : 'Tạm hết hàng'}
+                        {prod.in_stock ? (real ? 'Còn hàng' : 'Còn hàng (Demo)') : 'Tạm hết hàng'}
                       </Text>
                     </View>
                   </View>
@@ -113,19 +120,23 @@ export default function VideoProductSheet({
                   <View style={styles.sheetActions}>
                     <View style={styles.qtyControl}>
                       <TouchableOpacity
-                        onPress={() => setSelectedQty((q) => Math.max(1, q - 1))}
+                        onPress={() =>
+                          setQtyByProductId((prev) => setMobileItemQty(prev, prod.id, qty - 1))
+                        }
                         style={styles.qtyBtn}
                         accessibilityRole="button"
-                        accessibilityLabel="Giảm số lượng"
+                        accessibilityLabel={`Giảm số lượng ${prod.name}`}
                       >
                         <Ionicons name="remove" size={15} color={Palette.text} />
                       </TouchableOpacity>
-                      <Text style={styles.qtyVal}>{selectedQty}</Text>
+                      <Text style={styles.qtyVal}>{qty}</Text>
                       <TouchableOpacity
-                        onPress={() => setSelectedQty((q) => Math.min(10, q + 1))}
+                        onPress={() =>
+                          setQtyByProductId((prev) => setMobileItemQty(prev, prod.id, qty + 1))
+                        }
                         style={styles.qtyBtn}
                         accessibilityRole="button"
-                        accessibilityLabel="Tăng số lượng"
+                        accessibilityLabel={`Tăng số lượng ${prod.name}`}
                       >
                         <Ionicons name="add" size={15} color={Palette.text} />
                       </TouchableOpacity>
@@ -133,15 +144,26 @@ export default function VideoProductSheet({
 
                     <TouchableOpacity
                       disabled={!prod.in_stock}
-                      onPress={() => onAddToCart(prod, selectedQty)}
+                      onPress={() => onAddToCart(prod, qty)}
                       style={[styles.addCartBtn, !prod.in_stock && { opacity: 0.45 }]}
                       accessibilityRole="button"
                       accessibilityLabel={`Thêm ${prod.name} vào giỏ`}
                     >
                       <Text style={styles.addCartBtnText}>
-                        {prod.in_stock ? 'Thêm vào giỏ' : 'Hết hàng'}
+                        {prod.in_stock ? '+ Giỏ' : 'Hết hàng'}
                       </Text>
                     </TouchableOpacity>
+
+                    {onBuyNow && prod.in_stock && (
+                      <TouchableOpacity
+                        onPress={() => onBuyNow(prod, qty)}
+                        style={styles.buyNowBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Mua ngay ${prod.name}`}
+                      >
+                        <Text style={styles.addCartBtnText}>Mua ngay</Text>
+                      </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                       onPress={() => onToggleCompare(prod.id)}
@@ -248,6 +270,13 @@ const styles = StyleSheet.create({
   addCartBtn: {
     flex: 1,
     backgroundColor: Palette.obsidian,
+    paddingVertical: 11,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
+  },
+  buyNowBtn: {
+    backgroundColor: Palette.primary,
+    paddingHorizontal: 12,
     paddingVertical: 11,
     borderRadius: Radius.sm,
     alignItems: 'center',

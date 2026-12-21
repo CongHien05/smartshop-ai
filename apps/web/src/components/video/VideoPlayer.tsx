@@ -205,10 +205,14 @@ export default function VideoPlayer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isActive, togglePlay, toggleMute]);
 
-  // Cleanup
+  // Cleanup on unmount: pause cleanly without stripping React-managed src (React 19 StrictMode safe)
   useEffect(() => {
+    const video = videoRef.current;
     return () => {
       if (hideControlsTimer.current) clearTimeout(hideControlsTimer.current);
+      if (video) {
+        video.pause();
+      }
     };
   }, []);
 

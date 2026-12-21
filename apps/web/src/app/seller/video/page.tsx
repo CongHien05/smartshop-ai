@@ -147,7 +147,7 @@ export default function SellerVideoPage() {
                   </div>
                   {video.duration_ms && (
                     <span className="text-xs text-indigo-700 font-medium">
-                      {formatDuration((video.duration_ms ?? 0) / 1000)}
+                      {formatDuration(video.duration_ms)}
                     </span>
                   )}
                 </div>
