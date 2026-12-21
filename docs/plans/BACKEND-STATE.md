@@ -1,5 +1,9 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 19A · Replacement worker: provider_rejected
+
+Lượt thay thế duy nhất theo phê duyệt từ `c603430` giữ nguyên cutoff `2026-12-21T04:14:36.142Z` và sáu event ID. Hậu kiểm Hosted: journal 17, event `e4314b82-b9af-448a-b074-469a0c45149b` pending → failed, attempt_count 1, first_send_at có giá trị, provider_binding=resend, result_code=provider_rejected, không provider_message_id hoặc lease. Năm event còn lại queued, attempt_count 0, chưa prepare. Tổng 6 event, đúng 1 yêu cầu provider, 0 accepted, 0 message ID. Adapter phân loại phản hồi non-OK thành permanent và hủy response body; HTTP status và chi tiết lỗi chưa xác minh. Worker exit 1; không retry hoặc thao tác outbox. Hai đơn vẫn Delivered/Cancelled, 30 sản phẩm và 30 liên kết video 18C còn nguyên. UTC dừng 04:20:56.296 ngày 21/12/2026, không có tiến trình worker/resolver hoặc task scheduler. T011 recovery NOT VERIFIED.
+
 ## Sprint 19A · Scoped email E2E dừng trước claim
 
 Buyer inbox đã xác minh đúng Auth. SKU `0d822e80-6d27-4dab-adf9-d4e8b6b26b3d` active, tồn còn 1. Hai đơn `1dcb7736-8c30-4d09-86c1-f063f2b1181b` (Delivered) và `0e291c5c-237d-4ad4-98f9-5920d7173018` (Cancelled), 1.000 VND mỗi đơn. Review/demo seed trước đây còn nguyên. Checkout replay cùng key trả đúng ID cũ. Ledger `s19a-execution/e2e.jsonl` SHA-256 `fdb4c3f2fe158bad2936dfd901c2ef7ea5074483affec68d023bb7ea110315c6`.

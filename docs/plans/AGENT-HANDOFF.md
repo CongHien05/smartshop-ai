@@ -1,5 +1,9 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 19A · Lượt worker thay thế dừng do Resend từ chối
+
+Lead duyệt đúng một lượt thay thế từ `c603430`. UTC 04:18:59.763 còn trong cửa sổ đến 05:02:16.872; ledger đủ 6/6 event chưa claim, cutoff ISO UTC đúng. Worker chạy một lần và dừng sau khi Resend từ chối event đầu `e4314b82-b9af-448a-b074-469a0c45149b`. Hậu kiểm: 1/6 yêu cầu gửi, 0 accepted, 1 failed (provider_rejected, attempt_count=1), 5 queued (attempt_count=0). Không có provider message ID. HTTP status/body chi tiết chưa được adapter lưu; inbox delivery NOT VERIFIED. Không reset/requeue hoặc gửi lại. Dừng lúc 04:20:56.296 UTC, không còn worker/resolver hoặc task scheduler. Giữ nguyên hai đơn thử, 30 sản phẩm và 30 liên kết video demo. Muốn tiếp tục phải xác định nguyên nhân trong Resend Logs trước khi xin duyệt lại.
+
 ## Sprint 19A · Checkout và outbox PASS · Gửi email dừng trước claim
 
 Từ `efafdf1` trong cửa sổ đã duyệt, credential Buyer được nhập DPAPI; xác thực và đối chiếu Auth Admin đúng inbox. Tạo hai đơn COD 1.000 VND, giao `1dcb7736-8c30-4d09-86c1-f063f2b1181b`, hủy `0e291c5c-237d-4ad4-98f9-5920d7173018`. Replay confirm đầu tiên trả cùng ID; đúng sáu event queued, 0 trùng. Giữ SKU mới và hai đơn. Tồn SKU 1.
