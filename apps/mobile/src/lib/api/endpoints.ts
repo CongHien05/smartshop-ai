@@ -16,6 +16,7 @@ import type {
   OrderStatus,
   OrderSummary,
   OrderDetail,
+  SellerOrderDetail,
   VideoCard,
   SellerVideo,
   VideoUploadSession,
@@ -170,19 +171,20 @@ export function createApiEndpoints(request: RequestFn) {
         idempotencyKey,
         body: payload,
       }),
-    getOrders: (params?: { status?: OrderStatus; cursor?: string; limit?: number }) =>
-      request<PageData<OrderSummary>>(`/orders${buildPageQuery(params)}`),
-    getOrderDetail: (id: string) => request<OrderDetail>(`/orders/${encodeURIComponent(id)}`),
+    getOrders: (params?: { status?: OrderStatus; cursor?: string; limit?: number }, signal?: AbortSignal) =>
+      request<PageData<OrderSummary>>(`/orders${buildPageQuery(params)}`, { signal }),
+    getOrderDetail: (id: string, signal?: AbortSignal) =>
+      request<OrderDetail>(`/orders/${encodeURIComponent(id)}`, { signal }),
     cancelOrder: (id: string) =>
       request<{ order_id: string; status: string }>(`/orders/${encodeURIComponent(id)}/cancel`, {
         method: 'PATCH',
       }),
     getSellerOrders: (params?: { status?: OrderStatus; cursor?: string; limit?: number }) =>
       request<PageData<OrderSummary>>(`/seller/orders${buildPageQuery(params)}`),
-    getSellerOrderDetail: (id: string) =>
-      request<OrderDetail>(`/seller/orders/${encodeURIComponent(id)}`),
+    getSellerOrderDetail: (id: string, signal?: AbortSignal) =>
+      request<SellerOrderDetail>(`/seller/orders/${encodeURIComponent(id)}`, { signal }),
     patchSellerOrderStatus: (id: string, status: 'confirmed' | 'shipping' | 'delivered') =>
-      request<{ order_id: string; status: string }>(`/seller/orders/${encodeURIComponent(id)}`, {
+      request<{ order_id: string; status: 'confirmed' | 'shipping' | 'delivered' }>(`/seller/orders/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: { status },
       }),

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { isRealModeConfigured, mobileApi } from '@/lib/api/client';
 import { OrderReviewForm } from '@/components/ui/ProductReviews';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
@@ -9,7 +9,8 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
-import type { OrderDetail, OrderStatus } from '@/lib/types';
+import type { OrderStatus, SellerOrderDetail } from '@/lib/types';
+import { useFocusedOrder, hasActiveStatus } from '@/lib/commerce/use-focused-order';
 import { AppButton, StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
@@ -19,6 +20,12 @@ const ORDER_STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon
   { key: 'shipping', label: 'Đang giao', icon: 'bicycle-outline' },
   { key: 'delivered', label: 'Hoàn tất', icon: 'cube-outline' },
 ];
+
+const SELLER_ACTION: Partial<Record<OrderStatus, string>> = {
+  pending: 'Xác nhận đơn',
+  confirmed: 'Bắt đầu giao',
+  shipping: 'Xác nhận đã giao',
+};
 
 export default function OrderDetailScreen() {
   const { id, seller } = useLocalSearchParams<{ id: string; seller?: string }>();
@@ -30,27 +37,36 @@ export default function OrderDetailScreen() {
 }
 
 function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
-  const { orders, cancelOrder, addToCart, showToast, allCatalogProducts, cartItems } =
+  const { profile, rememberBuyerOrder, cancelOrder, advanceSellerOrderStatus, addToCart, showToast, allCatalogProducts, cartItems } =
     useAppStore();
-  const [fetched, setFetched] = useState<OrderDetail>();
-  const [loadError, setLoadError] = useState<string>();
-  useEffect(() => {
-    if (!id) return;
-    let live = true;
-    const request = seller ? mobileApi.getSellerOrderDetail(id) : mobileApi.getOrderDetail(id);
-    void request.then(result => {
-      if (!live) return;
-      if (result.ok) setFetched(result.data);
-      else setLoadError(result.error.message);
-    });
-    return () => { live = false; };
-  }, [id, seller]);
-  const order = seller ? fetched : orders.find(o => o.id === id) ?? fetched;
+  const [changingStatus, setChangingStatus] = useState(false);
+  const readOrder = useCallback((signal: AbortSignal) => (
+    seller ? mobileApi.getSellerOrderDetail(id, signal) : mobileApi.getOrderDetail(id, signal)
+  ), [id, seller]);
+  const saveDetail = useCallback((detail: SellerOrderDetail) => {
+    if (!seller && detail.shipping) rememberBuyerOrder({ ...detail, shipping: detail.shipping });
+  }, [seller, rememberBuyerOrder]);
+  const { data: order, error: loadError, refresh } = useFocusedOrder(
+    [profile?.id, seller, id].join('/'), readOrder, hasActiveStatus, saveDetail,
+  );
+  const sellerAction = seller && order ? SELLER_ACTION[order.status] : undefined;
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
   const activeStepIndex = order
     ? ORDER_STEPS.findIndex((s) => s.key === order.status)
     : -1;
+
+  const updateStatus = async () => {
+    if (!order || changingStatus || loadError) return;
+    setChangingStatus(true);
+    try {
+      if (seller) await advanceSellerOrderStatus(order.id, order.status);
+      else await cancelOrder(order.id);
+      refresh();
+    } finally {
+      setChangingStatus(false);
+    }
+  };
 
   const handleReorder = async () => {
     if (!order) return;
@@ -75,19 +91,26 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Chi tiết đơn #{id}</Text>
-        <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
+        <Text style={styles.topTitle}>Chi tiết đơn #{id.slice(-8).toUpperCase()}</Text>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Làm mới đơn hàng" onPress={refresh}><Ionicons name="refresh" size={20} color={Palette.primary} /></TouchableOpacity>
+        {seller
+          ? <View style={{ width: 36 }} />
+          : <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />}
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {!order ? (
           <EmptyStateView
             title={loadError ?? "Đang tải đơn hàng…"}
-            actionLabel="Quay lại"
-            onAction={() => router.back()}
+            actionLabel={loadError ? 'Thử lại' : 'Quay lại'}
+            onAction={loadError ? refresh : () => router.back()}
           />
         ) : (
           <>
+            {loadError && (
+              <EmptyStateView title="Chưa cập nhật được trạng thái đơn"
+                description={loadError} actionLabel="Thử lại" onAction={refresh} />
+            )}
             {/* Status Timeline Hero */}
             <View style={[styles.statusBanner, Shadows.floating]}>
               <View style={styles.bannerOrb} />
@@ -141,10 +164,20 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
                 <Ionicons name="location-outline" size={17} color={Palette.primary} />
                 <Text style={styles.cardTitle}>Thông tin giao hàng</Text>
               </View>
-              <Text style={styles.shipName}>
-                {order.shipping.recipient_name} · {order.shipping.recipient_phone}
-              </Text>
-              <Text style={styles.meta}>{order.shipping.address_text}</Text>
+              {order.shipping ? (
+                <>
+                  <Text style={styles.shipName}>
+                    {order.shipping.recipient_name} · {order.shipping.recipient_phone}
+                  </Text>
+                  <Text style={styles.meta}>{order.shipping.address_text}</Text>
+                </>
+              ) : (
+                <Text style={styles.meta}>
+                  {order.status === 'pending'
+                    ? 'Thông tin người nhận sẽ hiển thị sau khi xác nhận đơn.'
+                    : 'Thông tin người nhận hiện không khả dụng.'}
+                </Text>
+              )}
             </View>
 
             <View style={[styles.card, Shadows.card]}>
@@ -187,23 +220,25 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
               </View>
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <AppButton
-                title="Mua lại đơn này"
-                variant="dark"
-                icon="refresh-outline"
-                disabled={seller} onPress={handleReorder}
-                style={{ flex: 1 }}
-              />
-              {!seller && order.status === 'pending' && (
+            {sellerAction && (
+              <AppButton title={sellerAction} variant="dark" loading={changingStatus}
+                disabled={Boolean(loadError)} onPress={updateStatus} />
+            )}
+            {!seller && (
+              <View style={{ flexDirection: 'row', gap: 10 }}>
                 <AppButton
-                  title="Hủy đơn (Demo)"
-                  variant="danger"
-                  onPress={() => cancelOrder(order.id)}
+                  title="Mua lại đơn này"
+                  variant="dark"
+                  icon="refresh-outline"
+                  onPress={handleReorder}
                   style={{ flex: 1 }}
                 />
-              )}
-            </View>
+                {order.status === 'pending' && (
+                  <AppButton title="Hủy đơn (Demo)" variant="danger" loading={changingStatus}
+                    disabled={Boolean(loadError)} onPress={updateStatus} style={{ flex: 1 }} />
+                )}
+              </View>
+            )}
           </>
         )}
       </ScrollView>

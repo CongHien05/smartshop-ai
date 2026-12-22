@@ -1,3 +1,4 @@
+import { mergeBuyerOrders } from '@/lib/commerce/order-state';
 import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
@@ -5,6 +6,7 @@ import type {
   CartItem,
   Category,
   OrderSummary,
+  OrderStatus,
   RecommendationResult,
   Address,
   OrderDetail,
@@ -93,13 +95,15 @@ interface AppStoreValue {
   removeAddress: (id: string) => void;
   checkoutOwnerScope: string;
   orders: OrderDetail[];
+  rememberBuyerOrder: (order: OrderDetail) => void;
+  rememberBuyerSummaries: (page: { items: OrderSummary[] }) => void;
   reloadSeller: () => Promise<void>;
   reloadCommerce: () => Promise<void>;
   reloadCatalog: () => Promise<void>;
   catalogError: string | null;
   catalogCategories: Category[];
   sellerOrders: OrderSummary[];
-  cancelOrder: (orderId: string) => void;
+  cancelOrder: (orderId: string) => Promise<void>;
   // Personalization, FairFeed, Budget, Compare
   consentGranted: boolean;
   setConsentGranted: (val: boolean) => void;
@@ -148,7 +152,7 @@ interface AppStoreValue {
   sellerVideos: SellerVideo[];
   toggleSellerVideoPublic: (id: string) => void;
   toggleSellerVideoProduct: (videoId: string, productId: string) => void;
-  advanceSellerOrderStatus: (orderId: string) => void;
+  advanceSellerOrderStatus: (orderId: string, currentStatus?: OrderStatus) => Promise<void>;
   // Toast
   toast: ToastState | null;
   showToast: (message: string, type?: ToastState['type']) => void;
@@ -452,6 +456,23 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(start);
   }, [reloadCatalog]);
 
+  const rememberBuyerOrder = useCallback((order: OrderDetail) => {
+    if (!activeOwnerId || previousOwnerId.current !== activeOwnerId) return;
+    setOrders(previous => mergeBuyerOrders(previous, [order]));
+  }, [activeOwnerId]);
+
+  const rememberBuyerSummaries = useCallback((page: { items: OrderSummary[] }) => {
+    if (!activeOwnerId || previousOwnerId.current !== activeOwnerId) return;
+    setOrders(previous => {
+      const summaries = new Map(page.items.map(order => [order.id, order]));
+      const changed = previous.flatMap(detail => {
+        const summary = summaries.get(detail.id);
+        return summary && summary.status !== detail.status ? [{ ...detail, ...summary }] : [];
+      });
+      return changed.length ? mergeBuyerOrders(previous, changed) : previous;
+    });
+  }, [activeOwnerId]);
+
   const reloadCommerce = useCallback(async () => {
     const owner = activeOwnerId;
     if (!owner) return;
@@ -467,7 +488,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     if (orderList.ok) {
       const details = await Promise.all(orderList.data.items.map(order => mobileApi.getOrderDetail(order.id)));
       if (previousOwnerId.current === owner) {
-        setOrders(details.flatMap(result => result.ok ? [result.data] : []));
+        setOrders(previous => mergeBuyerOrders(previous, details.flatMap(result => result.ok ? [result.data] : [])));
         const detailFailure = details.find(result => !result.ok);
         if (detailFailure && !detailFailure.ok) showToast(detailFailure.error.message, 'error');
       }
@@ -554,7 +575,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     if (!result.ok) { showToast(result.error.message, 'error'); return; }
     const refreshed = await mobileApi.getOrderDetail(id);
     if (refreshed.ok && previousOwnerId.current === activeOwnerId) {
-      setOrders(prev => prev.map(o => o.id === id ? refreshed.data : o));
+      setOrders(prev => mergeBuyerOrders(prev, [refreshed.data]));
     }
     showToast('Đã hủy đơn hàng.', 'success');
   }, [activeOwnerId, showToast]);
@@ -738,14 +759,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     void saveSellerVideo(id, { product_ids: productIds });
   }, [sellerVideos, saveSellerVideo]);
 
-  const advanceSellerOrderStatus = useCallback(async (id: string) => {
-    const current = sellerOrders.find(order => order.id === id)?.status;
+  const advanceSellerOrderStatus = useCallback(async (id: string, currentStatus?: OrderStatus) => {
+    const current = currentStatus ?? sellerOrders.find(order => order.id === id)?.status;
     const next = current === 'pending' ? 'confirmed' : current === 'confirmed' ? 'shipping' : current === 'shipping' ? 'delivered' : null;
     if (!next) return;
     const result = await mobileApi.patchSellerOrderStatus(id, next);
     if (previousOwnerId.current !== activeOwnerId) return;
     if (!result.ok) { showToast(result.error.message, 'error'); return; }
-    setSellerOrders(prev => prev.map(order => order.id === id ? { ...order, status: next } : order));
+    setSellerOrders(prev => prev.map(order => order.id === id ? { ...order, status: result.data.status } : order));
   }, [activeOwnerId, sellerOrders, showToast]);
 
   const value: AppStoreValue = {
@@ -771,6 +792,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     removeAddress,
     checkoutOwnerScope,
     orders,
+    rememberBuyerOrder,
+    rememberBuyerSummaries,
     reloadCommerce,
     reloadSeller,
     reloadCatalog,

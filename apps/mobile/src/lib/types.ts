@@ -105,6 +105,10 @@ export interface OrderDetail extends OrderSummary {
   shipping: Omit<Address, 'id'>;
 }
 
+export type SellerOrderDetail = Omit<OrderDetail, 'shipping'> & {
+  shipping: OrderDetail['shipping'] | null;
+};
+
 export interface UploadGrant {
   transport: 'signed_upload' | 'tus';
   upload_url: string;

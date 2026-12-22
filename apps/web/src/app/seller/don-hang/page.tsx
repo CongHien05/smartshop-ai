@@ -1,13 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { hasActiveOrders, useOrderQuery } from '@/lib/api/order-refresh';
 import { requestBusiness } from '@/lib/api/commerce';
 
 import { formatVND, formatDate, orderStatusLabel, orderStatusColor } from '@/lib/utils';
 import { Button, Badge, Dialog } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
-import type { OrderSummary as Order, Page } from '@/lib/types';
+import type { OrderSummary as Order, Page, SellerOrderDetail } from '@/lib/types';
 import { notifySellerOrderChanged } from '@/components/management/Analytics';
 
 type OrderStatus = Order['status'];
@@ -34,40 +34,38 @@ const TRANSITIONS: Transition[] = [
 ];
 
 export default function SellerOrdersPage() {
-  const initial = useBusinessQuery<Page<Order>>('/seller/orders');
-  const [changed, setOrders] = useState<Order[]>();
-  const orders = changed ?? initial.data?.items ?? [];
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
-  const [confirmDialog, setConfirmDialog] = useState<{
-    orderId: string;
-    transition: Transition;
-  } | null>(null);
+  const path = '/seller/orders' + (statusFilter === 'all' ? '' : '?status=' + statusFilter);
+  const initial = useOrderQuery<Page<Order>>(path, hasActiveOrders);
+  const orders = initial.data?.items ?? [];
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const { addToast: showToast } = useToast();
 
-  const filtered = statusFilter === 'all' ? orders : orders.filter((o) => o.status === statusFilter);
-
-  const getTransition = (status: OrderStatus): Transition | undefined =>
-    TRANSITIONS.find((t) => t.from === status);
+  const detail = useOrderQuery<SellerOrderDetail>(
+    selectedId ? '/seller/orders/' + encodeURIComponent(selectedId) : null,
+  );
+  const selected = detail.data;
+  const transition = selected && TRANSITIONS.find(t => t.from === selected.status);
+  const closeDetail = () => { if (!processing) setSelectedId(null); };
 
   const handleTransition = async () => {
-    if (!confirmDialog) return;
+    if (!selected || !transition || detail.error || processing) return;
     setProcessing(true);
     try {
-      const { orderId, transition } = confirmDialog;
-      const updated = await requestBusiness<{ status: OrderStatus }>('/seller/orders/' + encodeURIComponent(orderId), {
+      await requestBusiness('/seller/orders/' + encodeURIComponent(selected.id), {
         method: 'PATCH', body: { status: transition.to },
       });
-      setOrders(orders.map(o => o.id === orderId ? { ...o, status: updated.status } : o));
+      initial.refresh();
       notifySellerOrderChanged();
       showToast('Đã cập nhật đơn hàng.', 'success');
-      setConfirmDialog(null);
+      setSelectedId(null);
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : 'Không thể cập nhật đơn hàng.', 'error');
+      detail.refresh();
     } finally { setProcessing(false); }
   };
 
-  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
     <div className="max-w-5xl mx-auto">
       {/* Header */}
@@ -75,6 +73,13 @@ export default function SellerOrdersPage() {
         <h1 className="text-2xl font-bold text-[var(--color-text)]">Đơn hàng</h1>
         <p className="text-sm text-[var(--color-muted)] mt-1">{orders.length} đơn hàng</p>
       </div>
+      {initial.loading && <p role="status">Đang tải…</p>}
+      {initial.error && (
+        <div className="mb-4 flex items-center gap-3">
+          <p role="status">{initial.error}</p>
+          <Button size="sm" variant="outline" onClick={initial.refresh}>Thử lại</Button>
+        </div>
+      )}
 
       {/* Status tabs */}
       <div className="flex gap-1 p-1 bg-gray-100 rounded-xl mb-6 overflow-x-auto w-fit max-w-full">
@@ -107,20 +112,18 @@ export default function SellerOrdersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {filtered.length === 0 ? (
+              {!initial.data ? null : orders.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-12 text-center text-[var(--color-muted)]">
                     Không có đơn hàng nào.
                   </td>
                 </tr>
               ) : (
-                filtered.map((order) => {
-                  const transition = getTransition(order.status);
-                  return (
+                orders.map((order) => (
                     <tr key={order.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-5 py-4">
                         <span className="font-mono text-xs text-[var(--color-muted)]">
-                          #{order.id.slice(0, 8)}
+                          #{order.id.slice(-8).toUpperCase()}
                         </span>
                       </td>
                       <td className="px-5 py-4 text-[var(--color-muted)]">
@@ -135,48 +138,61 @@ export default function SellerOrdersPage() {
                         {formatVND(order.total_amount)}
                       </td>
                       <td className="px-5 py-4 text-right">
-                        {transition && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setConfirmDialog({ orderId: order.id, transition })}
-                          >
-                            {transition.label}
-                          </Button>
-                        )}
-                        {!transition && order.status !== 'cancelled' && (
-                          <span className="text-xs text-[var(--color-muted)]">—</span>
-                        )}
+                        <Button size="sm" variant="outline" onClick={() => setSelectedId(order.id)}>
+                          Xem chi tiết
+                        </Button>
                       </td>
                     </tr>
-                  );
-                })
+                ))
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Confirm transition dialog */}
       <Dialog
-        open={!!confirmDialog}
-        onClose={() => setConfirmDialog(null)}
-        title="Xác nhận thay đổi trạng thái"
+        open={selectedId !== null}
+        onClose={closeDetail}
+        title={selectedId ? 'Chi tiết đơn #' + selectedId.slice(-8).toUpperCase() : 'Chi tiết đơn hàng'}
+        size="lg"
       >
-        <p className="text-sm text-[var(--color-muted)] mb-6">
-          Bạn có chắc muốn chuyển đơn hàng sang trạng thái{' '}
-          <span className="font-semibold text-[var(--color-text)]">
-            {confirmDialog ? orderStatusLabel(confirmDialog.transition.to) : ''}
-          </span>
-          ? Hành động này không thể hoàn tác.
-        </p>
+        {detail.loading && <p role="status">Đang tải đơn hàng…</p>}
+        {detail.error && (
+          <div className="mb-4 flex items-center gap-3">
+            <p role="alert">{detail.error}</p>
+            <Button size="sm" variant="outline" onClick={detail.refresh}>Thử lại</Button>
+          </div>
+        )}
+        {selected && (
+          <div className="mb-6 space-y-4 text-sm">
+            <p>{orderStatusLabel(selected.status)} · Tổng tiền <strong>{formatVND(selected.total_amount)}</strong></p>
+            <section aria-labelledby="seller-order-items">
+              <h3 id="seller-order-items" className="font-semibold">Sản phẩm đã đặt</h3>
+              <ul className="divide-y divide-slate-100">
+                {selected.items.map(item => (
+                  <li key={item.product_id} className="flex justify-between gap-3 py-3">
+                    <span>{item.product_name} × {item.quantity}</span>
+                    <span className="shrink-0">{formatVND(item.unit_price)} / cái</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            {selected.shipping && (
+              <section>
+                <h3 className="font-semibold">Thông tin giao hàng</h3>
+                <p>{selected.shipping.recipient_name} · {selected.shipping.recipient_phone}</p>
+                <p>{selected.shipping.address_text}</p>
+              </section>
+            )}
+          </div>
+        )}
         <div className="flex gap-3 justify-end">
-          <Button variant="outline" onClick={() => setConfirmDialog(null)} disabled={processing}>
-            Hủy
-          </Button>
-          <Button onClick={handleTransition} loading={processing}>
-            Xác nhận
-          </Button>
+          <Button variant="outline" onClick={closeDetail} disabled={processing}>Đóng</Button>
+          {transition && (
+            <Button onClick={handleTransition} loading={processing} disabled={Boolean(detail.error)}>
+              {transition.label}
+            </Button>
+          )}
         </div>
       </Dialog>
     </div>

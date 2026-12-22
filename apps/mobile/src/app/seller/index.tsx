@@ -209,8 +209,9 @@ export default function SellerMobilePortalScreen() {
                   <TouchableOpacity
                     onPress={() => router.push({ pathname: '/orders/[id]', params: { id: order.id, seller: '1' } })}
                     style={styles.rowBetween}
+                    accessibilityRole="button"
                   >
-                    <Text style={styles.prodName}>Đơn #{order.id} · Chi tiết →</Text>
+                    <Text style={styles.prodName}>Xem chi tiết · #{order.id.slice(-8).toUpperCase()}</Text>
                     <StatusBadge
                       label={orderStatusLabel(order.status)}
                       tone={
@@ -222,9 +223,6 @@ export default function SellerMobilePortalScreen() {
                       }
                     />
                   </TouchableOpacity>
-                  <Text style={styles.meta}>
-                    {order.id.slice(-8).toUpperCase()}
-                  </Text>
                   <Text style={styles.price}>{formatVND(order.total_amount)}</Text>
                   {nextLabel && (
                     <AppButton

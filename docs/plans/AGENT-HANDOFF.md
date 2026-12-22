@@ -1,5 +1,13 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 23 · Bản sửa theo dõi đơn · Draft PR #28
+
+Bắt đầu từ RC `b4769e0`, main `5b825c6`. Dùng Web QA `http://127.0.0.1:3003/don-hang`, Seller `/seller/don-hang`, Expo Go `exp://192.168.1.7:8082` cùng Wi-Fi. Metro QA đã khởi động lại với theo dõi thay đổi vì tiến trình CI cũ phục vụ bundle trước khi sửa. Hai cổng 3000/8081 phục vụ RC trước.
+
+Buyer Web/Mobile đọc lại khi vào màn hình, quay lại hoặc bấm Làm mới. Màn hình có đơn đang xử lý kiểm lại sau 8 giây, các màn hình kết thúc dừng polling. Chi tiết Mobile cập nhật AppStore và bảo vệ kết quả mới trước snapshot trả chậm. Seller mở chi tiết để xem mặt hàng, số lượng và đơn giá trước khi chuyển bước. Mã đơn rút gọn thống nhất giữa hai vai trò.
+
+Hosted Web đã đối soát cùng UUID đến màn hình, doanh thu, quyền review, manual reload và dừng polling. Đã nhận đủ ba email thật tại inbox demo. Một ca duyệt mới chỉ cho phép hai đơn và một truy vấn AI. Feed sang trang hai và Recommendation trả sản phẩm. Truy vấn AI trả HTTP 200 nhưng điều kiện nghiệm thu có câu trả lời kèm sản phẩm chưa đạt. Chưa xác minh lần gọi Gemini mới thành công. Các số liệu và quy tắc email cho lần demo kế tiếp nằm trong [Backend state](BACKEND-STATE.md). Mobile Expo Web dùng fixture cục bộ đã hiển thị pending → confirmed → shipping → delivered, dừng polling khi kết thúc và làm mới thủ công thành công. Hosted chặn origin Expo Web `http://localhost:8082` (preflight 403). Metro trả bundle Android hiện hành qua LAN. Kiểm thử chọn lọc đạt 10 Mobile, 6 Web và 15 worker, cùng typecheck, lint và Web production build bằng Turbopack. Android trên thiết bị và APK **DEFERRED**. PR chờ Project Lead nghiệm thu thủ công.
+
 ## Sprint 23 · Đã kiểm cục bộ · Chờ duyệt Hosted
 
 Checkpoint trên `codex/sprint-23-management` từ `origin/main` `5b825c6`, trong worktree `sprint23`. Web giữ layout Member A và dùng Turbopack. Đã kiểm trình duyệt với fixture Auth và Edge/PostgreSQL loopback: Admin có 30 đơn, doanh thu 3.450.000 ₫ trước khi thử thao tác. Seller thấy doanh thu 3.000.000 ₫ → 3.250.000 ₫ ngay sau chuyển một đơn sang đã giao. Đã mở chi tiết đơn ở trang 2, kiểm phiên Seller bị chặn rồi đăng nhập lại sau kích hoạt, duyệt/từ chối và kiểm duyệt video kèm audit.
