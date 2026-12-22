@@ -1,21 +1,19 @@
-'use client';
-
-import React, { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { useBusinessQuery } from '@/lib/api/use-business-query';
-import type { Page, VideoCard } from '@/lib/types';
+import { Suspense } from 'react';
+import { readPublishedVideos } from '@/lib/api/video-feed-server';
 import VideoFeed from '@/components/video/VideoFeed';
 
-function VideoFeedContent() {
-  const searchParams = useSearchParams();
-  const initialVideoId = searchParams.get('v') ?? undefined;
+type Props = { searchParams: Promise<{ v?: string | string[] }> };
 
-  const { data, error, loading } = useBusinessQuery<Page<VideoCard>>('/videos/feed');
-  if (!data) return <p role={error ? 'alert' : 'status'} className="p-8">{error ?? (loading ? 'Đang tải video…' : 'Chưa có video.')}</p>;
-  return <VideoFeed videos={data.items} initialVideoId={initialVideoId} />;
+async function VideoFeedContent({ searchParams }: Props) {
+  const { v } = await searchParams;
+  const videos = await readPublishedVideos().catch(() => null);
+  if (!videos) {
+    return <p role="alert" className="p-8">Không thể tải danh sách video.</p>;
+  }
+  return <VideoFeed videos={videos} initialVideoId={typeof v === 'string' ? v : v?.[0]} />;
 }
 
-export default function VideoFeedPage() {
+export default function VideoFeedPage({ searchParams }: Props) {
   return (
     <Suspense
       fallback={
@@ -24,7 +22,7 @@ export default function VideoFeedPage() {
         </div>
       }
     >
-      <VideoFeedContent />
+      <VideoFeedContent searchParams={searchParams} />
     </Suspense>
   );
 }

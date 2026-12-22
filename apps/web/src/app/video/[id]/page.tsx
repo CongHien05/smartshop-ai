@@ -4,7 +4,8 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import VideoDetailWorkspace from '@/components/video/VideoDetailWorkspace';
 import { readPublicResource } from '@/lib/api/public-server';
-import type { Page, ProductCard, VideoCard } from '@/lib/types';
+import { readPublishedVideos } from '@/lib/api/video-feed-server';
+import type { Page, ProductCard } from '@/lib/types';
 
 async function VideoDetailPage({
   params,
@@ -13,10 +14,10 @@ async function VideoDetailPage({
 }) {
   const { id } = await params;
   const [feed, linked] = await Promise.all([
-    readPublicResource<Page<VideoCard>>('/videos/feed'),
+    readPublishedVideos(id),
     readPublicResource<Page<ProductCard>>(`/videos/${encodeURIComponent(id)}/products`),
   ]);
-  const video = feed?.items.find((entry) => entry.id === id);
+  const video = feed.find((entry) => entry.id === id);
   const products = linked?.items ?? [];
 
   if (!video) {
