@@ -1,5 +1,13 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 23 · Đã kiểm cục bộ · Chờ duyệt Hosted
+
+Checkpoint trên `codex/sprint-23-management` từ `origin/main` `5b825c6`, trong worktree `sprint23`. Web giữ layout Member A và dùng Turbopack. Đã kiểm trình duyệt với fixture Auth và Edge/PostgreSQL loopback: Admin có 30 đơn, doanh thu 3.450.000 ₫ trước khi thử thao tác. Seller thấy doanh thu 3.000.000 ₫ → 3.250.000 ₫ ngay sau chuyển một đơn sang đã giao. Đã mở chi tiết đơn ở trang 2, kiểm phiên Seller bị chặn rồi đăng nhập lại sau kích hoạt, duyệt/từ chối và kiểm duyệt video kèm audit.
+
+Ảnh kiểm chứng `sprint23-admin.jpg`, `sprint23-seller.jpg`, `sprint23-order-detail.jpg` và `sprint23-audit.jpg` nằm trong thư mục bằng chứng của phiên. Turbopack dev báo chẩn đoán xác minh instant navigation trên route có chặn quyền. Build production và luồng thao tác đều đạt.
+
+Chỉ còn [duyệt release Hosted Test](SPRINT-23-HOSTED-RELEASE.md). Dữ liệu Sprint 22 chưa bị tác động. **Mobile thiết bị, Expo Go và APK: DEFERRED.**
+
 ## Sprint 21 · Final demo hotfix
 
 Candidate tách từ origin/main `9efbcfd`, giữ lịch sử Member A. Web/Mobile giải thích Recommendation từ strategy, personalized và fallback_reason; Mobile chỉ hiển thị điểm đóng góp của engine mô phỏng khi dùng engine đó. Auth signup local/Expo Go chuyển đến trang HTTPS Hosted Test `/functions/v1/auth-confirmation`; trang không đọc DB/token và hướng dẫn đăng nhập thủ công. Lead duyệt đúng hai lệnh --yes: deploy callback JWT=false và config push duy nhất thêm URL. Hosted kiểm HTTP 303 với token giả → HTTP 200; Site URL, hai redirect cũ, xác minh email và JWT hai API giữ nguyên. Migration 18 đã xác minh journal 19, RPC chỉ điền NULL. Buyer đã xác minh GET /me có tên đúng metadata và Customer; ba hồ sơ cũ NULL có metadata hợp lệ chưa login sau deploy, sẽ đồng bộ khi login. Web/Mobile báo lỗi nếu lưu tên thất bại, Mobile kiểm lại hồ sơ thiếu tên khi foreground. Deno 20/20, Web/Mobile Auth mock 1/1 mỗi app, typecheck/lint đạt. Recommendation Hosted 200: recent, personalized=false, NO_ELIGIBLE_SIGNAL, 4 items. ADB không kết nối; xác nhận email mới bằng thiết bị còn chờ kiểm thủ công. Scheduler OFF, không tạo đơn/email, không sửa dữ liệu demo.

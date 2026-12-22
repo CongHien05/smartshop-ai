@@ -34,7 +34,7 @@ const APPROVED_ROUTES: readonly RouteDefinition[] = [
   { key: 'GET /videos/{id}/playback', method: 'GET', pattern: new RegExp(`^/videos/${SEG}/playback$`), surface: 'public' },
   { key: 'GET /videos/{id}/products', method: 'GET', pattern: new RegExp(`^/videos/${SEG}/products$`), surface: 'public' },
 
-  // 32 Private routes -> api-v1-private
+  // Private routes -> api-v1-private
   { key: 'GET /recommendations', method: 'GET', pattern: /^\/recommendations$/, surface: 'private' },
   { key: 'GET /me', method: 'GET', pattern: /^\/me$/, surface: 'private' },
   { key: 'PATCH /me', method: 'PATCH', pattern: /^\/me$/, surface: 'private' },
@@ -93,6 +93,18 @@ const APPROVED_ROUTES: readonly RouteDefinition[] = [
   { key: 'GET /admin/reviews', method: 'GET', pattern: /^\/admin\/reviews$/, surface: 'private' },
   { key: 'PATCH /admin/reviews/{id}/visibility', method: 'PATCH', pattern: new RegExp('^/admin/reviews/' + SEG + '/visibility$'), surface: 'private' },
   { key: 'GET /admin/orders', method: 'GET', pattern: /^\/admin\/orders$/, surface: 'private' },
+  { key: 'GET /admin/dashboard', method: 'GET', pattern: /^\/admin\/dashboard$/, surface: 'private' },
+  { key: 'GET /seller/analytics', method: 'GET', pattern: /^\/seller\/analytics$/, surface: 'private' },
+  { key: 'GET /admin/management/users', method: 'GET', pattern: /^\/admin\/management\/users$/, surface: 'private' },
+  { key: 'GET /admin/management/shops', method: 'GET', pattern: /^\/admin\/management\/shops$/, surface: 'private' },
+  { key: 'GET /admin/management/applications', method: 'GET', pattern: /^\/admin\/management\/applications$/, surface: 'private' },
+  { key: 'GET /admin/management/orders', method: 'GET', pattern: /^\/admin\/management\/orders$/, surface: 'private' },
+  { key: 'GET /admin/management/products', method: 'GET', pattern: /^\/admin\/management\/products$/, surface: 'private' },
+  { key: 'GET /admin/management/videos', method: 'GET', pattern: /^\/admin\/management\/videos$/, surface: 'private' },
+  { key: 'GET /admin/management/reviews', method: 'GET', pattern: /^\/admin\/management\/reviews$/, surface: 'private' },
+  { key: 'GET /admin/management/audit', method: 'GET', pattern: /^\/admin\/management\/audit$/, surface: 'private' },
+  { key: 'GET /admin/management/orders/{id}', method: 'GET', pattern: new RegExp(`^/admin/management/orders/${SEG}$`), surface: 'private' },
+  { key: 'PATCH /admin/management/users/{id}/suspension', method: 'PATCH', pattern: new RegExp(`^/admin/management/users/${SEG}/suspension$`), surface: 'private' },
 ];
 
 /** Chuẩn hóa và từ chối path traversal / ký tự nguy hiểm trước khi đối chiếu allowlist. */

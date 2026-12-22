@@ -8,6 +8,7 @@ import { formatVND, formatDate, orderStatusLabel, orderStatusColor } from '@/lib
 import { Button, Badge, Dialog } from '@/components/ui';
 import { useToast } from '@/components/ui/Toast';
 import type { OrderSummary as Order, Page } from '@/lib/types';
+import { notifySellerOrderChanged } from '@/components/management/Analytics';
 
 type OrderStatus = Order['status'];
 
@@ -58,6 +59,7 @@ export default function SellerOrdersPage() {
         method: 'PATCH', body: { status: transition.to },
       });
       setOrders(orders.map(o => o.id === orderId ? { ...o, status: updated.status } : o));
+      notifySellerOrderChanged();
       showToast('Đã cập nhật đơn hàng.', 'success');
       setConfirmDialog(null);
     } catch (cause) {

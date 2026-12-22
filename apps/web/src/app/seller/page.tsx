@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useBusinessQuery } from '@/lib/api/use-business-query';
-import type { SellerProduct, SellerVideo, OrderSummary, Page } from '@/lib/types';
+import type { OrderSummary, Page } from '@/lib/types';
 import { formatVND, formatDate, orderStatusLabel, orderStatusColor } from '@/lib/utils';
 import { Badge } from '@/components/ui';
+import { ORDER_STATUSES, QueryNotice, RevenueChart, useSellerAnalytics, type SellerAnalytics } from '@/components/management/Analytics';
 
 const STATS = [
   {
@@ -49,13 +50,51 @@ const STATS = [
   },
 ];
 
+function SalesSummary({ data }: { data: SellerAnalytics }) {
+  return (
+    <>
+      <RevenueChart revenue={data.revenue} />
+      <div className="mb-6 grid gap-4 lg:grid-cols-2">
+        <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 font-semibold">Đơn hàng theo trạng thái</h2>
+          <dl className="divide-y divide-gray-100 text-sm">
+            {Object.entries(data.statuses).map(([status, count]) => (
+              <div key={status} className="flex justify-between gap-4 py-2">
+                <dt>{ORDER_STATUSES[status as keyof typeof ORDER_STATUSES]}</dt><dd className="font-semibold">{count}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 font-semibold">Tồn kho</h2>
+          <dl className="divide-y divide-gray-100 text-sm">
+            {[
+              ['Sản phẩm', data.stock.products], ['Tổng số đơn vị', data.stock.units],
+              ['Sắp hết (1–5 đơn vị)', data.stock.low_stock], ['Hết hàng', data.stock.out_of_stock],
+            ].map(([label, count]) => (
+              <div key={label} className="flex justify-between gap-4 py-2"><dt>{label}</dt><dd className="font-semibold">{count}</dd></div>
+            ))}
+          </dl>
+        </section>
+      </div>
+      <section className="mb-6 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <h2 className="mb-3 font-semibold">Sản phẩm bán chạy</h2>
+        {data.best_sellers.length > 0 ? <ol className="divide-y divide-gray-100 text-sm">
+          {data.best_sellers.map(product => <li key={product.product_id} className="flex justify-between gap-4 py-2">
+            <span>{product.name}</span><strong>{product.quantity.toLocaleString('vi-VN')} đã giao</strong>
+          </li>)}
+        </ol> : <p className="text-sm text-slate-600">Chưa có sản phẩm nào được giao.</p>}
+      </section>
+    </>
+  );
+}
+
 export default function SellerDashboard() {
-  const products = useBusinessQuery<Page<SellerProduct>>('/seller/products');
-  const orders = useBusinessQuery<Page<OrderSummary>>('/seller/orders');
-  const videos = useBusinessQuery<Page<SellerVideo>>('/seller/videos');
+  const analytics = useSellerAnalytics();
+  const orders = useBusinessQuery<Page<OrderSummary>>('/seller/orders?limit=4');
   const recentOrders = orders.data?.items.slice(0, 4) ?? [];
-  const values = [products.data?.items.length, orders.data?.items.length, orders.data?.items.filter(item => item.status === 'pending').length, videos.data?.items.length];
-  const failure = products.error ?? orders.error ?? videos.error;
+  const data = analytics.data;
+  const values = [data?.stock.products, data?.orders, data?.statuses.pending, data?.videos];
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -66,8 +105,8 @@ export default function SellerDashboard() {
       </div>
 
       {/* Stats */}
+      <QueryNotice loading={analytics.loading} error={analytics.error} retry={analytics.refresh} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {failure && <p role="alert">{failure}</p>}
         {STATS.map((stat, index) => (
           <Link
             key={stat.label}
@@ -82,6 +121,8 @@ export default function SellerDashboard() {
           </Link>
         ))}
       </div>
+
+      {data && <SalesSummary data={data} />}
 
       {/* Quick actions */}
       <div className="flex flex-wrap gap-3 mb-8">
@@ -113,6 +154,7 @@ export default function SellerDashboard() {
             Xem tất cả →
           </Link>
         </div>
+        <div className="px-6"><QueryNotice loading={orders.loading} error={orders.error} retry={orders.refresh} /></div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -127,7 +169,7 @@ export default function SellerDashboard() {
               {recentOrders.map((order) => (
                 <tr key={order.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-6 py-4">
-                    <Link href={`/don-hang/${order.id}`} className="text-indigo-600 hover:underline font-mono text-xs">
+                    <Link href="/seller/don-hang" className="text-indigo-600 hover:underline font-mono text-xs">
                       {order.id.slice(0, 8)}...
                     </Link>
                   </td>

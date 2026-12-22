@@ -112,6 +112,18 @@ function validImages(value: unknown): boolean {
   return positions.size === value.length;
 }
 
+const managementPage = {
+  access: "A",
+  status: 200,
+  page: true,
+  query: {
+    q: (value: unknown) => typeof value === "string" && value.length <= 120,
+    status: (value: unknown) =>
+      typeof value === "string" && /^[a-z_]{1,32}$/.test(value),
+    role: oneOf("customer", "seller", "admin"),
+  },
+} as const;
+
 const registry = {
   "GET /recommendations": {
     access: "C",
@@ -294,6 +306,22 @@ const registry = {
     body: { required: { decision: oneOf("approved", "rejected") } },
   },
   "GET /admin/users": { access: "A", status: 200, page: true },
+  "GET /admin/dashboard": { access: "A", status: 200 },
+  "GET /seller/analytics": { access: "S", status: 200 },
+  "GET /admin/management/users": managementPage,
+  "GET /admin/management/shops": managementPage,
+  "GET /admin/management/applications": managementPage,
+  "GET /admin/management/orders": managementPage,
+  "GET /admin/management/products": managementPage,
+  "GET /admin/management/videos": managementPage,
+  "GET /admin/management/reviews": managementPage,
+  "GET /admin/management/audit": managementPage,
+  "GET /admin/management/orders/{id}": { access: "A", status: 200 },
+  "PATCH /admin/management/users/{id}/suspension": {
+    access: "A",
+    status: 200,
+    body: { required: { suspended: boolean } },
+  },
   "PATCH /admin/content/{id}/visibility": {
     access: "A",
     status: 200,
@@ -411,6 +439,7 @@ type RouterOptions =
   & ({ surface: "public" } | {
     surface: "private";
     authenticate: (headers: Headers) => Promise<Actor>;
+    isActive?: (actor: Actor) => Promise<boolean>;
     authorize?: (actor: Actor, access: BusinessAccess) => Promise<boolean>;
   });
 
@@ -508,6 +537,9 @@ export function createRouter(
         actor = await options.authenticate(request.headers);
         assertTrustedActor(actor);
         if (actor.kind !== "authenticated") throw new AuthenticationError();
+        if (options.isActive && !await options.isActive(actor)) {
+          throw new ApiError("FORBIDDEN");
+        }
       }
       const handle = handlers[route.key];
       if (handle && route.access !== "PUB" && route.access !== "U") {

@@ -1,22 +1,26 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { webApi } from './client';
 
 export function useBusinessQuery<T>(path: string | null) {
-  const [result, setResult] = useState<{ path: string; data?: T; error?: string }>();
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ path: string; revision: number; data?: T; error?: string }>();
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     void webApi.request<T>(path, { signal: controller.signal }).then((response) => {
       if (controller.signal.aborted) return;
-      setResult(response.ok ? { path, data: response.data } : { path, error: response.error.message });
+      setResult(response.ok ? { path, revision, data: response.data } : { path, revision, error: response.error.message });
     });
     return () => controller.abort();
-  }, [path]);
+  }, [path, revision]);
+  const current = result?.path === path && result.revision === revision;
   return {
-    data: result?.path === path ? result?.data : undefined,
-    error: result?.path === path ? result?.error : undefined,
-    loading: Boolean(path && result?.path !== path),
+    data: current ? result.data : undefined,
+    error: current ? result.error : undefined,
+    loading: Boolean(path && !current),
+    refresh,
   };
 }

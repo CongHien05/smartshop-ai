@@ -1,195 +1,60 @@
 'use client';
 
 import { useState } from 'react';
-import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { Button, Badge } from '@/components/ui';
+import { reportMoney, reportTime } from '@/components/management/Analytics';
+import { DetailFields, ManagementDirectory, type ManagementRow } from '@/components/management/ManagementDirectory';
 import { commerceApi } from '@/lib/api/commerce';
-import { Button, Badge, Dialog } from '@/components/ui';
-import { useToast } from '@/components/ui/Toast';
-import { formatVND } from '@/lib/utils';
-import type { ProductCard, VideoCard, Page } from '@/lib/types';
 
-import { AdminReviews } from '@/components/ui/ProductReviews';
+const tabs = { products: 'Sản phẩm', videos: 'Video', reviews: 'Đánh giá' };
+type Tab = keyof typeof tabs;
 
-type Tab = 'products' | 'videos' | 'reviews';
+const labels: Record<string, string> = {
+  active: 'Đang bán', draft: 'Bản nháp', hidden: 'Seller đã ẩn', moderated: 'Admin đã ẩn',
+  public: 'Công khai', ready: 'Sẵn sàng', pending: 'Chờ xử lý', rejected: 'Bị từ chối',
+};
+const filters: Record<Tab, string[]> = {
+  products: ['active', 'draft', 'hidden', 'moderated'],
+  videos: ['public', 'ready', 'pending', 'rejected', 'moderated'],
+  reviews: ['public', 'moderated'],
+};
+
+type Content = ManagementRow & {
+  hidden_at: string | null; shop_name?: string; name?: string; caption?: string | null; price_amount?: string;
+  body?: string; product_name?: string; buyer_name?: string | null; stars?: number;
+};
 
 export default function AdminContentPage() {
   const [tab, setTab] = useState<Tab>('products');
-  const productsResult = useBusinessQuery<Page<ProductCard>>('/products');
-  const [updatedProducts, setProducts] = useState<ProductCard[]>();
-  const products = updatedProducts ?? productsResult.data?.items ?? [];
-  const videosResult = useBusinessQuery<Page<VideoCard>>('/videos/feed');
-  const [updatedVideos, setVideos] = useState<VideoCard[]>();
-  const videos = updatedVideos ?? videosResult.data?.items ?? [];
-  const [hideDialog, setHideDialog] = useState<{ type: Exclude<Tab, 'reviews'>; id: string } | null>(null);
-  const [processing, setProcessing] = useState(false);
-  const { addToast: showToast } = useToast();
-
-  const handleHide = async () => {
-    if (!hideDialog) return;
-    setProcessing(true);
-    try {
-      await commerceApi.patchAdminContentVisibility(hideDialog.id, hideDialog.type === 'products' ? 'product' : 'video', false);
-      if (hideDialog.type === 'products') {
-        setProducts(products.filter((p) => p.id !== hideDialog.id));
-      } else {
-        setVideos(videos.filter((v) => v.id !== hideDialog.id));
-      }
-      showToast('Đã ẩn nội dung.', 'success');
-    } catch {
-      showToast('Có lỗi xảy ra.', 'error');
-    } finally {
-      setProcessing(false);
-      setHideDialog(null);
-    }
-  };
+  const heading = (row: Content) => row.name || row.caption || row.body || 'Video chưa có chú thích';
+  const context = (row: Content) => row.shop_name || row.product_name || '—';
 
   return (
-    <div className="max-w-5xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[var(--color-text)]">Kiểm duyệt nội dung</h1>
-        <p className="text-sm text-[var(--color-muted)] mt-1">Ẩn sản phẩm, video hoặc đánh giá vi phạm</p>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex gap-1 p-1 bg-gray-100 rounded-xl mb-6 w-fit">
-        {[
-          { key: 'products' as Tab, label: 'Sản phẩm' },
-          { key: 'videos' as Tab, label: 'Video' },
-          { key: 'reviews' as Tab, label: 'Đánh giá' },
-        ].map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={`px-5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-              tab === t.key
-                ? 'bg-white text-[var(--color-text)] shadow-sm'
-                : 'text-[var(--color-muted)] hover:text-[var(--color-text)]'
-            }`}
-          >
-            {t.label}
-          </button>
+    <ManagementDirectory<Content> key={tab} title="Kiểm duyệt nội dung" kind={tab} searchLabel="Tên, nội dung hoặc mã"
+      tabs={<div className="mb-6 flex w-fit gap-1 rounded-xl bg-gray-100 p-1" aria-label="Loại nội dung">
+        {(Object.keys(tabs) as Tab[]).map(item => (
+          <Button key={item} size="sm" variant={item === tab ? 'primary' : 'ghost'} aria-pressed={item === tab} onClick={() => setTab(item)}>
+            {tabs[item]}
+          </Button>
         ))}
-      </div>
-
-      {/* Products tab */}
-      {tab === 'products' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide">
-                  <th className="px-6 py-3 text-left">Sản phẩm</th>
-                  <th className="px-6 py-3 text-left">Cửa hàng</th>
-                  <th className="px-6 py-3 text-right">Giá</th>
-                  <th className="px-6 py-3 text-right">Hành động</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {products.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-6 py-12 text-center text-[var(--color-muted)]">
-                      Không có sản phẩm nào.
-                    </td>
-                  </tr>
-                ) : (
-                  products.map((p) => (
-                    <tr key={p.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-6 py-4">
-                        <p className="font-medium text-[var(--color-text)] line-clamp-1">{p.name}</p>
-                      </td>
-                      <td className="px-6 py-4 text-[var(--color-muted)]">{p.shop_id}</td>
-                      <td className="px-6 py-4 text-right font-semibold text-indigo-600">
-                        {formatVND(p.price_amount)}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setHideDialog({ type: 'products', id: p.id })}
-                        >
-                          Ẩn
-                        </Button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Videos tab */}
-      {tab === 'videos' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide">
-                  <th className="px-6 py-3 text-left">Video</th>
-                  <th className="px-6 py-3 text-left">Cửa hàng</th>
-                  <th className="px-6 py-3 text-left">Trạng thái</th>
-                  <th className="px-6 py-3 text-right">Hành động</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {videos.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-6 py-12 text-center text-[var(--color-muted)]">
-                      Không có video nào.
-                    </td>
-                  </tr>
-                ) : (
-                  videos.map((v) => (
-                    <tr key={v.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-6 py-4">
-                        <p className="font-medium text-[var(--color-text)] line-clamp-1">{v.caption}</p>
-                      </td>
-                      <td className="px-6 py-4 text-[var(--color-muted)]">{v.shop_id}</td>
-                      <td className="px-6 py-4">
-                        <Badge variant={'default'}>
-                          Công khai
-                        </Badge>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setHideDialog({ type: 'videos', id: v.id })}
-                        >
-                          Ẩn
-                        </Button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {tab === 'reviews' && <AdminReviews />}
-
-      {/* Confirm dialog */}
-      <Dialog
-        open={!!hideDialog}
-        onClose={() => setHideDialog(null)}
-        title="Xác nhận ẩn nội dung"
-      >
-        <p className="text-sm text-[var(--color-muted)] mb-6">
-          Bạn có chắc muốn ẩn{' '}
-          {hideDialog?.type === 'products' ? 'sản phẩm' : 'video'} này? Nội dung sẽ không hiển thị với người dùng.
-        </p>
-        <div className="flex gap-3 justify-end">
-          <Button variant="outline" onClick={() => setHideDialog(null)} disabled={processing}>
-            Hủy
-          </Button>
-          <Button variant="danger" onClick={handleHide} loading={processing}>
-            Ẩn nội dung
-          </Button>
-        </div>
-      </Dialog>
-    </div>
+      </div>}
+      filters={[{ key: 'status', label: 'Trạng thái', options: Object.fromEntries(filters[tab].map(key => [key, labels[key]])) }]}
+      columns={[
+        { label: tabs[tab], render: row => <strong className="line-clamp-2 max-w-80">{heading(row)}</strong> },
+        { label: tab === 'reviews' ? 'Sản phẩm' : 'Cửa hàng', render: context },
+        { label: 'Trạng thái', render: row => <Badge>{labels[row.status] ?? row.status}</Badge> },
+      ]}
+      details={row => <DetailFields fields={[
+        ['Mã nội dung', row.id], [tabs[tab], heading(row)], [tab === 'reviews' ? 'Sản phẩm' : 'Cửa hàng', context(row)],
+        ['Trạng thái', labels[row.status] ?? row.status], ['Ngày tạo', reportTime(row.created_at)],
+        ...(row.price_amount ? [['Giá bán', reportMoney(row.price_amount)] as const] : []),
+        ...(row.stars ? [['Điểm đánh giá', row.stars + '/5'] as const, ['Người đánh giá', row.buyer_name || 'Chưa đặt tên'] as const] : []),
+      ]} />}
+      actions={row => row.hidden_at ? [] : [{
+        label: 'Ẩn', description: 'Ẩn nội dung này khỏi người mua?', success: 'Đã ẩn nội dung.',
+        run: () => tab === 'reviews' ? commerceApi.hideReview(row.id)
+          : commerceApi.patchAdminContentVisibility(row.id, tab === 'products' ? 'product' : 'video', false),
+      }]}
+    />
   );
 }

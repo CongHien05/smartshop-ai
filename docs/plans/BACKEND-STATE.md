@@ -1,5 +1,13 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 23 · Quản trị và analytics · Đã kiểm cục bộ
+
+Nhánh `codex/sprint-23-management` từ `5b825c6`. Admin có danh sách cursor và bộ lọc phía server cho hồ sơ, cửa hàng, đơn hàng, nội dung, đăng ký Seller và audit. Số người dùng tính trên hồ sơ nghiệp vụ đã khởi tạo. Admin được bảo vệ khỏi đình chỉ. Khi Seller bị đình chỉ, phiên hiện có mất quyền truy cập nghiệp vụ, cửa hàng và media chưa ký bị ẩn, checkout mới bị chặn và Seller tạm dừng xử lý đơn. Buyer giữ quyền xem lịch sử và hủy đơn đang chờ khi đủ điều kiện. URL media đã ký còn hiệu lực đến hạn.
+
+Doanh thu gộp tính toàn bộ đơn đã giao. Ngày/tháng dùng mốc chuyển sang đã giao tại `Asia/Ho_Chi_Minh`. Đơn cũ thiếu mốc vẫn được tính vào doanh thu lũy kế và hiển thị riêng khỏi biểu đồ. Số lượng bán và tồn kho chỉ tính đúng shop. Các route Mobile hiện hữu giữ hợp đồng phản hồi.
+
+Replay PostgreSQL 20 migration, SQL quản trị và backfill đạt. Deno Edge 9 ca đạt, fixture khóa trước migration checkout không thuộc lượt này. Web 11 ca, typecheck, lint và Turbopack build đạt. Lint có 7 cảnh báo cũ. Mobile 8 ca hợp đồng/checkout/review đạt. Hosted Test chưa có thay đổi Sprint 23. [Manifest duyệt gộp](SPRINT-23-HOSTED-RELEASE.md). **Mobile thiết bị, Expo Go và APK: DEFERRED.**
+
 ## Sprint 21 · Signup confirmation and demo hotfix
 
 Hosted Test `fflaqgakytndxbmrhlkt`: journal 19, TLS verify-full + CA ghim, migration 18 `ensure_profile` hiện hành chỉ cập nhật tên NULL; private v3 ACTIVE JWT=true, public v2 ACTIVE JWT=false. Lead duyệt deploy static `auth-confirmation` v1 ACTIVE JWT=false và thêm đúng URL HTTPS của function vào Auth allowlist (2 → 3), Site URL localhost và email verification=true giữ nguyên. Token giả signup được redirect HTTP 303 đúng function, page 200 no-store; không có token thật trong log. Buyer verified login và GET /me: tên khớp metadata, role Customer; Recommendation 200 trả recent, false, NO_ELIGIBLE_SIGNAL, 4 items. Ba profile NULL có metadata hợp lệ chưa login sau migration 18, không backfill; lần login sau sẽ điền qua GET /me. Không có migration/deploy API cũ, schema, email scheduler hoặc demo data mutation. Local tests 20/20 Deno, 2/2 frontend Auth, typecheck và lint PASS; Android không kết nối, xác nhận link thật còn chờ manual test.
