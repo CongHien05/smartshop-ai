@@ -142,6 +142,10 @@ export interface OrderDetail extends OrderSummary {
   shipping: AddressInput;
 }
 
+export type SellerOrderDetail = Omit<OrderDetail, 'shipping'> & {
+  shipping: OrderDetail['shipping'] | null;
+};
+
 // ---- Checkout ----
 
 export interface CheckoutQuoteItem {

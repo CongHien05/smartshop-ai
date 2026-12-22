@@ -1,108 +1,57 @@
 'use client';
 
-import { useState } from 'react';
-import { useBusinessQuery } from '@/lib/api/use-business-query';
-
-import { formatVND, formatDate, orderStatusLabel, orderStatusColor, paymentMethodLabel } from '@/lib/utils';
 import { Badge } from '@/components/ui';
-import type { OrderSummary as Order, Page } from '@/lib/types';
+import { ORDER_STATUSES, QueryNotice, reportMoney, reportTime } from '@/components/management/Analytics';
+import { DetailFields, ManagementDirectory, type ManagementRow } from '@/components/management/ManagementDirectory';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { orderStatusColor } from '@/lib/utils';
 
-type OrderStatus = Order['status'];
+type Order = ManagementRow & { status: keyof typeof ORDER_STATUSES; buyer_name: string; shop_name: string; total_amount: string };
+type OrderDetailsData = {
+  id: string; buyer_id: string; shop_name: string; status: Order['status']; total_amount: string; payment_method: string;
+  created_at: string; delivered_at: string | null; shipping_name: string; shipping_phone: string; shipping_address: string;
+  items: { product_id: string; product_name: string; unit_price: string; quantity: number }[];
+};
 
-const STATUS_TABS: { key: 'all' | OrderStatus; label: string }[] = [
-  { key: 'all', label: 'Tất cả' },
-  { key: 'pending', label: 'Chờ xác nhận' },
-  { key: 'confirmed', label: 'Đã xác nhận' },
-  { key: 'shipping', label: 'Đang giao' },
-  { key: 'delivered', label: 'Đã giao' },
-  { key: 'cancelled', label: 'Đã hủy' },
-];
+function OrderDetails({ id }: { id: string }) {
+  const result = useBusinessQuery<OrderDetailsData>('/admin/management/orders/' + encodeURIComponent(id));
+  const order = result.data;
+  if (!order) return <QueryNotice loading={result.loading} error={result.error} retry={result.refresh} />;
+
+  return (
+    <>
+      <DetailFields fields={[
+        ['Mã đơn', order.id], ['Mã người mua', order.buyer_id], ['Cửa hàng', order.shop_name],
+        ['Trạng thái', ORDER_STATUSES[order.status]], ['Tổng tiền', reportMoney(order.total_amount)],
+        ['Thanh toán', order.payment_method === 'demo_cod' ? 'Thanh toán khi nhận hàng' : 'Đã thanh toán (demo)'],
+        ['Ngày đặt', reportTime(order.created_at)],
+        ['Ngày giao', order.delivered_at ? reportTime(order.delivered_at) : 'Chưa ghi nhận'],
+        ['Người nhận', order.shipping_name], ['Điện thoại', order.shipping_phone], ['Địa chỉ', order.shipping_address],
+      ]} />
+      <h3 className="mt-4 font-semibold">Sản phẩm trong đơn</h3>
+      <ul className="mt-2 divide-y divide-slate-100 text-sm">
+        {order.items.map(item => <li className="flex justify-between gap-3 py-2" key={item.product_id}>
+          <span>{item.product_name} × {item.quantity}</span><span>{reportMoney(item.unit_price)}</span>
+        </li>)}
+        {order.items.length === 0 && <li className="py-2 text-slate-600">Không có sản phẩm.</li>}
+      </ul>
+    </>
+  );
+}
 
 export default function AdminOrdersPage() {
-  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
-
-  const initial = useBusinessQuery<Page<Order>>('/admin/orders');
-  const orders = initial.data?.items ?? [];
-  const filtered = statusFilter === 'all'
-    ? orders
-    : orders.filter((o) => o.status === statusFilter);
-
-  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
-    <div className="max-w-5xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[var(--color-text)]">Theo dõi đơn hàng</h1>
-        <p className="text-sm text-[var(--color-muted)] mt-1">{orders.length} đơn hàng</p>
-      </div>
-
-      {/* Status tabs */}
-      <div className="flex gap-1 p-1 bg-gray-100 rounded-xl mb-6 overflow-x-auto w-fit max-w-full">
-        {STATUS_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setStatusFilter(tab.key)}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
-              statusFilter === tab.key
-                ? 'bg-white text-[var(--color-text)] shadow-sm'
-                : 'text-[var(--color-muted)] hover:text-[var(--color-text)]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-gray-50 text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide">
-                <th className="px-5 py-3 text-left">Mã đơn</th>
-                <th className="px-5 py-3 text-left">Cửa hàng</th>
-                <th className="px-5 py-3 text-left">Trạng thái</th>
-                <th className="px-5 py-3 text-left">Thanh toán</th>
-                <th className="px-5 py-3 text-right">Tổng tiền</th>
-                <th className="px-5 py-3 text-left">Ngày đặt</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-[var(--color-muted)]">
-                    Không có đơn hàng nào.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((order) => (
-                  <tr key={order.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-5 py-4 font-mono text-xs text-[var(--color-muted)]">
-                      #{order.id.slice(0, 8)}
-                    </td>
-                    <td className="px-5 py-4 text-[var(--color-text)]">
-                      {order.shop_id}
-                    </td>
-                    <td className="px-5 py-4">
-                      <Badge variant={orderStatusColor(order.status) as 'default' | 'success' | 'warning' | 'error' | 'info'}>
-                        {orderStatusLabel(order.status)}
-                      </Badge>
-                    </td>
-                    <td className="px-5 py-4 text-[var(--color-muted)]">
-                      {paymentMethodLabel(order.payment_method)}
-                    </td>
-                    <td className="px-5 py-4 text-right font-semibold text-[var(--color-text)]">
-                      {formatVND(order.total_amount)}
-                    </td>
-                    <td className="px-5 py-4 text-[var(--color-muted)]">
-                      {formatDate(order.created_at)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+    <ManagementDirectory<Order> title="Quản lý đơn hàng" kind="orders" searchLabel="Mã đơn, khách hàng, số điện thoại hoặc cửa hàng"
+      filters={[{ key: 'status', label: 'Trạng thái', options: ORDER_STATUSES }]}
+      columns={[
+        { label: 'Mã đơn', render: row => <span className="font-mono text-xs">{row.id.slice(0, 8)}…{row.id.slice(-4)}</span> },
+        { label: 'Người mua', render: row => row.buyer_name },
+        { label: 'Cửa hàng', render: row => row.shop_name },
+        { label: 'Ngày đặt', render: row => reportTime(row.created_at) },
+        { label: 'Trạng thái', render: row => <Badge className={orderStatusColor(row.status)}>{ORDER_STATUSES[row.status]}</Badge> },
+        { label: 'Tổng tiền', render: row => <strong>{reportMoney(row.total_amount)}</strong> },
+      ]}
+      details={row => <OrderDetails id={row.id} />}
+    />
   );
 }

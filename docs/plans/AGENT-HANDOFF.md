@@ -1,5 +1,29 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 23 · Nghiệm thu thủ công Seller Mobile và tích hợp main
+
+Project Lead xác nhận đã thử nghiệm đạt và yêu cầu cập nhật main. Bản Mobile tại cổng 8082 gồm quản lý sản phẩm (thêm, sửa, chọn nhiều ảnh, tồn kho, gỡ sang Đã ẩn và khôi phục về nháp) và đăng video (tải MP4, theo dõi trạng thái xác minh, gắn sản phẩm, công khai và gỡ video chưa hoàn tất). Expo Go Android dùng URI gốc được DocumentPicker cấp quyền; ảnh được đọc ngay khi chọn, MP4 được sao chép vào cache riêng để tải từng phần. Chỉ mở bán khi có ảnh và danh mục hợp lệ. Chỉ công khai video sau khi backend xác minh và có sản phẩm hợp lệ.
+
+Luồng UI bằng fixture cục bộ cho cả sản phẩm và video đạt, bao gồm tải ảnh lỗi rồi thử lại cùng bản nháp, kiểm tra video pending và thao tác gỡ có xác nhận. Typecheck, lint và 19 bài kiểm thử tập trung Mobile/Storage đạt ở checkpoint trước merge. Lead xác nhận nghiệm thu thủ công đạt trên bản QA. APK tiếp tục hoãn. Backend và các điều kiện RLS hiện có được dùng cho luồng ảnh, video và trạng thái sản phẩm.
+
+Các lần gửi email demo trước đây cùng giới hạn sender/scheduler được ghi trong Backend state. Chưa có lần kiểm Gemini mới. PR #28 được Lead duyệt tích hợp main theo kết quả nghiệm thu này.
+
+## Sprint 23 · Bản sửa theo dõi đơn · Draft PR #28
+
+Bắt đầu từ RC `b4769e0`, main `5b825c6`. Dùng Web QA `http://127.0.0.1:3003/don-hang`, Seller `/seller/don-hang`, Expo Go `exp://192.168.1.7:8082` cùng Wi-Fi. Metro QA đã khởi động lại với theo dõi thay đổi vì tiến trình CI cũ phục vụ bundle trước khi sửa. Hai cổng 3000/8081 phục vụ RC trước.
+
+Buyer Web/Mobile đọc lại khi vào màn hình, quay lại hoặc bấm Làm mới. Màn hình có đơn đang xử lý kiểm lại sau 8 giây, các màn hình kết thúc dừng polling. Chi tiết Mobile cập nhật AppStore và bảo vệ kết quả mới trước snapshot trả chậm. Seller mở chi tiết để xem mặt hàng, số lượng và đơn giá trước khi chuyển bước. Mã đơn rút gọn thống nhất giữa hai vai trò.
+
+Hosted Web đã đối soát cùng UUID đến màn hình, doanh thu, quyền review, manual reload và dừng polling. Đã nhận đủ ba email thật tại inbox demo. Một ca duyệt mới chỉ cho phép hai đơn và một truy vấn AI. Feed sang trang hai và Recommendation trả sản phẩm. Truy vấn AI trả HTTP 200 nhưng điều kiện nghiệm thu có câu trả lời kèm sản phẩm chưa đạt. Chưa xác minh lần gọi Gemini mới thành công. Các số liệu và quy tắc email cho lần demo kế tiếp nằm trong [Backend state](BACKEND-STATE.md). Mobile Expo Web dùng fixture cục bộ đã hiển thị pending → confirmed → shipping → delivered, dừng polling khi kết thúc và làm mới thủ công thành công. Hosted chặn origin Expo Web `http://localhost:8082` (preflight 403). Metro trả bundle Android hiện hành qua LAN. Kiểm thử chọn lọc đạt 10 Mobile, 6 Web và 15 worker, cùng typecheck, lint và Web production build bằng Turbopack. Android trên thiết bị và APK **DEFERRED**. PR chờ Project Lead nghiệm thu thủ công.
+
+## Sprint 23 · Đã kiểm cục bộ · Chờ duyệt Hosted
+
+Checkpoint trên `codex/sprint-23-management` từ `origin/main` `5b825c6`, trong worktree `sprint23`. Web giữ layout Member A và dùng Turbopack. Đã kiểm trình duyệt với fixture Auth và Edge/PostgreSQL loopback: Admin có 30 đơn, doanh thu 3.450.000 ₫ trước khi thử thao tác. Seller thấy doanh thu 3.000.000 ₫ → 3.250.000 ₫ ngay sau chuyển một đơn sang đã giao. Đã mở chi tiết đơn ở trang 2, kiểm phiên Seller bị chặn rồi đăng nhập lại sau kích hoạt, duyệt/từ chối và kiểm duyệt video kèm audit.
+
+Ảnh kiểm chứng `sprint23-admin.jpg`, `sprint23-seller.jpg`, `sprint23-order-detail.jpg` và `sprint23-audit.jpg` nằm trong thư mục bằng chứng của phiên. Turbopack dev báo chẩn đoán xác minh instant navigation trên route có chặn quyền. Build production và luồng thao tác đều đạt.
+
+Chỉ còn [duyệt release Hosted Test](SPRINT-23-HOSTED-RELEASE.md). Dữ liệu Sprint 22 chưa bị tác động. **Mobile thiết bị, Expo Go và APK: DEFERRED.**
+
 ## Sprint 21 · Final demo hotfix
 
 Candidate tách từ origin/main `9efbcfd`, giữ lịch sử Member A. Web/Mobile giải thích Recommendation từ strategy, personalized và fallback_reason; Mobile chỉ hiển thị điểm đóng góp của engine mô phỏng khi dùng engine đó. Auth signup local/Expo Go chuyển đến trang HTTPS Hosted Test `/functions/v1/auth-confirmation`; trang không đọc DB/token và hướng dẫn đăng nhập thủ công. Lead duyệt đúng hai lệnh --yes: deploy callback JWT=false và config push duy nhất thêm URL. Hosted kiểm HTTP 303 với token giả → HTTP 200; Site URL, hai redirect cũ, xác minh email và JWT hai API giữ nguyên. Migration 18 đã xác minh journal 19, RPC chỉ điền NULL. Buyer đã xác minh GET /me có tên đúng metadata và Customer; ba hồ sơ cũ NULL có metadata hợp lệ chưa login sau deploy, sẽ đồng bộ khi login. Web/Mobile báo lỗi nếu lưu tên thất bại, Mobile kiểm lại hồ sơ thiếu tên khi foreground. Deno 20/20, Web/Mobile Auth mock 1/1 mỗi app, typecheck/lint đạt. Recommendation Hosted 200: recent, personalized=false, NO_ELIGIBLE_SIGNAL, 4 items. ADB không kết nối; xác nhận email mới bằng thiết bị còn chờ kiểm thủ công. Scheduler OFF, không tạo đơn/email, không sửa dữ liệu demo.

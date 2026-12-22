@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { hasActiveStatus, useOrderQuery } from '@/lib/api/order-refresh';
 import { requestBusiness } from '@/lib/api/commerce';
 import { OrderReviewForm } from '@/components/ui/ProductReviews';
 
@@ -23,12 +23,16 @@ function OrderDetailContent() {
   const { success, error } = useToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [cancelled, setCancelled] = useState(false);
 
-  const initial = useBusinessQuery<OrderDetail>('/orders/' + encodeURIComponent(params.id));
+  const initial = useOrderQuery<OrderDetail>('/orders/' + encodeURIComponent(params.id), hasActiveStatus);
   const order = initial.data;
-  if (!order) return <p className="p-8" role="status">{initial.error ?? 'Đang tải đơn hàng…'}</p>;
-  const status = cancelled ? 'cancelled' : order.status;
+  if (!order) return (
+    <div className="flex items-center gap-3 p-8">
+      <p role="status">{initial.error ?? 'Đang tải đơn hàng…'}</p>
+      {initial.error && <Button size="sm" variant="outline" onClick={initial.refresh}>Thử lại</Button>}
+    </div>
+  );
+  const status = order.status;
 
   const total = order.items.reduce((sum, i) => sum + Number(i.unit_price) * Number(i.quantity), 0);
 
@@ -36,7 +40,8 @@ function OrderDetailContent() {
     setCancelling(true);
     try {
       await requestBusiness('/orders/' + encodeURIComponent(params.id) + '/cancel', { method: 'PATCH' });
-      setCancelled(true);
+
+      initial.refresh();
       setConfirmOpen(false);
       success('Đơn hàng đã được hủy.');
     } catch (cause) {
@@ -48,6 +53,12 @@ function OrderDetailContent() {
     <div className="flex min-h-screen flex-col">
       <Header />
       <main className="flex-1 mx-auto max-w-2xl w-full px-4 py-6 lg:px-8">
+        {initial.error && (
+          <div className="mb-4 flex items-center gap-3">
+            <p role="status" className="text-sm text-slate-600">{initial.error}</p>
+            <Button size="sm" variant="outline" onClick={initial.refresh}>Thử lại</Button>
+          </div>
+        )}
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-sm text-slate-500">
           <Link href="/" className="hover:text-indigo-600 transition">Trang chủ</Link>
@@ -64,6 +75,7 @@ function OrderDetailContent() {
             <p className="mt-1 text-sm text-slate-500">Đặt lúc {formatDateTime(order.created_at)}</p>
             <p className="text-xs text-slate-400 mt-0.5">Cửa hàng: {order.shop_id}</p>
           </div>
+          <Button size="sm" variant="outline" onClick={initial.refresh}>Làm mới</Button>
           <Badge variant={statusVariant[status]}>{orderStatusLabel(status)}</Badge>
         </div>
 
@@ -114,14 +126,14 @@ function OrderDetailContent() {
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
             Quay lại danh sách
           </Link>
-          {status === 'pending' && !cancelled && (
-            <Button variant="danger" size="sm" onClick={() => setConfirmOpen(true)}>Hủy đơn hàng</Button>
+          {status === 'pending' && (
+            <Button variant="danger" size="sm" disabled={Boolean(initial.error)} onClick={() => setConfirmOpen(true)}>Hủy đơn hàng</Button>
           )}
         </div>
 
         {/* Confirm cancel dialog */}
         <Dialog
-          open={confirmOpen}
+          open={confirmOpen && status === 'pending'}
           onClose={() => setConfirmOpen(false)}
           title="Xác nhận hủy đơn hàng"
           footer={

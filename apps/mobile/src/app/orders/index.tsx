@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -10,27 +10,39 @@ import { formatVND, orderStatusLabel } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/types';
 import { StatusBadge, EmptyStateView, ProductVisual, HeaderCartButton } from '@/components/ui/MobileUI';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
+import { mobileApi } from '@/lib/api/client';
+import { useFocusedOrder, hasActiveOrders } from '@/lib/commerce/use-focused-order';
 
 type OrderFilter = 'all' | OrderStatus;
 
 export default function OrdersListScreen() {
-  const { orders, allCatalogProducts, cartItems } = useAppStore();
-  const [filter, setFilter] = useState<OrderFilter>('all');
-  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
-
-  const filteredOrders = useMemo(() => {
-    if (filter === 'all') return orders;
-    return orders.filter((o) => o.status === filter);
-  }, [orders, filter]);
-
   return (
     <MobileRoleGuard access="C" showBackButton title="Đơn hàng của tôi">
+      <OrdersListContent />
+    </MobileRoleGuard>
+  );
+}
+
+function OrdersListContent() {
+  const { profile, rememberBuyerSummaries, orders: savedDetails, allCatalogProducts, cartItems } = useAppStore();
+  const [filter, setFilter] = useState<OrderFilter>('all');
+  const readOrders = useCallback((signal: AbortSignal) => mobileApi.getOrders(
+    filter === 'all' ? undefined : { status: filter }, signal,
+  ), [filter]);
+  const { data, error, loading, refresh } = useFocusedOrder(
+    [profile?.id, filter].join('/'), readOrders, hasActiveOrders, rememberBuyerSummaries,
+  );
+  const orders = data?.items ?? [];
+  const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
+
+  return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Đơn hàng của tôi ({orders.length})</Text>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Làm mới đơn hàng" onPress={refresh}><Ionicons name="refresh" size={20} color={Palette.primary} /></TouchableOpacity>
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
@@ -58,7 +70,11 @@ export default function OrdersListScreen() {
           ))}
         </ScrollView>
 
-        {filteredOrders.length === 0 ? (
+        {error && <EmptyStateView icon="refresh-outline" title="Chưa cập nhật được danh sách đơn"
+          description={error} actionLabel="Thử lại" onAction={refresh} />}
+        {loading ? (
+          <Text style={styles.items}>Đang tải đơn hàng…</Text>
+        ) : !data ? null : orders.length === 0 ? (
           <EmptyStateView
             icon="receipt-outline"
             title={filter === 'all' ? 'Chưa có đơn hàng nào' : 'Không có đơn ở trạng thái này'}
@@ -67,9 +83,10 @@ export default function OrdersListScreen() {
             onAction={() => (filter === 'all' ? router.replace('/(tabs)') : setFilter('all'))}
           />
         ) : (
-          filteredOrders.map((order) => {
+          orders.map((order) => {
             const shop = MOCK_SHOPS.find((s) => s.id === order.shop_id);
-            const firstItem = order.items[0];
+            const items = savedDetails.find(detail => detail.id === order.id)?.items ?? [];
+            const firstItem = items[0];
             const firstProd = firstItem
               ? allCatalogProducts.find((p) => p.id === firstItem.product_id)
               : undefined;
@@ -108,7 +125,7 @@ export default function OrdersListScreen() {
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={styles.orderId}>Mã đơn #{order.id}</Text>
                     <Text style={styles.items} numberOfLines={2}>
-                      {order.items.map((i) => `${i.quantity}x ${i.product_name}`).join(', ')}
+                      {items.length ? items.map(i => `${i.quantity}x ${i.product_name}`).join(', ') : 'Mở chi tiết để xem sản phẩm'}
                     </Text>
                   </View>
                 </View>
@@ -129,7 +146,6 @@ export default function OrdersListScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
-    </MobileRoleGuard>
   );
 }
 

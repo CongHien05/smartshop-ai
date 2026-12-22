@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import RequireRole from '@/components/auth/RequireRole';
 
 const NAV_ITEMS = [
+  // Cổng quản trị dùng chung điều hướng desktop và mobile.
   {
     href: '/admin',
     label: 'Tổng quan',
@@ -50,6 +51,14 @@ const NAV_ITEMS = [
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
       </svg>
     ),
+  },
+  {
+    href: '/admin/cua-hang', label: 'Cửa hàng',
+    icon: <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 10v10h16V10M3 10l2-6h14l2 6M9 20v-6h6v6" /></svg>,
+  },
+  {
+    href: '/admin/nhat-ky', label: 'Nhật ký',
+    icon: <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5" /></svg>,
   },
 ];
 

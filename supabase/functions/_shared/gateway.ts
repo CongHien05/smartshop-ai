@@ -27,6 +27,7 @@ import {
 } from "./db.ts";
 import { ApiError, errorResponse, responseHeaders } from "./http.ts";
 import { createIdentityHandlers } from "./identity.ts";
+import { createManagementHandlers } from "./management.ts";
 import { createOrdersHandlers } from "./orders.ts";
 import { createPublicVideoHandlers } from "./public_videos.ts";
 import { createQuoteSigner } from "./quote_token.ts";
@@ -191,6 +192,24 @@ export function createPrivateGateway(
     allowedOrigins,
     maxBodyBytes,
     basePath,
+    isActive: async (actor) => {
+      try {
+        const [result] = await withActorTransaction(
+          pool,
+          actor,
+          (sql) =>
+            sql<
+              { active: boolean }[]
+            >`select app.session_account_active() as active`,
+        );
+        return result?.active === true;
+      } catch (error) {
+        if (error instanceof DatabaseTransactionError) {
+          throw new ApiError("SERVICE_UNAVAILABLE");
+        }
+        throw error;
+      }
+    },
     authorize: async (actor, access) => {
       try {
         if (access === "C") {
@@ -271,6 +290,7 @@ export function createPrivateGateway(
       }),
       ...createOrdersHandlers({ pool, cursor }),
       ...createAdminHandlers({ pool, cursor }),
+      ...createManagementHandlers({ pool, cursor }),
       ...createPrivateReviewHandlers({ pool, cursor }),
       ...createAiChatHandlers({
         pool,

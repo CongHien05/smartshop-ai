@@ -1,80 +1,32 @@
 'use client';
 
-import type { AdminUserSummary, Page } from '@/lib/types';
-
-import { useBusinessQuery } from '@/lib/api/use-business-query';
-
-import { formatDate } from '@/lib/utils';
 import { Badge } from '@/components/ui';
+import { reportTime } from '@/components/management/Analytics';
+import { AccountState, DetailFields, ManagementDirectory, accountFilters, suspensionAction, type ManagementRow } from '@/components/management/ManagementDirectory';
 
-const ROLE_LABELS: Record<string, string> = {
-  customer: 'Khách hàng',
-  seller: 'Người bán',
-  admin: 'Quản trị',
-};
-
-function roleBadge(role: string) {
-  if (role === 'admin') return <Badge variant="error">{ROLE_LABELS[role] ?? role}</Badge>;
-  if (role === 'seller') return <Badge variant="info">{ROLE_LABELS[role] ?? role}</Badge>;
-  return <Badge variant="default">{ROLE_LABELS[role] ?? role}</Badge>;
-}
+const roles: Record<string, string> = { admin: 'Quản trị viên', seller: 'Người bán', customer: 'Khách hàng' };
+type User = ManagementRow & { display_name: string | null; roles: string[]; updated_at: string; suspended_at: string | null };
 
 export default function AdminUsersPage() {
-  const initial = useBusinessQuery<Page<AdminUserSummary>>('/admin/users');
-  const users = initial.data?.items ?? [];
-  if (initial.loading || initial.error) return <p className="p-6" role="status">{initial.error ?? 'Đang tải…'}</p>;
   return (
-    <div className="max-w-5xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[var(--color-text)]">Người dùng</h1>
-        <p className="text-sm text-[var(--color-muted)] mt-1">{users.length} tài khoản</p>
-      </div>
-
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-gray-50 text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wide">
-                <th className="px-6 py-3 text-left">ID</th>
-                <th className="px-6 py-3 text-left">Tên hiển thị</th>
-                <th className="px-6 py-3 text-left">Vai trò</th>
-                <th className="px-6 py-3 text-left">Ngày tạo</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {users.map((user) => (
-                <tr key={user.id} className="hover:bg-gray-50 transition-colors">
-                  <td className="px-6 py-4 font-mono text-xs text-[var(--color-muted)]">
-                    {user.id.slice(0, 8)}...
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0">
-                        <span className="text-sm font-bold text-indigo-600">
-                          {(user.display_name ?? 'U').charAt(0).toUpperCase()}
-                        </span>
-                      </div>
-                      <span className="font-medium text-[var(--color-text)]">
-                        {user.display_name ?? '—'}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex flex-wrap gap-1">
-                      {user.roles.map((role) => (
-                        <span key={role}>{roleBadge(role)}</span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-[var(--color-muted)]">
-                    {formatDate(user.created_at)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+    <ManagementDirectory<User> title="Quản lý người dùng" kind="users" searchLabel="Tên hoặc mã tài khoản"
+      filters={[{ key: 'role', label: 'Vai trò', options: roles }, accountFilters]}
+      columns={[
+        { label: 'Người dùng', render: row => <strong>{row.display_name || 'Chưa đặt tên'}</strong> },
+        { label: 'Vai trò', render: row => <div className="flex flex-wrap gap-1">{row.roles.map(role => <Badge key={role}>{roles[role] ?? role}</Badge>)}</div> },
+        { label: 'Trạng thái', render: row => <AccountState suspended={Boolean(row.suspended_at)} /> },
+        { label: 'Ngày tạo', render: row => reportTime(row.created_at) },
+      ]}
+      details={row => <DetailFields fields={[
+        ['Tên hiển thị', row.display_name || 'Chưa đặt tên'],
+        ['Mã tài khoản', row.id],
+        ['Vai trò', row.roles.map(role => roles[role] ?? role).join(', ') || 'Chưa có vai trò'],
+        ['Trạng thái', row.suspended_at ? 'Đã đình chỉ' : 'Hoạt động'],
+        ['Ngày tạo', reportTime(row.created_at)],
+        ['Cập nhật hồ sơ', reportTime(row.updated_at)],
+        ...(row.suspended_at ? [['Đình chỉ lúc', reportTime(row.suspended_at)] as const] : []),
+      ]} />}
+      actions={row => row.roles.includes('admin') ? [] : [suspensionAction(row.id, row.display_name ?? row.id, row.suspended_at, row.roles.includes('seller'))]}
+    />
   );
 }

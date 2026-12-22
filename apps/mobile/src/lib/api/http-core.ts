@@ -101,7 +101,9 @@ export function createHttpClient(deps: HttpClientDeps) {
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      options.signal?.addEventListener('abort', () => controller.abort());
+      const abort = () => controller.abort();
+      if (options.signal?.aborted) abort();
+      else options.signal?.addEventListener('abort', abort, { once: true });
 
       try {
         return await fetchFn(buildEdgeUrl(baseUrl, method, path), {
@@ -113,6 +115,7 @@ export function createHttpClient(deps: HttpClientDeps) {
         });
       } finally {
         clearTimeout(timer);
+        options.signal?.removeEventListener('abort', abort);
       }
     };
 

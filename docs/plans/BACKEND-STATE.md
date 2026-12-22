@@ -1,5 +1,23 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 23 · Nghiệm thu đồng bộ đơn và email trên Hosted Test
+
+Ngày 22/12/2026 UTC, dự án `fflaqgakytndxbmrhlkt`. Hai đơn kết thúc bằng `BB0E51C0` và `59B3073E` đều ở trạng thái `shipping` trong PostgreSQL và trong hai API Buyer. Các event xác nhận và giao của hai đơn vẫn queued, attempt 0. Worker và scheduler đang tắt khi ghi nhận sự cố. Web RC chỉ tải khi mount, còn Mobile ưu tiên snapshot AppStore cũ hơn kết quả đọc chi tiết.
+
+Với hai phiên Seller/Buyer tách biệt, đơn `6ab6bdaa-c087-40af-a2b1-501881fd721f` đi qua pending → confirmed → shipping → delivered. Mỗi lần, PATCH của Seller, trạng thái trong PostgreSQL, GET danh sách/chi tiết của Buyer và giao diện Web đều khớp. Replay checkout trả cùng ID. Replay delivered giữ nguyên doanh thu. Seller từ 117.000 lên 236.000 ₫, Admin từ 5.846.000 lên 5.965.000 ₫. Đơn `31589f82-c859-41c2-b2b8-f81cac96556d` bị hủy và không tạo doanh thu. Tổng cộng 35 đơn, thêm đúng một review hợp lệ. Đọc chéo tài khoản và shop trả 404.
+
+Cutoff `2026-12-22T06:09:09.007Z`. Đã chạy worker một lần cho từng UUID confirmed/shipping/delivered của đơn mới, đối chiếu người nhận qua Auth. Cả ba event accepted với một attempt mỗi event. Hộp thư Gmail đã xác minh hiển thị đúng ba thư theo mã đơn, với ba tiêu đề tương ứng. Đối soát toàn bộ 75 event trước cutoff giữ nguyên trạng thái, số attempt và provider ID, gồm 73 event queued. Event pending mới nằm ngoài phạm vi gửi. Resolver và worker đã dừng, scheduler OFF.
+
+Sender cấu hình `onboarding@resend.dev` chỉ phục vụ hộp thư chủ tài khoản Resend đã xác minh. API key hiện tại trả `401 restricted_api_key` khi liệt kê domain. Chưa có bằng chứng domain tùy chỉnh hoặc đường gửi liên tục. Lần demo sau cần cutoff và event mới được duyệt, dùng `ORDER_EMAIL_TEST_ONE_SHOT=true`, `ORDER_EMAIL_TEST_EVENT_COUNT=1`, `ORDER_EMAIL_TEST_EVENT_IDS=<một UUID>`, `ORDER_EMAIL_NOT_BEFORE=<cutoff UTC>` cho mỗi lần gọi worker hiện hữu. Dùng resolver loopback và vault đã duyệt, giữ khóa Auth Admin riêng cho resolver. Đối chiếu order ID, trạng thái, thời điểm, attempt 0 và đúng inbox trước khi claim. Dừng khi kết quả bất thường và xác nhận thư tại inbox. Không chạy chế độ claim chung cho bản demo.
+
+## Sprint 23 · Quản trị và analytics · Đã kiểm cục bộ
+
+Nhánh `codex/sprint-23-management` từ `5b825c6`. Admin có danh sách cursor và bộ lọc phía server cho hồ sơ, cửa hàng, đơn hàng, nội dung, đăng ký Seller và audit. Số người dùng tính trên hồ sơ nghiệp vụ đã khởi tạo. Admin được bảo vệ khỏi đình chỉ. Khi Seller bị đình chỉ, phiên hiện có mất quyền truy cập nghiệp vụ, cửa hàng và media chưa ký bị ẩn, checkout mới bị chặn và Seller tạm dừng xử lý đơn. Buyer giữ quyền xem lịch sử và hủy đơn đang chờ khi đủ điều kiện. URL media đã ký còn hiệu lực đến hạn.
+
+Doanh thu gộp tính toàn bộ đơn đã giao. Ngày/tháng dùng mốc chuyển sang đã giao tại `Asia/Ho_Chi_Minh`. Đơn cũ thiếu mốc vẫn được tính vào doanh thu lũy kế và hiển thị riêng khỏi biểu đồ. Số lượng bán và tồn kho chỉ tính đúng shop. Các route Mobile hiện hữu giữ hợp đồng phản hồi.
+
+Replay PostgreSQL 20 migration, SQL quản trị và backfill đạt. Deno Edge 9 ca đạt, fixture khóa trước migration checkout không thuộc lượt này. Web 11 ca, typecheck, lint và Turbopack build đạt. Lint có 7 cảnh báo cũ. Mobile 8 ca hợp đồng/checkout/review đạt. Hosted Test chưa có thay đổi Sprint 23. [Manifest duyệt gộp](SPRINT-23-HOSTED-RELEASE.md). **Mobile thiết bị, Expo Go và APK: DEFERRED.**
+
 ## Sprint 21 · Signup confirmation and demo hotfix
 
 Hosted Test `fflaqgakytndxbmrhlkt`: journal 19, TLS verify-full + CA ghim, migration 18 `ensure_profile` hiện hành chỉ cập nhật tên NULL; private v3 ACTIVE JWT=true, public v2 ACTIVE JWT=false. Lead duyệt deploy static `auth-confirmation` v1 ACTIVE JWT=false và thêm đúng URL HTTPS của function vào Auth allowlist (2 → 3), Site URL localhost và email verification=true giữ nguyên. Token giả signup được redirect HTTP 303 đúng function, page 200 no-store; không có token thật trong log. Buyer verified login và GET /me: tên khớp metadata, role Customer; Recommendation 200 trả recent, false, NO_ELIGIBLE_SIGNAL, 4 items. Ba profile NULL có metadata hợp lệ chưa login sau migration 18, không backfill; lần login sau sẽ điền qua GET /me. Không có migration/deploy API cũ, schema, email scheduler hoặc demo data mutation. Local tests 20/20 Deno, 2/2 frontend Auth, typecheck và lint PASS; Android không kết nối, xác nhận link thật còn chờ manual test.
