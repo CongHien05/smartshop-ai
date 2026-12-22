@@ -1,5 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { File, FileMode } from 'expo-file-system';
+import { File, FileMode, Paths } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
 import { uploadSignedVideo } from '../../../../shared/signed-tus';
 import { mobileApi, readMobilePublishableKey, readMobileSupabaseUrl } from '@/lib/api/client';
@@ -9,7 +9,7 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
-  TextInput,
+  Image,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -22,6 +22,8 @@ import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, orderStatusLabel } from '@/lib/utils';
 import { StatusBadge, AppButton, ProductVisual, EmptyStateView } from '@/components/ui/MobileUI';
+import { SellerProductEditor } from '@/components/ui/SellerProductEditor';
+import type { SellerProduct, SellerVideo } from '@/lib/types';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 type SellerTab = 'orders' | 'products' | 'videos';
@@ -38,10 +40,8 @@ export default function SellerMobilePortalScreen() {
     catalogCategories,
     advanceSellerOrderStatus,
     sellerProducts,
-    toggleSellerProductStatus,
-    updateSellerProductStock,
-    updateSellerProductDetails,
-    createSellerDraftProduct,
+    saveSellerProduct,
+    profile,
     sellerVideos,
     toggleSellerVideoPublic,
     toggleSellerVideoProduct,
@@ -52,25 +52,99 @@ export default function SellerMobilePortalScreen() {
   const [uploadProduct, setUploadProduct] = useState('');
   const [uploading, setUploading] = useState(false);
   const uploadLock = useRef(false);
+  const [uploadStage, setUploadStage] = useState('');
+  const [videoError, setVideoError] = useState('');
+  const [removeVideoId, setRemoveVideoId] = useState<string | null>(null);
 
-  async function pickAndUpload() {
-    if (uploadLock.current || !uploadProduct) return;
+  const linkableProducts = sellerProducts.filter(product =>
+    product.status === 'active' && !product.moderation_hidden && product.images.length > 0
+  );
+  const selectedProduct = linkableProducts.find(product => product.id === uploadProduct)
+    ?? (linkableProducts.length === 1 ? linkableProducts[0] : undefined);
+
+  async function runVideoAction(action: () => Promise<void>) {
+    if (uploadLock.current) return;
     uploadLock.current = true;
     setUploading(true);
+    setVideoError('');
     try {
-      const selection = await DocumentPicker.getDocumentAsync({ type: 'video/mp4', copyToCacheDirectory: true });
+      await action();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Không thể xử lý video.';
+      setVideoError(message);
+      showToast(message, 'error');
+    } finally {
+      try {
+        await reloadSeller();
+      } finally {
+        setUploadStage('');
+        uploadLock.current = false;
+        setUploading(false);
+      }
+    }
+  }
+
+  async function verifyVideo(videoId: string) {
+    const ready = await mobileApi.completeSellerVideo(videoId);
+    if (!ready.ok) {
+      const messages: Record<string, string> = {
+        UPLOAD_INCOMPLETE: 'Tệp chưa được tải đầy đủ. Hãy chọn và tải MP4 lại.',
+        UPLOAD_EXPIRED: 'Phiên tải video đã hết hạn. Hãy chọn và tải MP4 lại.',
+        MEDIA_INVALID: 'Backend từ chối định dạng hoặc thời lượng video. Hãy chọn MP4 hợp lệ.',
+      };
+      throw new Error(messages[ready.error.code] ?? ready.error.message);
+    }
+    if (ready.data.upload_status !== 'ready') throw new Error('Video chưa được xác minh.');
+    return ready.data;
+  }
+
+  async function pickAndUpload() {
+    if (!selectedProduct) return;
+    const productId = selectedProduct.id;
+    await runVideoAction(async () => {
+      const selection = await DocumentPicker.getDocumentAsync({
+        type: 'video/mp4',
+        // Android Expo Go can read the original document URI granted by the picker.
+        // Its host application's DocumentPicker cache may be outside this experience.
+        copyToCacheDirectory: Platform.OS !== 'android',
+        base64: false,
+      });
       if (selection.canceled) return;
       const asset = selection.assets[0];
-      const file = new File(asset.uri);
-      const size = asset.file?.size ?? file.size;
-      if (asset.mimeType !== 'video/mp4' || !size || size > 50_000_000) throw new Error('Chọn tệp MP4 tối đa 50 MB.');
+      const source = asset.file ? undefined : new File(asset.uri);
+      const size = asset.file?.size ?? asset.size ?? source?.size;
+      if (asset.mimeType !== 'video/mp4' || !size || size > 50_000_000) {
+        throw new Error('Chọn tệp MP4 tối đa 50 MB.');
+      }
       const origin = readMobileSupabaseUrl();
       const publishableKey = readMobilePublishableKey();
       if (!origin || !publishableKey) throw new Error('Chưa cấu hình Storage.');
-      const session = await mobileApi.createSellerVideoUploadSession({ content_type: 'video/mp4', size_bytes: size });
-      if (!session.ok) throw new Error(session.error.message);
-      const handle = asset.file ? null : file.open(FileMode.ReadOnly);
+
+      let staged: File | undefined;
+      let handle: ReturnType<File['open']> | undefined;
       try {
+        setUploadStage('Đang chuẩn bị tệp MP4…');
+        if (source) {
+          try {
+            // Keep random-access TUS reads in our own cache, even for cloud document providers.
+            if (Platform.OS === 'android') {
+              staged = new File(Paths.cache, 'seller-video-' + Date.now() + '-' + Math.random().toString(36).slice(2) + '.mp4');
+              await source.copy(staged);
+            }
+            const file = staged ?? source;
+            if (file.size !== size) throw new Error('Kích thước tệp đã thay đổi.');
+            handle = file.open(FileMode.ReadOnly);
+            if ((await handle.readBytes(1)).byteLength !== 1) throw new Error('Không đọc được tệp.');
+            handle.offset = 0;
+          } catch {
+            throw new Error('Không đọc được MP4 đã chọn. Hãy chọn lại video từ bộ nhớ điện thoại.');
+          }
+        }
+        // Create a pending video only after the selected file can be read.
+        setUploadStage('Đang tạo phiên tải video…');
+        const session = await mobileApi.createSellerVideoUploadSession({ content_type: 'video/mp4', size_bytes: size });
+        if (!session.ok) throw new Error(session.error.message);
+        setUploadStage('Đang tải video lên Storage…');
         await uploadSignedVideo(session.data.video_id, {
           size, type: 'video/mp4',
           async slice(start, end) {
@@ -83,36 +157,96 @@ export default function SellerMobilePortalScreen() {
           },
         }, session.data.upload, { origin, publishableKey },
         (input, options) => expoFetch(String(input), options) as unknown as Promise<Response>);
-      } finally { handle?.close(); }
-      const ready = await mobileApi.completeSellerVideo(session.data.video_id);
-      if (!ready.ok) throw new Error(ready.error.message);
-      if (ready.data.upload_status !== 'ready') throw new Error('Video chưa được xác minh.');
-      const linked = await mobileApi.patchSellerVideo(ready.data.id, { product_ids: [uploadProduct] });
-      if (!linked.ok) throw new Error(linked.error.message);
-      showToast('Đã tải video riêng tư và liên kết sản phẩm.', 'success');
-    } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : 'Tải video thất bại.', 'error');
-    } finally {
-      uploadLock.current = false;
-      setUploading(false);
-      void reloadSeller();
-    }
+        setUploadStage('Đang xác minh video…');
+        const ready = await verifyVideo(session.data.video_id);
+        setUploadStage('Đang liên kết sản phẩm…');
+        const linked = await mobileApi.patchSellerVideo(ready.id, { product_ids: [productId] });
+        if (!linked.ok) throw new Error(linked.error.message);
+        showToast('Đã tải video riêng tư và liên kết sản phẩm.', 'success');
+      } finally {
+        try {
+          handle?.close();
+        } finally {
+          if (staged) {
+            try { if (staged.exists) staged.delete(); } catch { /* OS can reclaim the cache. */ }
+          }
+        }
+      }
+    });
+  }
+
+  function retryVerification(video: SellerVideo) {
+    void runVideoAction(async () => {
+      setUploadStage('Đang xác minh video…');
+      await verifyVideo(video.id);
+      showToast('Video sẵn sàng. Hãy liên kết sản phẩm và công khai.', 'success');
+    });
+  }
+
+  function removeFailedVideo(video: SellerVideo) {
+    void runVideoAction(async () => {
+      const result = await mobileApi.deleteSellerVideo(video.id);
+      if (!result.ok) throw new Error(result.error.message);
+      setRemoveVideoId(null);
+      showToast('Đã gỡ video chưa hoàn tất.', 'success');
+    });
   }
 
   const [tab, setTab] = useState<SellerTab>('orders');
-  const [draftOpen, setDraftOpen] = useState(false);
-  const [draftName, setDraftName] = useState('');
-  const [draftPrice, setDraftPrice] = useState('');
-  const [draftCat, setDraftCat] = useState('');
   const ownShopId = sellerProducts[0]?.shop_id ?? sellerOrders[0]?.shop_id;
+  const [editor, setEditor] = useState<{ owner: string; product?: SellerProduct } | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const [removeId, setRemoveId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const saving = useRef(false);
+  const hiddenCount = sellerProducts.filter(product => product.status === 'hidden').length;
+  const visibleProducts = sellerProducts.filter(product => (product.status === 'hidden') === hidden);
 
-  const [editingProdId, setEditingProdId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editPrice, setEditPrice] = useState('');
-  const [editDesc, setEditDesc] = useState('');
+  function openEditor(product?: SellerProduct) {
+    if (profile && !saving.current) {
+      setRemoveId(null);
+      setEditor({ owner: profile.id, product });
+    }
+  }
+
+  async function changeProduct(product: SellerProduct, patch: Record<string, unknown>, success?: string) {
+    if (saving.current) return;
+    saving.current = true;
+    setSavingId(product.id);
+    try {
+      const result = await saveSellerProduct(product.id, patch);
+      if (product.status === 'hidden' && result.status === 'draft') setHidden(false);
+      setRemoveId(null);
+      if (success) showToast(success, 'success');
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Không thể cập nhật sản phẩm.', 'error');
+    } finally {
+      saving.current = false;
+      setSavingId(null);
+    }
+  }
+
+  function activate(product: SellerProduct) {
+    if (product.moderation_hidden) {
+      showToast('Sản phẩm đang bị quản trị viên ẩn.', 'warning');
+      return;
+    }
+    if (!product.images.length || !catalogCategories.some(category => category.id === product.category_id)) {
+      openEditor(product);
+      return;
+    }
+    void changeProduct(product, { status: 'active' }, 'Đã mở bán sản phẩm.');
+  }
+
+  function adjustStock(product: SellerProduct, delta: number) {
+    void changeProduct(product, {
+      stock_quantity: product.stock_quantity + delta,
+      expected_stock_quantity: product.stock_quantity,
+    });
+  }
 
   const shopOrders = sellerOrders;
-  const activeCount = sellerProducts.filter((p) => p.status === 'active').length;
+  const activeCount = sellerProducts.filter(p => p.status === 'active' && !p.moderation_hidden).length;
   const estRevenue = shopOrders
     .filter((o) => o.status !== 'cancelled')
     .reduce((s, o) => s + Number(o.total_amount), 0);
@@ -145,7 +279,7 @@ export default function SellerMobilePortalScreen() {
           <StatusBadge label="TECHPRO OFFICIAL STORE (DEMO)" tone="indigo" icon="storefront" />
           <Text style={styles.studioTitle}>Trung tâm Quản lý Gian hàng</Text>
           <Text style={styles.studioSub}>
-            Thao tác tồn kho, xử lý đơn hàng và gắn sản phẩm vào video chạy trong phiên. Upload video thực dùng POST /seller/videos/upload-session từ Backend.
+            Quản lý tồn kho, xử lý đơn hàng và gắn sản phẩm vào video của cửa hàng.
           </Text>
 
           <View style={styles.kpiRow}>
@@ -241,72 +375,27 @@ export default function SellerMobilePortalScreen() {
         {/* Tab 2: Products & Inventory */}
         {tab === 'products' && (
           <>
-            <AppButton
-              title={draftOpen ? 'Đóng form tạo nháp' : '+ Tạo bản nháp sản phẩm'}
-              variant="secondary"
-              size="sm"
-              icon={draftOpen ? 'close-outline' : 'add-circle-outline'}
-              onPress={() => setDraftOpen((o) => !o)}
-            />
-
-            {draftOpen && (
-              <View style={[styles.card, Shadows.card]}>
-                <Text style={styles.prodName}>Tạo sản phẩm nháp mới</Text>
-                <TextInput
-                  placeholder="Tên sản phẩm..."
-                  placeholderTextColor={Palette.muted}
-                  value={draftName}
-                  onChangeText={setDraftName}
-                  style={styles.input}
-                />
-                <TextInput
-                  placeholder="Giá (VND), ví dụ: 350000"
-                  placeholderTextColor={Palette.muted}
-                  keyboardType="numeric"
-                  value={draftPrice}
-                  onChangeText={setDraftPrice}
-                  style={styles.input}
-                />
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {catalogCategories.map((c) => (
-                    <TouchableOpacity
-                      key={c.id}
-                      onPress={() => setDraftCat(c.id)}
-                      style={[styles.catChip, draftCat === c.id && styles.catChipActive]}
-                    >
-                      <Text style={[styles.catChipText, draftCat === c.id && { color: Palette.white }]}>
-                        {c.name}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <AppButton
-                  title="Lưu bản nháp"
-                  size="sm"
-                  onPress={() => {
-                    createSellerDraftProduct({
-                      name: draftName,
-                      priceAmount: draftPrice,
-                      categoryId: draftCat,
-                    });
-                    setDraftName('');
-                    setDraftPrice('');
-                    setDraftOpen(false);
-                  }}
-                />
-              </View>
+            <AppButton title="Thêm sản phẩm" variant="secondary" icon="add-circle-outline"
+              disabled={!!savingId} onPress={() => openEditor()} />
+            <View style={styles.rowGap}>
+              {[false, true].map(showHidden => (
+                <AppButton key={String(showHidden)} size="sm" style={{ flex: 1 }}
+                  title={showHidden ? 'Đã ẩn (' + hiddenCount + ')' : 'Đang bán & nháp (' + (sellerProducts.length - hiddenCount) + ')'}
+                  variant={hidden === showHidden ? 'dark' : 'outline'}
+                  onPress={() => { setRemoveId(null); setHidden(showHidden); }} />
+              ))}
+            </View>
+            {visibleProducts.length === 0 && (
+              <Text style={styles.meta}>{hidden ? 'Chưa có sản phẩm đã ẩn.' : 'Chưa có sản phẩm đang bán hoặc bản nháp.'}</Text>
             )}
-
-            {sellerProducts.map((p) => (
+            {visibleProducts.map((p) => (
               <View key={p.id} style={[styles.card, Shadows.card]}>
                 <View style={styles.rowGap}>
-                  <ProductVisual
-                    productId={p.id}
-                    categoryId={p.category_id}
-                    size={48}
-                    iconSize={23}
-                    borderRadius={Radius.md}
-                  />
+                  {p.images.length ? (
+                    <Image source={{ uri: p.images[0].url }} style={styles.thumbnail} accessibilityLabel={p.name} />
+                  ) : (
+                    <ProductVisual productId={p.id} categoryId={p.category_id} size={48} iconSize={23} borderRadius={Radius.md} />
+                  )}
                   <View style={{ flex: 1 }}>
                     <View style={styles.rowBetween}>
                       <Text style={styles.prodName} numberOfLines={1}>
@@ -337,13 +426,15 @@ export default function SellerMobilePortalScreen() {
                   <Text style={styles.stockLabel}>Tồn kho: {p.stock_quantity} sản phẩm</Text>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TouchableOpacity
-                      onPress={() => updateSellerProductStock(p.id, -1)}
+                      accessibilityRole="button" accessibilityLabel="Giảm tồn kho" disabled={!!savingId || p.stock_quantity === 0}
+                      onPress={() => adjustStock(p, -1)}
                       style={styles.stockBtn}
                     >
                       <Ionicons name="remove" size={14} color={Palette.text} />
                     </TouchableOpacity>
                     <TouchableOpacity
-                      onPress={() => updateSellerProductStock(p.id, 1)}
+                      accessibilityRole="button" accessibilityLabel="Tăng tồn kho" disabled={!!savingId}
+                      onPress={() => adjustStock(p, 1)}
                       style={styles.stockBtn}
                     >
                       <Ionicons name="add" size={14} color={Palette.text} />
@@ -351,141 +442,143 @@ export default function SellerMobilePortalScreen() {
                   </View>
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <AppButton
-                    title={p.status === 'active' ? 'Ẩn sản phẩm' : 'Mở bán'}
-                    variant="outline"
-                    size="sm"
-                    onPress={() => toggleSellerProductStatus(p.id)}
-                    style={{ flex: 1 }}
-                  />
-                  <AppButton
-                    title={editingProdId === p.id ? 'Đóng sửa' : 'Sửa thông tin'}
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => {
-                      if (editingProdId === p.id) {
-                        setEditingProdId(null);
-                      } else {
-                        setEditingProdId(p.id);
-                        setEditName(p.name);
-                        setEditPrice(p.price_amount);
-                        setEditDesc(p.description ?? '');
-                      }
-                    }}
-                  />
+                {p.moderation_hidden ? (
+                  <Text style={styles.meta}>Quản trị viên đã ẩn sản phẩm này.</Text>
+                ) : !p.images.length && (
+                  <Text style={styles.meta}>Thêm ít nhất một ảnh để mở bán.</Text>
+                )}
+                <View style={styles.rowGap}>
+                  <AppButton title="Sửa thông tin" variant="secondary" size="sm" style={{ flex: 1 }}
+                    disabled={!!savingId} onPress={() => openEditor(p)} />
+                  {hidden ? (
+                    <AppButton title="Khôi phục" variant="outline" size="sm" style={{ flex: 1 }}
+                      loading={savingId === p.id} disabled={!!savingId}
+                      onPress={() => void changeProduct(p, { status: 'draft' }, 'Đã khôi phục vào bản nháp.')} />
+                  ) : p.status !== 'active' && !p.moderation_hidden ? (
+                    <AppButton title={p.images.length ? 'Mở bán' : 'Thêm ảnh'} variant="outline" size="sm"
+                      style={{ flex: 1 }} disabled={!!savingId} onPress={() => activate(p)} />
+                  ) : null}
                 </View>
-
-                {editingProdId === p.id && (
+                {hidden ? (
+                  <Text style={styles.meta}>Khôi phục để đưa về bản nháp và kiểm tra trước khi mở bán.</Text>
+                ) : removeId === p.id ? (
                   <View style={styles.editBox}>
-                    <TextInput
-                      placeholder="Tên sản phẩm"
-                      placeholderTextColor={Palette.muted}
-                      value={editName}
-                      onChangeText={setEditName}
-                      style={styles.input}
-                    />
-                    <TextInput
-                      placeholder="Giá (VND)"
-                      placeholderTextColor={Palette.muted}
-                      keyboardType="numeric"
-                      value={editPrice}
-                      onChangeText={setEditPrice}
-                      style={styles.input}
-                    />
-                    <TextInput
-                      placeholder="Mô tả sản phẩm"
-                      placeholderTextColor={Palette.muted}
-                      value={editDesc}
-                      onChangeText={setEditDesc}
-                      multiline
-                      style={styles.input}
-                    />
-                    <AppButton
-                      title="Lưu thay đổi"
-                      variant="dark"
-                      size="sm"
-                      onPress={() => {
-                        updateSellerProductDetails(p.id, {
-                          name: editName,
-                          priceAmount: editPrice,
-                          description: editDesc,
-                        });
-                        setEditingProdId(null);
-                      }}
-                    />
+                    <Text style={styles.meta}>Gỡ “{p.name}” khỏi gian hàng? Bạn có thể khôi phục từ mục Đã ẩn.</Text>
+                    <View style={styles.rowGap}>
+                      <AppButton title="Hủy" size="sm" variant="outline" style={{ flex: 1 }}
+                        disabled={!!savingId} onPress={() => setRemoveId(null)} />
+                      <AppButton title="Xác nhận gỡ" size="sm" variant="danger" style={{ flex: 1 }}
+                        loading={savingId === p.id} disabled={!!savingId}
+                        onPress={() => void changeProduct(p, { status: 'hidden' }, 'Đã chuyển sản phẩm vào mục Đã ẩn.')} />
+                    </View>
                   </View>
+                ) : (
+                  <AppButton title="Gỡ khỏi gian hàng" variant="ghost" size="sm" icon="trash-outline"
+                    disabled={!!savingId} onPress={() => setRemoveId(p.id)} />
                 )}
               </View>
             ))}
+            {editor && editor.owner === profile?.id && (
+              <SellerProductEditor
+                product={editor.product}
+                onClose={() => setEditor(null)}
+                onSaved={saved => {
+                  setEditor(null);
+                  setHidden(saved.status === 'hidden');
+                  showToast(saved.status === 'active' ? 'Đã lưu sản phẩm đang bán.' : 'Đã lưu sản phẩm.', 'success');
+                }}
+              />
+            )}
           </>
         )}
 
         {/* Tab 3: Videos & Product Linking */}
         {tab === 'videos' && (
-          <View>
-            <Text style={styles.subLabel}>Sản phẩm liên kết với video MP4</Text>
-            {sellerProducts.filter(product => product.status === 'active' && product.in_stock).map(product => (
-              <TouchableOpacity key={product.id} disabled={uploading} onPress={() => setUploadProduct(product.id)}
-                style={{ minHeight: 44, justifyContent: 'center' }}
-                accessibilityRole="button" accessibilityState={{ selected: uploadProduct === product.id }}>
-                <Text>{uploadProduct === product.id ? '✓ ' : ''}{product.name}</Text>
-              </TouchableOpacity>
-            ))}
-            <AppButton title="Chọn và tải MP4" loading={uploading} disabled={uploading || !uploadProduct} onPress={() => void pickAndUpload()} />
-          </View>
-        )}
-        {tab === 'videos' && (
           <>
-            {sellerVideos.map((v) => (
+            {linkableProducts.length === 0 ? (
+              <EmptyStateView
+                icon="videocam-outline"
+                title="Chưa có sản phẩm để gắn vào video"
+                description="Hãy mở bán một sản phẩm có ảnh trong danh mục đang hoạt động để tải video."
+                actionLabel="Quản lý sản phẩm"
+                onAction={() => setTab('products')}
+              />
+            ) : (
+              <View>
+                <Text style={styles.subLabel}>Chọn sản phẩm để gắn vào video MP4 (tối đa 50 MB)</Text>
+                {linkableProducts.map(product => (
+                  <TouchableOpacity key={product.id} disabled={uploading} onPress={() => setUploadProduct(product.id)}
+                    style={{ minHeight: 44, justifyContent: 'center' }}
+                    accessibilityRole="button" accessibilityState={{ selected: selectedProduct?.id === product.id }}>
+                    <Text>{selectedProduct?.id === product.id ? '✓ ' : ''}{product.name}</Text>
+                  </TouchableOpacity>
+                ))}
+                <AppButton title="Chọn và tải MP4" icon="cloud-upload-outline" loading={uploading}
+                  disabled={uploading || !selectedProduct} onPress={() => void pickAndUpload()} />
+              </View>
+            )}
+            {!!uploadStage && <Text accessibilityLiveRegion="polite" style={styles.meta}>{uploadStage}</Text>}
+            {!!videoError && <Text accessibilityRole="alert" style={{ color: Palette.error }}>{videoError}</Text>}
+            {sellerVideos.map(v => (
               <View key={v.id} style={[styles.card, Shadows.card]}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.prodName} numberOfLines={2}>
-                    {v.caption ?? v.id}
-                  </Text>
+                  <Text style={styles.prodName} numberOfLines={2}>{v.caption ?? v.id}</Text>
                   <StatusBadge
-                    label={v.is_public ? 'Công khai' : 'Đang ẩn'}
-                    tone={v.is_public ? 'indigo' : 'neutral'}
+                    label={v.upload_status === 'pending' ? 'Chưa hoàn tất' : v.upload_status === 'rejected' ? 'Tệp không hợp lệ' : v.is_public ? 'Công khai' : 'Đang ẩn'}
+                    tone={v.upload_status === 'ready' && v.is_public ? 'indigo' : 'neutral'}
                   />
                 </View>
 
-                <Text style={styles.subLabel}>Gắn sản phẩm xuất hiện trong video:</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {sellerProducts.map((p) => {
-                    const linked = v.product_ids.includes(p.id);
-                    return (
-                      <TouchableOpacity
-                        key={p.id}
-                        onPress={() => toggleSellerVideoProduct(v.id, p.id)}
-                        style={[styles.catChip, linked && styles.catChipActive]}
-                      >
-                        <Text style={[styles.catChipText, linked && { color: Palette.white }]}>
-                          {linked ? '✓ ' : '+ '}
-                          {p.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                <AppButton
-                  title={v.is_public ? 'Chuyển sang ẩn' : 'Công khai video'}
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => toggleSellerVideoPublic(v.id)}
-                  style={{ marginTop: 4 }}
-                />
+                {v.upload_status === 'ready' ? (
+                  <>
+                    <Text style={styles.subLabel}>Gắn sản phẩm xuất hiện trong video:</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {sellerProducts.filter(p => v.product_ids.includes(p.id) || linkableProducts.includes(p)).map(p => {
+                        const linked = v.product_ids.includes(p.id);
+                        return (
+                          <TouchableOpacity key={p.id} disabled={uploading}
+                            onPress={() => void runVideoAction(() => toggleSellerVideoProduct(v.id, p.id))}
+                            style={[styles.catChip, linked && styles.catChipActive]}>
+                            <Text style={[styles.catChipText, linked && { color: Palette.white }]}>{linked ? '✓ ' : '+ '}{p.name}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                    {!v.is_public && (v.moderation_hidden || !linkableProducts.some(p => v.product_ids.includes(p.id))) && (
+                      <Text style={styles.meta}>{v.moderation_hidden ? 'Quản trị viên đã ẩn video.' : 'Gắn ít nhất một sản phẩm đang bán để công khai video.'}</Text>
+                    )}
+                    <AppButton title={v.is_public ? 'Chuyển sang ẩn' : 'Công khai video'} variant="secondary" size="sm"
+                      disabled={uploading || (!v.is_public && (v.moderation_hidden || !linkableProducts.some(p => v.product_ids.includes(p.id))))}
+                      onPress={() => void runVideoAction(async () => {
+                        await toggleSellerVideoPublic(v.id);
+                        showToast(v.is_public ? 'Đã ẩn video.' : 'Đã công khai video.', 'success');
+                      })} />
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.meta}>{v.upload_status === 'pending'
+                      ? 'Video chưa được xác minh. Nếu đã tải xong, bạn có thể kiểm tra lại. Nếu tải bị gián đoạn, hãy chọn MP4 mới.'
+                      : 'Tệp bị backend từ chối. Hãy chọn video MP4 khác.'}</Text>
+                    {v.upload_status === 'pending' && (
+                      <AppButton title="Kiểm tra lại video" size="sm" variant="outline"
+                        disabled={uploading} onPress={() => retryVerification(v)} />
+                    )}
+                    {removeVideoId === v.id ? (
+                      <View style={styles.rowGap}>
+                        <AppButton title="Hủy" size="sm" variant="outline" style={{ flex: 1 }}
+                          disabled={uploading} onPress={() => setRemoveVideoId(null)} />
+                        <AppButton title="Xác nhận gỡ video" size="sm" variant="danger" style={{ flex: 1 }}
+                          disabled={uploading} onPress={() => removeFailedVideo(v)} />
+                      </View>
+                    ) : (
+                      <AppButton title="Gỡ video chưa hoàn tất" size="sm" variant="ghost" icon="trash-outline"
+                        disabled={uploading} onPress={() => setRemoveVideoId(v.id)} />
+                    )}
+                  </>
+                )}
               </View>
             ))}
 
-            <AppButton
-              title="Tải video mới (Cần Storage Upload Grant)"
-              variant="outline"
-              icon="cloud-upload-outline"
-              onPress={() =>
-                showToast('Upload thực sẽ kích hoạt khi nối POST /seller/videos/upload-session', 'info')
-              }
-            />
           </>
         )}
       </ScrollView>
@@ -594,16 +687,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Palette.borderSubtle,
   },
-  input: {
-    borderWidth: 1,
-    borderColor: Palette.border,
-    backgroundColor: Palette.background,
-    borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-    color: Palette.text,
-  },
+  thumbnail: { width: 52, height: 52, borderRadius: Radius.md, backgroundColor: Palette.background },
   catChip: {
     paddingHorizontal: 10,
     paddingVertical: 6,

@@ -142,16 +142,11 @@ interface AppStoreValue {
   sellerApplicationStatus: 'none' | 'pending';
   applyForSeller: () => Promise<void>;
   sellerProducts: SellerProduct[];
-  toggleSellerProductStatus: (id: string) => void;
-  updateSellerProductStock: (id: string, delta: number) => void;
-  updateSellerProductDetails: (
-    id: string,
-    patch: { name: string; priceAmount: string; description: string }
-  ) => void;
-  createSellerDraftProduct: (params: { name: string; priceAmount: string; categoryId: string }) => void;
+  saveSellerProduct: (id: string, patch: Record<string, unknown>) => Promise<SellerProduct>;
+  createSellerDraftProduct: (input: Parameters<typeof mobileApi.postSellerProduct>[0]) => Promise<SellerProduct>;
   sellerVideos: SellerVideo[];
-  toggleSellerVideoPublic: (id: string) => void;
-  toggleSellerVideoProduct: (videoId: string, productId: string) => void;
+  toggleSellerVideoPublic: (id: string) => Promise<void>;
+  toggleSellerVideoProduct: (videoId: string, productId: string) => Promise<void>;
   advanceSellerOrderStatus: (orderId: string, currentStatus?: OrderStatus) => Promise<void>;
   // Toast
   toast: ToastState | null;
@@ -159,6 +154,21 @@ interface AppStoreValue {
 }
 
 const AppStoreContext = createContext<AppStoreValue | null>(null);
+
+async function loadSellerProducts() {
+  const products = new Map<string, SellerProduct>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await mobileApi.getSellerProducts({ limit: 50, cursor });
+    if (!page.ok) return page;
+    for (const product of page.data.items) products.set(product.id, product);
+    cursor = page.data.next_cursor ?? undefined;
+    if (!cursor || cursors.has(cursor)) break;
+    cursors.add(cursor);
+  } while (cursor);
+  return { ok: true as const, data: { items: Array.from(products.values()) } };
+}
 
 export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   // Không bao giờ khởi tạo tài khoản Demo giả lập trên đường chạy thật
@@ -502,7 +512,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const isSeller = Boolean(profile?.roles.includes('seller'));
   const reloadSeller = useCallback(async () => {
     if (!activeOwnerId || !isSeller) return;
-    const [products, videos, incoming] = await Promise.all([mobileApi.getSellerProducts(), mobileApi.getSellerVideos(), mobileApi.getSellerOrders()]);
+    const [products, videos, incoming] = await Promise.all([loadSellerProducts(), mobileApi.getSellerVideos(), mobileApi.getSellerOrders()]);
     if (previousOwnerId.current !== activeOwnerId) return;
     if (products.ok) setSellerProducts(products.data.items);
     if (videos.ok) setSellerVideos(videos.data.items);
@@ -716,47 +726,50 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, [activeOwnerId, showToast]);
 
   const saveSellerProduct = useCallback(async (id: string, patch: Record<string, unknown>) => {
+    if (!activeOwnerId || previousOwnerId.current !== activeOwnerId) throw new Error('Phiên bán hàng đã thay đổi.');
     const result = await mobileApi.patchSellerProduct(id, patch);
-    if (previousOwnerId.current !== activeOwnerId) return;
-    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    if (previousOwnerId.current !== activeOwnerId) throw new Error('Phiên bán hàng đã thay đổi.');
+    if (!result.ok) {
+      if (result.error.code === 'PRODUCT_NOT_READY') {
+        throw new Error('Để mở bán, hãy thêm ảnh và chọn danh mục đang hoạt động.');
+      }
+      if (result.error.code === 'STOCK_CHANGED') {
+        await reloadSeller();
+        throw new Error('Tồn kho vừa thay đổi. Hãy đóng và mở lại sản phẩm để kiểm tra.');
+      }
+      throw new Error(result.error.message);
+    }
     setSellerProducts(prev => prev.map(p => p.id === id ? result.data : p));
     void reloadCatalog();
-  }, [activeOwnerId, showToast, reloadCatalog]);
-  const toggleSellerProductStatus = useCallback((id: string) => {
-    const product = sellerProducts.find(p => p.id === id);
-    if (product) void saveSellerProduct(id, { status: product.status === 'active' ? 'hidden' : 'active' });
-  }, [sellerProducts, saveSellerProduct]);
-  const updateSellerProductDetails = useCallback((id: string, patch: { name: string; priceAmount: string; description: string }) => {
-    void saveSellerProduct(id, { name: patch.name.trim(), price_amount: patch.priceAmount, description: patch.description.trim() || null });
-  }, [saveSellerProduct]);
-  const updateSellerProductStock = useCallback((id: string, delta: number) => {
-    const product = sellerProducts.find(p => p.id === id);
-    if (product) void saveSellerProduct(id, { stock_quantity: Math.max(0, product.stock_quantity + delta), expected_stock_quantity: product.stock_quantity });
-  }, [sellerProducts, saveSellerProduct]);
-  const createSellerDraftProduct = useCallback(async (params: { name: string; priceAmount: string; categoryId: string }) => {
-    const result = await mobileApi.postSellerProduct({ name: params.name.trim(), price_amount: params.priceAmount, category_id: params.categoryId });
-    if (previousOwnerId.current !== activeOwnerId) return;
-    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    return result.data;
+  }, [activeOwnerId, reloadCatalog, reloadSeller]);
+
+  const createSellerDraftProduct = useCallback(async (input: Parameters<typeof mobileApi.postSellerProduct>[0]) => {
+    if (!activeOwnerId || previousOwnerId.current !== activeOwnerId) throw new Error('Phiên bán hàng đã thay đổi.');
+    const result = await mobileApi.postSellerProduct(input);
+    if (previousOwnerId.current !== activeOwnerId) throw new Error('Phiên bán hàng đã thay đổi.');
+    if (!result.ok) throw new Error(result.error.message);
     setSellerProducts(prev => [result.data, ...prev]);
-    showToast('Đã tạo sản phẩm nháp.', 'success');
-  }, [activeOwnerId, showToast]);
+    return result.data;
+  }, [activeOwnerId]);
 
   const saveSellerVideo = useCallback(async (id: string, patch: { product_ids?: string[]; is_public?: boolean }) => {
+    if (!activeOwnerId || previousOwnerId.current !== activeOwnerId) throw new Error('Phiên bán hàng đã thay đổi.');
     const result = await mobileApi.patchSellerVideo(id, patch);
-    if (previousOwnerId.current !== activeOwnerId) return;
-    if (!result.ok) { showToast(result.error.message, 'error'); return; }
+    if (previousOwnerId.current !== activeOwnerId) throw new Error('Phiên bán hàng đã thay đổi.');
+    if (!result.ok) throw new Error(result.error.message);
     setSellerVideos(prev => prev.map(v => v.id === id ? result.data : v));
     void reloadCatalog();
-  }, [activeOwnerId, showToast, reloadCatalog]);
-  const toggleSellerVideoPublic = useCallback((id: string) => {
+  }, [activeOwnerId, reloadCatalog]);
+  const toggleSellerVideoPublic = useCallback(async (id: string) => {
     const video = sellerVideos.find(v => v.id === id);
-    if (video) void saveSellerVideo(id, { is_public: !video.is_public });
+    if (video?.upload_status === 'ready') await saveSellerVideo(id, { is_public: !video.is_public });
   }, [sellerVideos, saveSellerVideo]);
-  const toggleSellerVideoProduct = useCallback((id: string, productId: string) => {
+  const toggleSellerVideoProduct = useCallback(async (id: string, productId: string) => {
     const video = sellerVideos.find(v => v.id === id);
-    if (!video) return;
+    if (video?.upload_status !== 'ready') return;
     const productIds = video.product_ids.includes(productId) ? video.product_ids.filter(p => p !== productId) : [...video.product_ids, productId];
-    void saveSellerVideo(id, { product_ids: productIds });
+    await saveSellerVideo(id, { product_ids: productIds });
   }, [sellerVideos, saveSellerVideo]);
 
   const advanceSellerOrderStatus = useCallback(async (id: string, currentStatus?: OrderStatus) => {
@@ -830,9 +843,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     sellerApplicationStatus,
     applyForSeller,
     sellerProducts,
-    toggleSellerProductStatus,
-    updateSellerProductStock,
-    updateSellerProductDetails,
+    saveSellerProduct,
     createSellerDraftProduct,
     sellerVideos,
     toggleSellerVideoPublic,

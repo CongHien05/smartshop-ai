@@ -1,5 +1,13 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 23 · Nghiệm thu thủ công Seller Mobile và tích hợp main
+
+Project Lead xác nhận đã thử nghiệm đạt và yêu cầu cập nhật main. Bản Mobile tại cổng 8082 gồm quản lý sản phẩm (thêm, sửa, chọn nhiều ảnh, tồn kho, gỡ sang Đã ẩn và khôi phục về nháp) và đăng video (tải MP4, theo dõi trạng thái xác minh, gắn sản phẩm, công khai và gỡ video chưa hoàn tất). Expo Go Android dùng URI gốc được DocumentPicker cấp quyền; ảnh được đọc ngay khi chọn, MP4 được sao chép vào cache riêng để tải từng phần. Chỉ mở bán khi có ảnh và danh mục hợp lệ. Chỉ công khai video sau khi backend xác minh và có sản phẩm hợp lệ.
+
+Luồng UI bằng fixture cục bộ cho cả sản phẩm và video đạt, bao gồm tải ảnh lỗi rồi thử lại cùng bản nháp, kiểm tra video pending và thao tác gỡ có xác nhận. Typecheck, lint và 19 bài kiểm thử tập trung Mobile/Storage đạt ở checkpoint trước merge. Lead xác nhận nghiệm thu thủ công đạt trên bản QA. APK tiếp tục hoãn. Backend và các điều kiện RLS hiện có được dùng cho luồng ảnh, video và trạng thái sản phẩm.
+
+Các lần gửi email demo trước đây cùng giới hạn sender/scheduler được ghi trong Backend state. Chưa có lần kiểm Gemini mới. PR #28 được Lead duyệt tích hợp main theo kết quả nghiệm thu này.
+
 ## Sprint 23 · Bản sửa theo dõi đơn · Draft PR #28
 
 Bắt đầu từ RC `b4769e0`, main `5b825c6`. Dùng Web QA `http://127.0.0.1:3003/don-hang`, Seller `/seller/don-hang`, Expo Go `exp://192.168.1.7:8082` cùng Wi-Fi. Metro QA đã khởi động lại với theo dõi thay đổi vì tiến trình CI cũ phục vụ bundle trước khi sửa. Hai cổng 3000/8081 phục vụ RC trước.
