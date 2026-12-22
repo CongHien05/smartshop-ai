@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
+  ActivityIndicator,
   View,
   FlatList,
   AppState,
+  Pressable,
   StyleSheet,
+  Text,
   type LayoutChangeEvent,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
@@ -26,7 +29,7 @@ const VIEWABILITY_CONFIG = {
 
 export default function VideoFeedScreen() {
   const { v, t, req } = useLocalSearchParams<{ v?: string; t?: string; req?: string }>();
-  const { catalogVideos } = useAppStore();
+  const { catalogVideos, videoFeedLoading, videoFeedError, videoFeedHasMore, loadMoreVideos, retryVideoFeed } = useAppStore();
 
   const [isScreenFocused, setIsScreenFocused] = useState(true);
   const [containerHeight, setContainerHeight] = useState<number>(0);
@@ -38,10 +41,10 @@ export default function VideoFeedScreen() {
   const positionsRef = useRef<Map<string, number>>(new Map());
 
   const videoIds = useMemo(() => catalogVideos.map((item) => item.id), [catalogVideos]);
+  const targetIndex = v ? videoIds.indexOf(v) : -1;
 
   const activeVideoId = resolveActiveVideoId({
     videoIds,
-    routeVideoId: v,
     currentActiveVideoId: selectedVideoId,
   });
 
@@ -93,14 +96,23 @@ export default function VideoFeedScreen() {
     return () => sub.remove();
   }, []);
 
-  // Scroll smoothly when deep link ?v=... changes while mounted
+  // Follow cursors until a deep-linked video is in the list.
   useEffect(() => {
-    if (!v || containerHeight <= 0) return;
-    const targetIdx = catalogVideos.findIndex((item) => item.id === v);
-    if (targetIdx >= 0) {
-      listRef.current?.scrollToIndex({ index: targetIdx, animated: false });
+    if (v && targetIndex < 0 && isScreenFocused && appStateActive &&
+        videoFeedHasMore && !videoFeedLoading && !videoFeedError) {
+      void loadMoreVideos();
     }
-  }, [v, req, containerHeight, catalogVideos]);
+  }, [v, targetIndex, isScreenFocused, appStateActive, videoFeedHasMore, videoFeedLoading, videoFeedError, loadMoreVideos]);
+
+  useEffect(() => {
+    if (targetIndex >= 0 && containerHeight > 0) {
+      listRef.current?.scrollToIndex({ index: targetIndex, animated: false });
+    }
+  }, [targetIndex, v, req, containerHeight]);
+
+  const handleEndReached = useCallback(() => {
+    if (isScreenFocused && appStateActive) void loadMoreVideos();
+  }, [isScreenFocused, appStateActive, loadMoreVideos]);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { item?: VideoCard; isViewable?: boolean }[] }) => {
@@ -138,7 +150,7 @@ export default function VideoFeedScreen() {
   return (
     <View style={styles.container} onLayout={handleLayout}>
       {isScreenFocused && <StatusBar style="light" />}
-      {containerHeight > 0 && catalogVideos.length === 0 ? (
+      {containerHeight > 0 && catalogVideos.length === 0 && !videoFeedLoading && !videoFeedError ? (
         <View style={styles.emptyWrap}>
           <EmptyStateView
             icon="videocam-off-outline"
@@ -149,7 +161,7 @@ export default function VideoFeedScreen() {
           />
         </View>
       ) : (
-        containerHeight > 0 && (
+        containerHeight > 0 && catalogVideos.length > 0 && (
           <FlatList
             ref={listRef}
             data={catalogVideos}
@@ -176,6 +188,8 @@ export default function VideoFeedScreen() {
             removeClippedSubviews={false}
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={VIEWABILITY_CONFIG}
+            onEndReached={handleEndReached}
+            onEndReachedThreshold={0.5}
             renderItem={({ item }) => {
               const isActive = item.id === slots.activeVideoId && isScreenFocused && appStateActive;
               const allocated = slots.allocatedVideoIds.includes(item.id);
@@ -199,6 +213,18 @@ export default function VideoFeedScreen() {
           />
         )
       )}
+      {videoFeedLoading && (
+        <View style={styles.feedStatus} pointerEvents="none">
+          <ActivityIndicator color="#fff" accessibilityLabel="Đang tải video" />
+        </View>
+      )}
+      {videoFeedError && (
+        <View style={styles.feedStatus} pointerEvents="box-none">
+          <Pressable accessibilityRole="button" onPress={() => { void retryVideoFeed(); }} style={styles.retry}>
+            <Text style={styles.retryLabel}>Không thể tải video. Thử lại</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -206,4 +232,7 @@ export default function VideoFeedScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Palette.videoBg },
   emptyWrap: { flex: 1, justifyContent: 'center', padding: 20 },
+  feedStatus: { position: 'absolute', bottom: 20, left: 0, right: 0, alignItems: 'center' },
+  retry: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: Palette.videoBg, borderRadius: 16 },
+  retryLabel: { color: '#fff' },
 });

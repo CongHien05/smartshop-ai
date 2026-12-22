@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import * as Linking from 'expo-linking';
 import type {
@@ -24,6 +24,7 @@ import {
   type RecommendedProductItem,
 } from '@/lib/recommendation-engine';
 import { clampCartQuantity } from '@/lib/commerce/cart-logic';
+import { createVideoFeedPager } from '@/lib/video/feed-pagination';
 import {
   describeApiError,
   mobileApi,
@@ -128,6 +129,11 @@ interface AppStoreValue {
   catalogProducts: ProductDetail[];
   allCatalogProducts: ProductDetail[];
   catalogVideos: VideoCard[];
+  videoFeedLoading: boolean;
+  videoFeedError: string | null;
+  videoFeedHasMore: boolean;
+  loadMoreVideos: () => Promise<void>;
+  retryVideoFeed: () => Promise<void>;
   // Seller Portal
   sellerApplicationStatus: 'none' | 'pending';
   applyForSeller: () => Promise<void>;
@@ -177,8 +183,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const configured = isRealModeConfigured();
   const [catalogCategories, setCatalogCategories] = useState<Category[]>(configured ? [] : MOCK_CATEGORIES);
   const [catalogProducts, setCatalogProducts] = useState<ProductDetail[]>(configured ? [] : MOCK_PRODUCTS);
-  const [catalogVideos, setCatalogVideos] = useState<VideoCard[]>(configured ? [] : MOCK_VIDEOS);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [videoPager] = useState(() => createVideoFeedPager(mobileApi.getVideoFeed, configured ? [] : MOCK_VIDEOS));
+  const videoFeed = useSyncExternalStore(videoPager.subscribe, videoPager.getSnapshot, videoPager.getSnapshot);
+  const catalogVideos = videoFeed.items;
+  const [catalogDataError, setCatalogDataError] = useState<string | null>(null);
+  const catalogError = catalogDataError ?? (catalogVideos.length === 0 ? videoFeed.error : null);
   const [sellerOrders, setSellerOrders] = useState<OrderSummary[]>([]);
   const [serverRecommendations, setServerRecommendations] = useState<RecommendationResult>();
   const cartQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -430,16 +439,13 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const reloadCatalog = useCallback(async () => {
     if (!configured) return;
-    const [cats, products, videos] = await Promise.all([
-      mobileApi.getCategories(), mobileApi.getProducts(), mobileApi.getVideoFeed(),
+    const [cats, products] = await Promise.all([
+      mobileApi.getCategories(), mobileApi.getProducts(), videoPager.refresh(),
     ]);
-    setCatalogError(!cats.ok ? cats.error.message : !products.ok ? products.error.message : !videos.ok ? videos.error.message : null);
+    setCatalogDataError(!cats.ok ? cats.error.message : !products.ok ? products.error.message : null);
     if (cats.ok) setCatalogCategories(cats.data.items);
     if (products.ok) setCatalogProducts(products.data.items.map(product => ({ ...product, description: null, attributes: {}, images: [] })));
-    if (videos.ok) setCatalogVideos(videos.data.items.map(video => ({
-      ...video, media_kind: 'backend_signed', is_demo_placeholder: false, playback_url: '', product_ids: [],
-    })));
-  }, [configured]);
+  }, [configured, videoPager]);
 
   useEffect(() => {
     const start = setTimeout(() => { void reloadCatalog(); }, 0);
@@ -793,6 +799,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     catalogProducts,
     allCatalogProducts: catalogProducts,
     catalogVideos,
+    videoFeedLoading: videoFeed.loading,
+    videoFeedError: videoFeed.error,
+    videoFeedHasMore: videoFeed.nextCursor !== null,
+    loadMoreVideos: videoPager.loadMore,
+    retryVideoFeed: videoPager.retry,
     sellerApplicationStatus,
     applyForSeller,
     sellerProducts,
