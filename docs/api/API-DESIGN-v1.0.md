@@ -80,6 +80,7 @@ Danh sách đếm theo cặp **method + path** của Edge. Thao tác SDK, chuy�
 | Method và path | Mục đích · quyền | Request → Response | Kiểm tra và lỗi riêng | Dữ liệu hoặc nghiệp vụ |
 | --- | --- | --- | --- | --- |
 | `GET /categories` | Danh mục đang hoạt động · PUB | Phân trang → 200 `Page<Category>` | Chỉ danh mục công khai. | `categories` |
+| `POST /admin/categories` | Tạo danh mục · A | `{name, slug}` → 201 `Category` | Danh mục active, slug ASCII duy nhất; 409 `CATEGORY_ALREADY_EXISTS`; ghi audit cùng giao dịch. | `categories`, `audit_logs` |
 | `GET /products` | Tìm và lọc danh mục · PUB | `q?, category_id?, min_price?, max_price?`, phân trang → 200 `Page<ProductCard>` | Giá min ≤ max, lọc trạng thái bán trước phân trang. | `products`, `categories`, `shops`, `product_images` |
 | `GET /products/{id}` | Chi tiết công khai · PUB | — → 200 `ProductDetail` | Kiểm tra trạng thái hiện tại, kể cả mở từ video/AI. | `products`, `product_images` |
 | `GET /seller/products` | Danh sách để quản lý · S | `status?`, phân trang → 200 `Page<SellerProduct>` | Chỉ sản phẩm shop mình, gồm bản nháp và đã ẩn. | `shops`, `products`, `product_images` |

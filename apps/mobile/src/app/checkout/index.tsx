@@ -430,7 +430,7 @@ function CheckoutContent() {
               <View style={[styles.card, Shadows.card]}>
                 <View style={styles.rowTitle}>
                   <Ionicons name="card-outline" size={17} color={Palette.primary} />
-                  <Text style={styles.cardTitle}>Phương thức thanh toán (Demo)</Text>
+                  <Text style={styles.cardTitle}>Phương thức thanh toán thử nghiệm</Text>
                 </View>
                 <View style={{ gap: 8, marginTop: 10 }}>
                   {[

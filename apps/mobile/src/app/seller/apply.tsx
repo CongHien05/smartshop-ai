@@ -11,7 +11,7 @@ import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 const STEPS = [
   { num: '1', title: 'Gửi đơn kích hoạt', desc: 'Khởi tạo hồ sơ POST /seller-applications ở trạng thái pending.' },
   { num: '2', title: 'Admin xét duyệt', desc: 'Kiểm tra thông tin cửa hàng trên cổng Web Admin.' },
-  { num: '3', title: 'Mở bán & Video TrustLens', desc: 'Đăng sản phẩm, video 9:16 và gắn mốc chứng minh.' },
+  { num: '3', title: 'Mở bán và đăng video', desc: 'Đăng sản phẩm và video giới thiệu.' },
 ];
 
 export default function SellerApplyScreen() {
@@ -20,13 +20,13 @@ export default function SellerApplyScreen() {
   useFocusEffect(useCallback(() => { void refreshSellerApplication(); }, [refreshSellerApplication]));
 
   return (
-    <MobileRoleGuard access="C" showBackButton title="Đăng ký mở Shop Seller">
+    <MobileRoleGuard access="C" showBackButton title="Đăng ký mở gian hàng">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Đăng ký mở Shop Seller</Text>
+        <Text style={styles.topTitle}>Đăng ký mở gian hàng</Text>
         <View style={{ width: 36 }} />
       </View>
 
@@ -34,7 +34,7 @@ export default function SellerApplyScreen() {
         <View style={[styles.heroCard, Shadows.floating]}>
           <View style={styles.heroOrb} />
           <StatusBadge label="ĐỐI TÁC BÁN HÀNG SMARTSHOP" tone="indigo" icon="storefront" />
-          <Text style={styles.heroTitle}>Mở Gian hàng Video &amp; TrustLens</Text>
+          <Text style={styles.heroTitle}>Mở gian hàng video</Text>
           <Text style={styles.heroSub}>
             Kích hoạt quyền Seller để đăng sản phẩm, quay video review dọc và minh bạch hóa thông số bằng chứng cho khách hàng.
           </Text>
@@ -65,7 +65,7 @@ export default function SellerApplyScreen() {
             ) : sellerApplicationStatus === 'rejected' ? (
               <StatusBadge label="Hồ sơ bị từ chối" tone="error" />
             ) : sellerApplicationStatus === 'pending' ? (
-              <StatusBadge label="Đang chờ Admin xét duyệt (pending)" tone="warning" icon="time-outline" />
+              <StatusBadge label="Đang chờ quản trị viên xét duyệt" tone="warning" icon="time-outline" />
             ) : sellerApplicationStatus === 'loading' ? (
               <Text>Đang tải hồ sơ…</Text>
             ) : sellerApplicationStatus === 'error' ? (

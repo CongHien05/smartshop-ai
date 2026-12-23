@@ -25,7 +25,7 @@ export default function AiLabMobileScreen() {
         >
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Phòng thí nghiệm gợi ý</Text>
+        <Text style={styles.topTitle}>Phòng thí nghiệm AI</Text>
         <View style={{ width: 48 }} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
@@ -77,7 +77,7 @@ export default function AiLabMobileScreen() {
             trung bình 18,25% trên 100 hồ sơ.
           </Text>
           <Text style={styles.sub}>
-            Frame2Shop: {ENABLE_EXPERIMENTAL_FRAME2SHOP ? "Thử nghiệm" : "Đang tắt"}.
+            Nhận diện sản phẩm từ video: {ENABLE_EXPERIMENTAL_FRAME2SHOP ? "Thử nghiệm" : "Đang tắt"}.
           </Text>
         </View>
       </ScrollView>

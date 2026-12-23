@@ -312,6 +312,8 @@ const CATEGORY_CONCEPTS: readonly {
   { phrase: "thời trang", aliases: ["thời trang"] },
   { phrase: "phụ kiện", aliases: ["phụ kiện"] },
   { phrase: "làm đẹp", aliases: ["làm đẹp", "chăm sóc cá nhân", "mỹ phẩm"] },
+  { phrase: "đồ chơi", aliases: ["đồ chơi", "trò chơi"] },
+  { phrase: "giải trí", aliases: ["giải trí"] },
   {
     phrase: "dụng cụ học tập",
     aliases: ["dụng cụ học tập", "văn phòng phẩm", "stationery"],

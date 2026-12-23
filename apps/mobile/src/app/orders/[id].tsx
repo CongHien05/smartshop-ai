@@ -216,7 +216,7 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
                 );
               })}
               <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Tổng thanh toán (Demo)</Text>
+                <Text style={styles.totalLabel}>Tổng thanh toán</Text>
                 <Text style={styles.totalValue}>{formatVND(order.total_amount)}</Text>
               </View>
             </View>
@@ -235,7 +235,7 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
                   style={{ flex: 1 }}
                 />
                 {order.status === 'pending' && (
-                  <AppButton title="Hủy đơn (Demo)" variant="danger" loading={changingStatus}
+                  <AppButton title="Hủy đơn" variant="danger" loading={changingStatus}
                     disabled={Boolean(loadError)} onPress={updateStatus} style={{ flex: 1 }} />
                 )}
               </View>

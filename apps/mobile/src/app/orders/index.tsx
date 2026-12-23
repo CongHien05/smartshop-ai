@@ -133,7 +133,7 @@ function OrdersListContent() {
 
                 <View style={styles.footer}>
                   <View>
-                    <Text style={styles.totalLabel}>Tổng thanh toán (Demo)</Text>
+                    <Text style={styles.totalLabel}>Tổng thanh toán</Text>
                     <Text style={styles.total}>{formatVND(order.total_amount)}</Text>
                   </View>
                   <View style={styles.detailPill}>

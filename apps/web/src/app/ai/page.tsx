@@ -15,14 +15,7 @@ import { toggleComparisonProduct } from '@/lib/recommendation-demo-engine';
 import { getEvidenceForProduct, formatTimestampMmSs } from '@/lib/v3-fixtures';
 import { useAuth } from '@/components/auth/AuthProvider';
 
-const SUGGESTED_QUERIES = [
-  'Có món công nghệ nào dưới 200k không?',
-  'Tư vấn tai nghe dưới 500 nghìn',
-  'Tìm sản phẩm phù hợp để học online',
-  'Tôi cần quà tặng dưới 300.000 đồng',
-  'Bàn phím cơ hoặc chuột không dây',
-  'Mỹ phẩm dưỡng da nhẹ dịu',
-];
+import { SHOPPING_PROMPTS } from '../../../../shared/defense-catalog';
 
 type Message = {
   id: string;
@@ -216,7 +209,7 @@ export default function AiPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 justify-center max-w-2xl">
-                {SUGGESTED_QUERIES.map((q) => (
+                {SHOPPING_PROMPTS.map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -349,7 +342,7 @@ export default function AiPage() {
         <RecommendedProducts
           limit={4}
           variant="ai-page"
-          title="Gợi ý cá nhân hóa dành cho bạn"
+          title="Gợi ý dành cho bạn"
         />
       </main>
 

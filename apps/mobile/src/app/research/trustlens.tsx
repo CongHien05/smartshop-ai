@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { MOCK_SHOPS } from '@/lib/mocks/catalog';
 import { getNormalizedTrustLensClaims } from '@/lib/evidence/evidence-repository';
+import { isRealModeConfigured } from '@/lib/api/client';
 import { useAppStore } from '@/features/store/app-store';
 import type { TrustLensClaim } from '@/lib/types';
 import { formatTimestampMmSs } from '@/lib/utils';
@@ -31,8 +32,8 @@ const STATUS_CFG: Record<
 
 const SOURCE_LABELS: Record<TrustLensClaim['sourceType'], string> = {
   visual_demo: 'Trình diễn video',
-  catalog_spec: 'Thông số Catalog',
-  seller_claim: 'Tuyên bố Seller',
+  catalog_spec: 'Thông số sản phẩm',
+  seller_claim: 'Tuyên bố người bán',
   ai_interpretation: 'Diễn giải AI',
 };
 
@@ -42,9 +43,10 @@ export default function TrustLensHubScreen() {
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [shopFilter, setShopFilter] = useState<string>('all');
 
+  const real = isRealModeConfigured();
   const resolvedClaims = useMemo(
-    () => getNormalizedTrustLensClaims({ videos: catalogVideos }),
-    [catalogVideos]
+    () => real ? [] : getNormalizedTrustLensClaims({ videos: catalogVideos }),
+    [catalogVideos, real]
   );
 
   const summary = useMemo(() => {
@@ -53,7 +55,7 @@ export default function TrustLensHubScreen() {
     const contradicted = resolvedClaims.filter((c) => c.verificationStatus === 'contradicted').length;
     const pending = total - supported - contradicted;
 
-    const shopScores = MOCK_SHOPS.map((shop) => {
+    const shopScores = (real ? [] : MOCK_SHOPS).map((shop) => {
       const shopProdIds = new Set(allCatalogProducts.filter((p) => p.shop_id === shop.id).map((p) => p.id));
       const shopClaims = resolvedClaims.filter((c) => shopProdIds.has(c.productId));
       const sup = shopClaims.filter((c) => c.verificationStatus === 'supported').length;
@@ -63,7 +65,7 @@ export default function TrustLensHubScreen() {
     });
 
     return { total, supported, contradicted, pending, shopScores };
-  }, [allCatalogProducts, resolvedClaims]);
+  }, [allCatalogProducts, resolvedClaims, real]);
 
   const filteredClaims = useMemo(() => {
     return resolvedClaims.filter((c) => {
@@ -79,7 +81,7 @@ export default function TrustLensHubScreen() {
 
   const supPct = summary.total > 0 ? Math.round((summary.supported / summary.total) * 100) : 0;
   const conPct = summary.total > 0 ? Math.round((summary.contradicted / summary.total) * 100) : 0;
-  const penPct = Math.max(0, 100 - supPct - conPct);
+  const penPct = summary.total ? Math.max(0, 100 - supPct - conPct) : 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -87,7 +89,7 @@ export default function TrustLensHubScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>TrustLens Evidence Hub</Text>
+        <Text style={styles.topTitle}>Kiểm chứng thông tin</Text>
         <TouchableOpacity onPress={() => router.push('/(tabs)/video')} style={styles.iconBtn}>
           <Ionicons name="play" size={18} color={Palette.primary} />
         </TouchableOpacity>
@@ -97,10 +99,10 @@ export default function TrustLensHubScreen() {
         {/* Obsidian Overview Banner */}
         <View style={[styles.heroBanner, Shadows.floating]}>
           <View style={styles.heroOrb} />
-          <StatusBadge label="TRUY XUẤT BẰNG CHỨNG · DEMO" tone="evidence" icon="shield-checkmark" />
-          <Text style={styles.heroTitle}>Radar Minh Bạch Tuyên Bố Sản Phẩm</Text>
+          <StatusBadge label="TRUY XUẤT BẰNG CHỨNG" tone="evidence" icon="shield-checkmark" />
+          <Text style={styles.heroTitle}>Kiểm chứng tuyên bố sản phẩm</Text>
           <Text style={styles.heroSub}>
-            Tuyên bố hình ảnh trên clip mẫu kỹ thuật (CC0/CC-BY) được tự động gắn &quot;Chưa đủ bằng chứng&quot;; chỉ thông số Catalog đối chiếu mới tính là Được chứng minh.
+            Chỉ hiển thị bằng chứng gắn đúng sản phẩm và video. Thiếu bằng chứng không cho phép kết luận vi phạm.
           </Text>
 
           <View style={styles.stackBar}>
@@ -187,8 +189,8 @@ export default function TrustLensHubScreen() {
             [
               { id: 'all', label: 'Mọi nguồn' },
               { id: 'visual_demo', label: 'Trình diễn video' },
-              { id: 'catalog_spec', label: 'Catalog' },
-              { id: 'seller_claim', label: 'Tuyên bố Seller' },
+              { id: 'catalog_spec', label: 'Thông số sản phẩm' },
+              { id: 'seller_claim', label: 'Tuyên bố người bán' },
             ] as const
           ).map((s) => (
             <TouchableOpacity
@@ -207,8 +209,8 @@ export default function TrustLensHubScreen() {
         {filteredClaims.length === 0 ? (
           <EmptyStateView
             icon="shield-outline"
-            title="Không có mốc nào khớp bộ lọc"
-            description="Thử chọn lại trạng thái hoặc bỏ lọc cửa hàng để xem toàn bộ bằng chứng."
+            title={real ? 'Chưa có bằng chứng kiểm chứng' : 'Không có mốc nào khớp bộ lọc'}
+            description={real ? 'Thiếu bằng chứng không đồng nghĩa sản phẩm sai phạm.' : 'Thử chọn lại trạng thái hoặc bỏ lọc cửa hàng.'}
             actionLabel="Đặt lại bộ lọc"
             onAction={() => {
               setStatusFilter('all');
@@ -239,7 +241,7 @@ export default function TrustLensHubScreen() {
                       {product?.name ?? claim.productId}
                     </Text>
                     <Text style={styles.shopMeta} numberOfLines={1}>
-                      {shop?.name ?? 'Shop'} · {SOURCE_LABELS[claim.sourceType]}
+                      {shop?.name ?? 'Cửa hàng'} · {SOURCE_LABELS[claim.sourceType]}
                     </Text>
                   </View>
                 </View>

@@ -5,10 +5,10 @@
 // Missing attributes are explicitly marked "Chưa có thông tin".
 // ============================================================
 
-import type { ProductDetail } from './types';
+import type { Category, ProductDetail, Shop } from './types';
 import { MOCK_PRODUCTS, MOCK_CATEGORIES, MOCK_SHOPS } from './mocks/index';
 import { getEvidenceForProduct, type VideoEvidenceMarker } from './v3-fixtures';
-import { REQUIREMENT_OPTIONS } from './recommendation-demo-engine';
+import { confirmedRequirements, publicSpecs, sameProductType } from '../../../shared/shopping-tools';
 
 export interface ComparedProductRow {
   product: ProductDetail;
@@ -43,38 +43,28 @@ export function buildComparisonAnalysis(params: {
   productIds: string[];
   budgetLimitVnd: number | null;
   requirements: string[];
+  catalog?: { products: ProductDetail[]; categories: Category[]; shops: Shop[] };
 }): {
   rows: ComparedProductRow[];
   decision: ComparisonDecisionSummary;
 } {
   const uniqueIds = Array.from(new Set(params.productIds)).slice(0, 4);
+  const catalog = params.catalog ??
+    { products: MOCK_PRODUCTS, categories: MOCK_CATEGORIES, shops: MOCK_SHOPS };
   const products = uniqueIds
-    .map((id) => MOCK_PRODUCTS.find((p) => p.id === id))
+    .map((id) => catalog.products.find((p) => p.id === id))
     .filter((p): p is ProductDetail => Boolean(p));
 
   const rows: ComparedProductRow[] = products.map((product) => {
-    const cat = MOCK_CATEGORIES.find((c) => c.id === product.category_id);
-    const shop = MOCK_SHOPS.find((s) => s.id === product.shop_id);
+    const cat = catalog.categories.find((c) => c.id === product.category_id);
+    const shop = catalog.shops.find((s) => s.id === product.shop_id);
     const attrs = product.attributes ?? {};
     const brandRaw = attrs['brand'];
     const brand = typeof brandRaw === 'string' && brandRaw.trim() ? brandRaw : 'Chưa có thông tin';
 
-    const specsSummary = Object.entries(attrs)
-      .filter(([k]) => k !== 'brand')
-      .map(([k, v]) => ({
-        key: k,
-        value: Array.isArray(v) ? v.join(', ') : String(v),
-      }));
-
-    const evidenceMarkers = getEvidenceForProduct(product.id);
-    const searchText = `${product.name} ${product.description ?? ''} ${specsSummary
-      .map((s) => `${s.key} ${s.value}`)
-      .join(' ')}`.toLowerCase();
-
-    const matchedRequirements = params.requirements.filter((reqId) => {
-      const opt = REQUIREMENT_OPTIONS.find((o) => o.id === reqId);
-      return opt ? opt.keywords.some((kw) => searchText.includes(kw)) : false;
-    });
+    const specsSummary = publicSpecs(attrs);
+    const evidenceMarkers = params.catalog ? [] : getEvidenceForProduct(product.id);
+    const matchedRequirements = confirmedRequirements(product, params.requirements);
 
     const price = Number(product.price_amount);
     let budgetFitLabel = 'Chưa đặt ngân sách';
@@ -150,7 +140,7 @@ export function buildComparisonAnalysis(params: {
   if (bestReq.product.id !== bestBudget.product.id) {
     const priceDiff =
       Number(bestReq.product.price_amount) - Number(bestBudget.product.price_amount);
-    if (priceDiff > 0) {
+    if (priceDiff > 0 && bestReq.matchedRequirements.length > bestBudget.matchedRequirements.length) {
       tradeOffs.push(
         `${bestReq.product.name} đáp ứng nhiều tiêu chí hơn nhưng có giá cao hơn ${priceDiff.toLocaleString(
           'vi-VN'
@@ -164,14 +154,15 @@ export function buildComparisonAnalysis(params: {
       `Sản phẩm tạm hết hàng (${outOfStock.map((o) => o.product.name).join(', ')}) không thể đặt mua ngay.`
     );
   }
+  if (rows.some(r => !sameProductType(rows[0].product,r.product))) tradeOffs.push('Khác loại sản phẩm: chỉ đối chiếu giá, tồn kho, ngân sách và nhu cầu chung.');
   const distinctShops = new Set(rows.map((r) => r.product.shop_id));
   if (distinctShops.size > 1) {
     tradeOffs.push(
-      'Các sản phẩm thuộc nhiều Seller khác nhau — theo quy định hệ thống, mỗi đơn checkout chỉ áp dụng cho 1 Seller.'
+      'Các sản phẩm thuộc nhiều cửa hàng khác nhau — theo quy định hệ thống, mỗi đơn thanh toán thuộc một cửa hàng.'
     );
   }
   if (tradeOffs.length === 0) {
-    tradeOffs.push('Các sản phẩm cùng phân khúc và đều còn hàng; cân nhắc dựa trên thông số chi tiết hoặc bằng chứng video.');
+    tradeOffs.push('Xem giá và thông số công bố để cân nhắc lựa chọn.');
   }
 
   // 4. Missing information
@@ -181,7 +172,7 @@ export function buildComparisonAnalysis(params: {
 
   // 5. Reasons
   const recommendationReasons: string[] = [
-    `Đề xuất không mặc định chọn sản phẩm đắt nhất, mà ưu tiên sản phẩm còn hàng, khớp yêu cầu và có bằng chứng video minh họa.`,
+    `Phân tích ưu tiên sản phẩm còn hàng và các tiêu chí đã chọn.`,
   ];
   if (params.requirements.length > 0) {
     recommendationReasons.push(
@@ -199,14 +190,11 @@ export function buildComparisonAnalysis(params: {
   return {
     rows,
     decision: {
-      bestForRequirements: {
+      bestForRequirements: params.requirements.length > 0 && bestReq.matchedRequirements.length > 0 ? {
         productId: bestReq.product.id,
         productName: bestReq.product.name,
-        reason:
-          params.requirements.length > 0
-            ? `Khớp ${bestReq.matchedRequirements.length}/${params.requirements.length} tiêu chí và có ${bestReq.evidenceMarkers.length} mốc bằng chứng video.`
-            : `Còn hàng, có ${bestReq.evidenceMarkers.length} mốc bằng chứng video và mức giá hợp lý.`,
-      },
+        reason: `Khớp ${bestReq.matchedRequirements.length}/${params.requirements.length} tiêu chí theo thông tin công bố.`,
+      } : null,
       bestForBudget: {
         productId: bestBudget.product.id,
         productName: bestBudget.product.name,

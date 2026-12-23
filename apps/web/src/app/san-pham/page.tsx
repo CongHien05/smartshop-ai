@@ -1,5 +1,6 @@
 "use client";
 
+import { displayCatalogLabel } from '../../../../shared/defense-catalog';
 import React, { useState, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -66,7 +67,7 @@ function CatalogContent() {
           <Link href="/" className="hover:text-indigo-600 transition">Trang chủ</Link>
           <span aria-hidden="true">/</span>
           <span className="text-slate-900 font-medium">Sản phẩm</span>
-          {selectedCategory && <><span aria-hidden="true">/</span><span className="text-slate-900 font-medium">{selectedCategory.name}</span></>}
+          {selectedCategory && <><span aria-hidden="true">/</span><span className="text-slate-900 font-medium">{displayCatalogLabel(selectedCategory.name)}</span></>}
         </nav>
 
         <div className="flex gap-6">
@@ -82,7 +83,7 @@ function CatalogContent() {
           <div className="flex-1 min-w-0">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-xl font-black text-slate-900">{q ? `Kết quả: "${q}"` : selectedCategory ? selectedCategory.name : 'Tất cả sản phẩm'}</h1>
+                <h1 className="text-xl font-black text-slate-900">{q ? `Kết quả: "${q}"` : selectedCategory ? displayCatalogLabel(selectedCategory.name) : 'Tất cả sản phẩm'}</h1>
                 <p className="mt-1 text-sm text-slate-500">{products.length} sản phẩm</p>
               </div>
               <div className="flex items-center gap-2">
@@ -107,7 +108,7 @@ function CatalogContent() {
                 <button key={cat.slug} onClick={() => applyCategory(cat.slug)}
                   className={`shrink-0 flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition ${categorySlug === cat.slug || (!categorySlug && !cat.slug) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}>
                   {cat.slug && <span aria-hidden="true">{CATEGORY_ICONS[cat.slug]}</span>}
-                  {cat.name}
+                  {displayCatalogLabel(cat.name)}
                 </button>
               ))}
             </div>
@@ -177,7 +178,7 @@ function FilterPanel({ categories, selectedSlug, onSelectCategory, localMin, loc
               className={`w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition ${selectedSlug === cat.slug ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}
               aria-pressed={selectedSlug === cat.slug}>
               {cat.slug && <span aria-hidden="true" className="text-base">{CATEGORY_ICONS[cat.slug]}</span>}
-              {cat.name}
+              {displayCatalogLabel(cat.name)}
             </button>
           ))}
         </div>
@@ -212,7 +213,7 @@ function ProductCard({ product, categories }: { product: CardData; categories: C
         </div>
       </Link>
       <div className="p-3.5 sm:p-4">
-        <p className="text-xs text-slate-400">{category?.name}</p>
+        <p className="text-xs text-slate-400">{category && displayCatalogLabel(category.name)}</p>
         <Link href={`/san-pham/${product.id}`}><h2 className="mt-1 line-clamp-2 text-sm font-semibold text-slate-900 leading-5 min-h-10 hover:text-indigo-700 transition">{product.name}</h2></Link>
         <p className="mt-2 text-base font-black text-indigo-700">{formatVND(product.price_amount)}</p>
         <Link href={`/san-pham/${product.id}`}

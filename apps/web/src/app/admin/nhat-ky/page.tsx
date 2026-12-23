@@ -6,9 +6,11 @@ import { DetailFields, ManagementDirectory, type ManagementRow } from '@/compone
 const actions: Record<string, string> = {
   approve_seller: 'Duyệt đăng ký Seller', reject_seller: 'Từ chối đăng ký Seller', hide_content: 'Ẩn nội dung',
   suspend_account: 'Đình chỉ tài khoản', reactivate_account: 'Kích hoạt lại tài khoản',
+  create_category: 'Tạo danh mục',
 };
 const types: Record<string, string> = {
-  product: 'Sản phẩm', video: 'Video', product_review: 'Đánh giá', seller_application: 'Đăng ký Seller', profile: 'Tài khoản',
+  product: 'Sản phẩm', video: 'Video', product_review: 'Đánh giá', seller_application: 'Đăng ký người bán', profile: 'Tài khoản',
+  category: 'Danh mục',
 };
 type Audit = ManagementRow & {
   actor_id: string; actor_name: string | null; action: string; target_id: string; target_type: string; request_id: string;

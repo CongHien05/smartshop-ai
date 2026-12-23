@@ -203,7 +203,7 @@ export default function VideoFeedItem({
                 onClick={() => setTrustLensOpen(true)}
                 className="px-2.5 py-1 rounded-full bg-indigo-600/85 hover:bg-indigo-500 backdrop-blur-sm text-[11px] font-semibold text-white transition border border-indigo-400/40"
               >
-                TrustLens ({trustLensClaims.length})
+                Kiểm chứng thông tin ({trustLensClaims.length})
               </button>
             )}
             {evidenceMarkers.length > 0 && (

@@ -125,7 +125,7 @@ export default function AdminDashboard() {
       {/* Recent applications */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-semibold text-[var(--color-text)]">Đăng ký Seller gần đây</h2>
+          <h2 className="font-semibold text-[var(--color-text)]">Đăng ký người bán gần đây</h2>
           <Link href="/admin/seller" className="text-sm text-indigo-600 hover:underline">
             Xem tất cả →
           </Link>
@@ -156,7 +156,7 @@ export default function AdminDashboard() {
                   <td className="px-6 py-4">{appStatusBadge(app.status)}</td>
                 </tr>
               ))}
-              {apps.data && recentApps.length === 0 && <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-600">Chưa có đăng ký Seller.</td></tr>}
+              {apps.data && recentApps.length === 0 && <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-600">Chưa có hồ sơ đăng ký người bán.</td></tr>}
             </tbody>
           </table>
         </div>

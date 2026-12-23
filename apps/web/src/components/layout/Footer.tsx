@@ -40,7 +40,7 @@ export default function Footer() {
               <li><Link href="/san-pham?category_slug=cong-nghe" className="hover:text-indigo-600 transition">Công nghệ</Link></li>
               <li><Link href="/san-pham?category_slug=thoi-trang" className="hover:text-indigo-600 transition">Thời trang</Link></li>
               <li><Link href="/san-pham?category_slug=gia-dung" className="hover:text-indigo-600 transition">Gia dụng</Link></li>
-              <li><Link href="/video" className="hover:text-indigo-600 transition">Video Shopping</Link></li>
+              <li><Link href="/video" className="hover:text-indigo-600 transition">Mua sắm qua video</Link></li>
             </ul>
           </div>
 
@@ -55,9 +55,9 @@ export default function Footer() {
           </div>
 
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-4">Dành cho Seller</h3>
+            <h3 className="text-sm font-bold text-slate-900 mb-4">Dành cho người bán</h3>
             <ul className="space-y-3 text-sm text-slate-500">
-              <li><Link href="/seller" className="hover:text-indigo-600 transition">Cổng Seller</Link></li>
+              <li><Link href="/seller" className="hover:text-indigo-600 transition">Trung tâm người bán</Link></li>
               <li><Link href="/seller/san-pham" className="hover:text-indigo-600 transition">Quản lý sản phẩm</Link></li>
               <li><Link href="/seller/don-hang" className="hover:text-indigo-600 transition">Quản lý đơn hàng</Link></li>
               <li><Link href="/seller/video" className="hover:text-indigo-600 transition">Quản lý video</Link></li>

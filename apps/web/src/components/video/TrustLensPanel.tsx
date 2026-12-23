@@ -43,7 +43,7 @@ export default function TrustLensPanel({
               TL
             </span>
             <h3 className={`text-xs font-bold uppercase tracking-wide ${dark ? 'text-white' : 'text-slate-900'}`}>
-              TrustLens — Kiểm chứng tuyên bố ({claims.length})
+              Kiểm chứng thông tin ({claims.length})
             </h3>
           </div>
           <p className={`text-[11px] mt-1 ${dark ? 'text-white/60' : 'text-slate-500'}`}>
@@ -90,7 +90,7 @@ export default function TrustLensPanel({
               : 'bg-slate-50 border-slate-200 text-slate-500'
           }`}
         >
-          Chưa có tuyên bố nào khớp bộ lọc. Việc thiếu bằng chứng không đồng nghĩa sản phẩm sai phạm.
+          Chưa có bằng chứng kiểm chứng. Thiếu bằng chứng không đồng nghĩa sản phẩm sai phạm.
         </div>
       ) : (
         <div className="space-y-2.5">

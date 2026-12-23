@@ -25,11 +25,7 @@ import { formatVND } from '@/lib/utils';
 import { DemoBanner, AppButton, StatusBadge, ProductVisual } from '@/components/ui/MobileUI';
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
-const QUICK_QUERIES = [
-  'Có món công nghệ nào dưới 200k không?',
-  'Tai nghe dưới 500k',
-  'Tìm quà tặng dưới 300k',
-];
+import { SHOPPING_PROMPTS } from '../../../../shared/defense-catalog';
 
 type ChatMessage = {
   id: string;
@@ -51,7 +47,7 @@ const FAIRFEED_PRESETS: { label: string; values: Partial<FairFeedControls> }[] =
     },
   },
   {
-    label: 'Ưu tiên TrustLens',
+    label: 'Ưu tiên bằng chứng',
     values: {
       evidenceQuality: 2.0,
       personalRelevance: 1.0,
@@ -181,11 +177,11 @@ export default function AiShoppingScreen() {
           <TouchableOpacity
             onPress={() => setControlsSheetOpen(true)}
             style={styles.tuneBtn}
-            accessibilityLabel="Mở tùy chỉnh FairFeed và quyền riêng tư"
+            accessibilityLabel="Mở tùy chỉnh bảng tin và quyền riêng tư"
           >
             <Ionicons name="options-outline" size={16} color={Palette.primaryDark} />
             <Text style={styles.tuneBtnText}>
-              FairFeed{activeWeightCount > 0 ? ` (${activeWeightCount})` : ''}
+              Bảng tin công bằng{activeWeightCount > 0 ? ` (${activeWeightCount})` : ''}
             </Text>
           </TouchableOpacity>
         </View>
@@ -222,7 +218,7 @@ export default function AiShoppingScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 6, marginTop: 10 }}
           >
-            {QUICK_QUERIES.map((q) => (
+            {SHOPPING_PROMPTS.map((q) => (
               <TouchableOpacity key={q} onPress={() => void handleAsk(q)} style={styles.queryPill}>
                 <Text style={styles.queryPillText}>{q}</Text>
               </TouchableOpacity>
@@ -449,10 +445,10 @@ export default function AiShoppingScreen() {
         <Text style={[styles.sectionTitle, { marginTop: 6 }]}>Công cụ quyết định</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {[
-            { label: 'IntentPilot', sub: 'Lập kế hoạch', route: '/research/intent-pilot' as const, icon: 'compass-outline' as const, bg: '#F5F3FF', color: '#7C3AED' },
+            { label: 'Lập kế hoạch mua sắm', sub: 'Lập kế hoạch', route: '/research/intent-pilot' as const, icon: 'compass-outline' as const, bg: '#F5F3FF', color: '#7C3AED' },
             { label: 'So sánh', sub: '2–4 sản phẩm', route: '/research/compare' as const, icon: 'git-compare-outline' as const, bg: '#EEF2FF', color: '#4F46E5' },
-            { label: 'Ngân sách', sub: 'Budget Guardian', route: '/research/budget' as const, icon: 'wallet-outline' as const, bg: '#ECFDF5', color: '#059669' },
-            { label: 'TrustLens', sub: 'Soi bằng chứng', route: '/research/trustlens' as const, icon: 'shield-checkmark-outline' as const, bg: '#ECFEFF', color: '#0891B2' },
+            { label: 'Ngân sách', sub: 'Quản lý ngân sách', route: '/research/budget' as const, icon: 'wallet-outline' as const, bg: '#ECFDF5', color: '#059669' },
+            { label: 'Kiểm chứng thông tin', sub: 'Soi bằng chứng', route: '/research/trustlens' as const, icon: 'shield-checkmark-outline' as const, bg: '#ECFEFF', color: '#0891B2' },
           ].map((tool) => (
             <TouchableOpacity
               key={tool.route}
@@ -483,7 +479,7 @@ export default function AiShoppingScreen() {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.sheetTitle}>FairFeed &amp; Quyền riêng tư</Text>
+                <Text style={styles.sheetTitle}>Bảng tin công bằng và quyền riêng tư</Text>
                 <Text style={styles.sheetSub}>
                   Thay đổi trọng số cập nhật xếp hạng heuristic theo thời gian thực
                 </Text>
@@ -517,7 +513,7 @@ export default function AiShoppingScreen() {
                     { key: 'personalRelevance', label: 'Độ liên quan cá nhân', color: '#4F46E5' },
                     { key: 'priceSuitability', label: 'Phù hợp ngân sách / giá', color: '#059669' },
                     { key: 'discoveryDiversity', label: 'Khám phá đa dạng', color: '#8B5CF6' },
-                    { key: 'evidenceQuality', label: 'Chất lượng bằng chứng TrustLens', color: '#0284C7' },
+                    { key: 'evidenceQuality', label: 'Chất lượng bằng chứng', color: '#0284C7' },
                     { key: 'repetitionAvoidance', label: 'Tránh lặp danh mục', color: '#D97706' },
                   ] as const
                 ).map((ctrl) => {

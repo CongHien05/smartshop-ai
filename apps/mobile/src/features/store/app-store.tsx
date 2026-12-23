@@ -37,6 +37,7 @@ import {
 import { MOBILE_AUTH_EMAIL_PATH, type RecoveryDeepLinkPayload } from '@/lib/auth/auth-core';
 import { explainRecommendation } from '../../../../shared/recommendation-explanation';
 import { signupConfirmationRedirect } from '../../../../shared/signup-confirmation';
+import { readAllPages } from '../../../../shared/shopping-tools';
 
 type DisplayRecommendation = RecommendedProductItem | {
   product: ProductDetail;
@@ -190,7 +191,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [budgetLimitVnd, setBudgetLimitVnd] = useState<number | null>(null);
   const [mustHaveRequirements, setMustHaveRequirements] = useState<string[]>([]);
   const [fairFeed, setFairFeed] = useState<FairFeedControls>(DEFAULT_FAIRFEED);
-  const [savedCompareIds, setSavedCompareIds] = useState<string[]>(['prod-01', 'prod-09']);
+  const configured = isRealModeConfigured();
+  const [savedCompareIds, setSavedCompareIds] = useState<string[]>(configured ? [] : ['prod-01', 'prod-09']);
 
   const [sellerApplicationStatus, setSellerApplicationStatus] = useState<AppStoreValue['sellerApplicationStatus']>('loading');
   const [sellerApplicationBusy, setSellerApplicationBusy] = useState(false);
@@ -199,7 +201,6 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>([]);
   const [sellerVideos, setSellerVideos] = useState<SellerVideo[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const configured = isRealModeConfigured();
   const [catalogCategories, setCatalogCategories] = useState<Category[]>(configured ? [] : MOCK_CATEGORIES);
   const [catalogProducts, setCatalogProducts] = useState<ProductDetail[]>(configured ? [] : MOCK_PRODUCTS);
   const [videoPager] = useState(() => createVideoFeedPager(mobileApi.getVideoFeed, configured ? [] : MOCK_VIDEOS));
@@ -234,9 +235,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     setBudgetLimitVnd(null);
     setMustHaveRequirements([]);
     setFairFeed(DEFAULT_FAIRFEED);
-    setSavedCompareIds(['prod-01', 'prod-09']);
+    setSavedCompareIds(configured ? [] : ['prod-01', 'prod-09']);
     setToast(null);
-  }, [activeOwnerId]);
+  }, [activeOwnerId, configured]);
 
   const showToast = useCallback((message: string, type: ToastState['type'] = 'info') => {
     setToast({ message, type });
@@ -461,12 +462,16 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const reloadCatalog = useCallback(async () => {
     if (!configured) return;
-    const [cats, products] = await Promise.all([
-      mobileApi.getCategories(), mobileApi.getProducts(), videoPager.refresh(),
-    ]);
-    setCatalogDataError(!cats.ok ? cats.error.message : !products.ok ? products.error.message : null);
-    if (cats.ok) setCatalogCategories(cats.data.items);
-    if (products.ok) setCatalogProducts(products.data.items.map(product => ({ ...product, description: null, attributes: {}, images: [] })));
+    try {
+      const [cats, products] = await Promise.all([
+        readAllPages(async cursor => { const r = await mobileApi.getCategories({ limit: 50, cursor }); if (!r.ok) throw Error(r.error.message); return r.data; }),
+        readAllPages(async cursor => { const r = await mobileApi.getProducts({ limit: 50, cursor }); if (!r.ok) throw Error(r.error.message); return r.data; }),
+        videoPager.refresh(),
+      ]);
+      setCatalogCategories(cats);
+      setCatalogProducts(products.map(product => ({ ...product, description: null, attributes: {}, images: [] })));
+      setCatalogDataError(null);
+    } catch (e) { setCatalogDataError(e instanceof Error ? e.message : 'Không tải được danh mục.'); }
   }, [configured, videoPager]);
 
   useEffect(() => {

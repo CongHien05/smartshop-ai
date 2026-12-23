@@ -118,7 +118,7 @@ export default function HomeScreen() {
                 SmartShop AI
               </Text>
               <Text style={styles.brandSub} numberOfLines={1}>
-                Video &amp; AI Shopping
+                Video &amp; Trợ lý mua sắm AI
               </Text>
             </View>
           </View>
@@ -137,7 +137,7 @@ export default function HomeScreen() {
               onPress={() => router.push('/research/trustlens')}
               style={[styles.trustChip, isNarrow && { paddingHorizontal: 8, paddingVertical: 8 }]}
               accessibilityRole="button"
-              accessibilityLabel="Mở TrustLens Hub"
+              accessibilityLabel="Mở kiểm chứng thông tin"
               testID="home-trustlens-btn"
             >
               <Ionicons name="shield-checkmark" size={14} color={Palette.emerald} />
@@ -193,7 +193,7 @@ export default function HomeScreen() {
           })}
         </ScrollView>
 
-        {/* Slim Editorial Video Shopping Banner */}
+        {/* Slim Editorial Mua sắm qua video Banner */}
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={() => router.push('/(tabs)/video')}
@@ -204,7 +204,7 @@ export default function HomeScreen() {
               <Ionicons name="videocam" size={11} color="#A7F3D0" />
               <Text style={styles.slimPillText}>VIDEO SHOPPING 9:16</Text>
             </View>
-            <Text style={styles.slimTitle}>Lướt video thực tế &amp; soi bằng chứng TrustLens</Text>
+            <Text style={styles.slimTitle}>Khám phá video và kiểm chứng thông tin</Text>
           </View>
           <View style={styles.slimPlayCircle}>
             <Ionicons name="play" size={18} color={Palette.white} style={{ marginLeft: 2 }} />
@@ -401,10 +401,10 @@ export default function HomeScreen() {
         {/* Compact Decision Quick Links */}
         <View style={[styles.quickDock, Shadows.card]}>
           {[
-            { label: 'IntentPilot', icon: 'compass-outline' as const, bg: '#F5F3FF', tint: '#7C3AED', route: '/research/intent-pilot' as const },
+            { label: 'Lập kế hoạch mua sắm', icon: 'compass-outline' as const, bg: '#F5F3FF', tint: '#7C3AED', route: '/research/intent-pilot' as const },
             { label: 'So sánh', icon: 'git-compare-outline' as const, bg: '#EEF2FF', tint: '#4F46E5', route: '/research/compare' as const },
             { label: 'Ngân sách', icon: 'wallet-outline' as const, bg: '#ECFDF5', tint: '#059669', route: '/research/budget' as const },
-            { label: 'TrustLens', icon: 'shield-checkmark-outline' as const, bg: '#ECFEFF', tint: '#0891B2', route: '/research/trustlens' as const },
+            { label: 'Kiểm chứng thông tin', icon: 'shield-checkmark-outline' as const, bg: '#ECFEFF', tint: '#0891B2', route: '/research/trustlens' as const },
           ].map((tool) => (
             <TouchableOpacity
               key={tool.route}

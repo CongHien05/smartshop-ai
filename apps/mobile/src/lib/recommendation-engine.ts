@@ -550,7 +550,11 @@ export function planMobileShoppingMission(params: {
 export function analyzeMobileComparison(
   productIds: string[],
   budgetLimitVnd: number | null,
-  catalog: ProductDetail[] = MOCK_PRODUCTS
+  catalog: ProductDetail[] = MOCK_PRODUCTS,
+  metadata?: {
+    categoryNames: ReadonlyMap<string, string>;
+    shopNames: ReadonlyMap<string, string>;
+  }
 ) {
   const products = Array.from(new Set(productIds))
     .slice(0, 4)
@@ -558,10 +562,10 @@ export function analyzeMobileComparison(
     .filter((p): p is ProductDetail => Boolean(p));
 
   const items = products.map((p) => {
-    const cat = MOCK_CATEGORIES.find((c) => c.id === p.category_id)?.name ?? 'Chưa có thông tin';
-    const shop = MOCK_SHOPS.find((s) => s.id === p.shop_id)?.name ?? 'Chưa có thông tin';
+    const cat = (metadata ? metadata.categoryNames.get(p.category_id) : MOCK_CATEGORIES.find((c) => c.id === p.category_id)?.name) ?? 'Chưa có thông tin';
+    const shop = (metadata ? metadata.shopNames.get(p.shop_id) : MOCK_SHOPS.find((s) => s.id === p.shop_id)?.name) ?? 'Chưa có thông tin';
     const brand = typeof p.attributes?.brand === 'string' ? p.attributes.brand : 'Chưa có thông tin';
-    const breakdown = getProductEvidenceBreakdown(p.id);
+    const breakdown = getProductEvidenceBreakdown(p.id, metadata ? { claimsCatalog: [], videos: [] } : undefined);
     const claims = breakdown.claims;
     const withinBudget = budgetLimitVnd ? Number(p.price_amount) <= budgetLimitVnd : null;
     const missing: string[] = [];
@@ -581,6 +585,14 @@ export function analyzeMobileComparison(
   const bestEvidence = [...pool].sort(
     (a, b) => b.breakdown.evidenceScore - a.breakdown.evidenceScore
   )[0];
+
+  if (metadata && bestEvidence.breakdown.visualSupportedCount === 0) {
+    const price = Number(bestBudget.product.price_amount).toLocaleString('vi-VN');
+    const note = bestBudget.product.in_stock
+      ? `${bestBudget.product.name} có giá thấp nhất trong số sản phẩm còn hàng (${price} ₫).`
+      : 'Các sản phẩm đang so sánh đều hết hàng.';
+    return { items, bestBudget: bestBudget.product, bestEvidence: null, note };
+  }
 
   const evidenceTag =
     bestEvidence.breakdown.visualSupportedCount > 0

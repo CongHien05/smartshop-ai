@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,18 +13,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { planMobileShoppingMission, REQUIREMENT_OPTIONS } from '@/lib/recommendation-engine';
-import { getProductEvidenceBreakdown } from '@/lib/evidence/evidence-repository';
+import { REQUIREMENT_OPTIONS } from '@/lib/recommendation-engine';
+import { planShopping, SHOPPING_MISSIONS } from '../../../../shared/shopping-tools';
+import { mobileApi } from '@/lib/api/client';
+import { displayCatalogLabel } from '../../../../shared/defense-catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND } from '@/lib/utils';
 import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 import type { ProductDetail } from '@/lib/types';
 
-const SAMPLE_MISSIONS = [
-  'Tôi có 2 triệu đồng và muốn mua tai nghe, webcam và đèn bàn để học online.',
-  'Ngân sách 900k cho set chạy bộ: giày thể thao và quần jogger.',
-  'Tìm loa bluetooth và balo chống thấm dưới 700k.',
-];
+const SAMPLE_MISSIONS = SHOPPING_MISSIONS;
 
 export default function IntentPilotMobileScreen() {
   const {
@@ -34,32 +32,46 @@ export default function IntentPilotMobileScreen() {
     addToCart,
     showToast,
     catalogProducts,
+    catalogError,
     cartItems,
   } = useAppStore();
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const [missionText, setMissionText] = useState(SAMPLE_MISSIONS[0]);
   const [budgetText, setBudgetText] = useState('');
 
+  const [shops, setShops] = useState(new Map<string,string>());
+  const shopKey = [...new Set(catalogProducts.map(p => p.shop_id))].sort().join(',');
+  useEffect(() => {
+    let active = true;
+    if (shopKey) void Promise.all(shopKey.split(',').map(async id => {
+      const r = await mobileApi.getShop(id, undefined, 1);
+      return r.ok ? [[id, displayCatalogLabel(r.data.shop.name)] as const] : [];
+    })).then(entries => { if (active) setShops(new Map(entries.flat())); });
+    return () => { active = false; };
+  }, [shopKey]);
   const plan = useMemo(() => {
     const b = Number(budgetText.replace(/[^\d]/g, ''));
-    return planMobileShoppingMission({
-      missionText,
-      budgetVnd: b > 0 ? b : null,
-      mustHaveRequirements,
-      catalog: catalogProducts,
-    });
-  }, [missionText, budgetText, mustHaveRequirements, catalogProducts]);
+    return planShopping({ text: missionText, budget: b > 0 ? b : null,
+      products: catalogProducts, shops, requirements: mustHaveRequirements });
+  }, [missionText, budgetText, mustHaveRequirements, catalogProducts, shops]);
 
   const budgetUsagePct =
     plan.budgetVnd && plan.budgetVnd > 0
       ? Math.min(100, Math.round((plan.totalVnd / plan.budgetVnd) * 100))
       : 0;
 
-  const handleAddProductsToCart = (products: ProductDetail[], label: string) => {
-    for (const prod of products) {
-      addToCart(prod, 1);
-    }
-    showToast(`Đã thêm ${products.length} sản phẩm từ ${label} vào giỏ`, 'success');
+  const adding = useRef(false);
+  const [addingProducts, setAddingProducts] = useState(false);
+  const handleAddProductsToCart = async (products: ProductDetail[], label: string) => {
+    if (adding.current) return false;
+    adding.current = true;
+    setAddingProducts(true);
+    try {
+      let added = 0;
+      for (const prod of products) if (await addToCart(prod, 1)) added++;
+      showToast(`Đã thêm ${added}/${products.length} sản phẩm từ ${label} vào giỏ`, added === products.length ? 'success' : 'warning');
+      return added === products.length;
+    } finally { adding.current = false; setAddingProducts(false); }
   };
 
   return (
@@ -68,7 +80,7 @@ export default function IntentPilotMobileScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>IntentPilot — Kế hoạch mua sắm</Text>
+        <Text style={styles.topTitle}>Lập kế hoạch mua sắm</Text>
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
@@ -84,10 +96,10 @@ export default function IntentPilotMobileScreen() {
         {/* Hero Intent Composer */}
         <View style={[styles.heroBox, Shadows.floating]}>
           <View style={styles.heroOrb} />
-          <StatusBadge label="LẬP KẾ HOẠCH THEO MỤC TIÊU (DEMO)" tone="indigo" icon="compass" />
-          <Text style={styles.heroTitle}>Biến nhu cầu thành giỏ hàng chuẩn ngân sách</Text>
+          <StatusBadge label="LẬP KẾ HOẠCH THEO MỤC TIÊU" tone="indigo" icon="compass" />
+          <Text style={styles.heroTitle}>Lập kế hoạch theo ngân sách</Text>
           <Text style={styles.heroSub}>
-            Tự động tách nhóm theo Seller (1 Seller / 1 đơn), phát hiện mặt hàng thiếu dữ liệu và cho phép thêm combo chỉ với 1 chạm.
+            Nhóm theo cửa hàng, tính tổng tiền và thông báo mặt hàng chưa tìm thấy.
           </Text>
         </View>
 
@@ -149,11 +161,12 @@ export default function IntentPilotMobileScreen() {
           </View>
         </View>
 
-        {plan.unfulfilledNeeds.length > 0 && (
+        {catalogError && <Text accessibilityRole="alert">{catalogError}</Text>}
+        {catalogProducts.length > 0 && plan.unfulfilledNeeds.length > 0 && (
           <View style={styles.warnBox}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Ionicons name="alert-circle" size={16} color="#92400E" />
-              <Text style={styles.warnTitle}>Mặt hàng chưa có trong Catalog Demo</Text>
+              <Text style={styles.warnTitle}>Mặt hàng chưa tìm được</Text>
             </View>
             {plan.unfulfilledNeeds.map((w, i) => (
               <Text key={i} style={styles.warnLine}>
@@ -177,7 +190,7 @@ export default function IntentPilotMobileScreen() {
 
           <Text style={styles.total}>{formatVND(plan.totalVnd)}</Text>
 
-          {plan.budgetVnd !== null && (
+          {plan.budgetVnd !== null && plan.withinBudget !== null && (
             <View style={{ gap: 5 }}>
               <View style={styles.budgetBarTrack}>
                 <View
@@ -213,6 +226,7 @@ export default function IntentPilotMobileScreen() {
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
               <AppButton
                 title={`Thêm ${plan.selected.length} món vào giỏ`}
+                disabled={addingProducts}
                 size="sm"
                 variant="dark"
                 icon="cart-outline"
@@ -237,9 +251,6 @@ export default function IntentPilotMobileScreen() {
 
         {/* Recommended Items */}
         {plan.selected.map((p) => {
-          const ev = getProductEvidenceBreakdown(p.id);
-          const hasVisual = ev.visualSupportedCount > 0;
-          const hasCatalog = ev.catalogSupportedCount > 0;
           return (
             <View key={p.id} style={[styles.itemCard, Shadows.card]}>
               <TouchableOpacity
@@ -259,11 +270,6 @@ export default function IntentPilotMobileScreen() {
                   <Text style={styles.prodName}>{p.name}</Text>
                   <Text style={styles.prodPrice}>{formatVND(p.price_amount)}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    {hasVisual ? (
-                      <StatusBadge label="Video xác thực" tone="evidence" />
-                    ) : hasCatalog ? (
-                      <StatusBadge label="Thông số Catalog" tone="indigo" />
-                    ) : null}
                     <Text style={styles.meta}>Chi tiết →</Text>
                   </View>
                 </View>
@@ -276,7 +282,7 @@ export default function IntentPilotMobileScreen() {
         {plan.sellerGroups.length > 0 && (
           <View style={[styles.card, Shadows.card]}>
             <Text style={styles.cardTitle}>
-              Tách đơn theo Seller ({plan.sellerGroups.length} cửa hàng)
+              Tách đơn theo cửa hàng ({plan.sellerGroups.length} cửa hàng)
             </Text>
             <View style={{ gap: 10, marginTop: 4 }}>
               {plan.sellerGroups.map((g) => (
@@ -291,17 +297,18 @@ export default function IntentPilotMobileScreen() {
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <AppButton
                       title="Thêm nhóm này vào giỏ"
+                      disabled={addingProducts}
                       variant="secondary"
                       size="sm"
                       onPress={() => handleAddProductsToCart(g.products, g.shopName)}
                       style={{ flex: 1 }}
                     />
                     <AppButton
-                      title="Checkout shop"
+                      title="Thanh toán cửa hàng"
+                      disabled={addingProducts}
                       size="sm"
-                      onPress={() => {
-                        for (const p of g.products) addToCart(p, 1);
-                        router.push(`/checkout?shopId=${g.shopId}`);
+                      onPress={async () => {
+                        if (await handleAddProductsToCart(g.products, g.shopName)) router.push(`/checkout?shopId=${g.shopId}`);
                       }}
                     />
                   </View>

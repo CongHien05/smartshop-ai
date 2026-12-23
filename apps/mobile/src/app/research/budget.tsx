@@ -21,7 +21,7 @@ import { AppButton, ProductVisual, StatusBadge, EmptyStateView, HeaderCartButton
 const PRESETS = [300000, 500000, 1000000, 2000000];
 
 export default function BudgetGuardianScreen() {
-  const { budgetLimitVnd, setBudgetLimitVnd, cartItems, addToCart, showToast, catalogProducts } =
+  const { budgetLimitVnd, setBudgetLimitVnd, cartItems, addToCart, showToast, catalogProducts, catalogError } =
     useAppStore();
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
   const [input, setInput] = useState(budgetLimitVnd ? String(budgetLimitVnd) : '500000');
@@ -61,7 +61,7 @@ export default function BudgetGuardianScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Budget Guardian — Ngân sách</Text>
+        <Text style={styles.topTitle}>Quản lý ngân sách</Text>
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
@@ -78,7 +78,7 @@ export default function BudgetGuardianScreen() {
         <View style={[styles.walletBanner, Shadows.floating]}>
           <View style={styles.walletOrb} />
           <View style={styles.rowBetween}>
-            <StatusBadge label="VÍ KIỂM SOÁT CHI TIÊU (DEMO)" tone="indigo" icon="wallet" />
+            <StatusBadge label="QUẢN LÝ NGÂN SÁCH" tone="indigo" icon="wallet" />
             {parsedBudget !== null && (
               <StatusBadge
                 label={overBudget ? 'Vượt ngân sách' : `Đã dùng ${usagePct}%`}
@@ -119,8 +119,10 @@ export default function BudgetGuardianScreen() {
             </View>
           )}
 
+          {overBudget && <Text style={styles.walletNote}>Vượt {formatVND(cartTotal - parsedBudget!)}</Text>}
           <Text style={styles.walletNote}>
-            Giá cuối cùng, giảm giá và phí vận chuyển luôn do Backend xác nhận tại Checkout.
+            Giá cuối cùng, giảm giá và phí vận chuyển được hệ thống xác nhận khi thanh toán.
+            {cartItems.some(item => !item.product) && ' Một số mặt hàng chưa có giá hiện hành.'}
           </Text>
         </View>
 
@@ -165,12 +167,12 @@ export default function BudgetGuardianScreen() {
 
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
             <AppButton
-              title="Áp dụng vào AI Gợi ý"
+              title="Lưu hạn mức để so sánh"
               size="sm"
               icon="checkmark-outline"
               onPress={() => {
                 setBudgetLimitVnd(parsedBudget);
-                showToast('Đã đồng bộ ngân sách cho AI Gợi ý', 'success');
+                showToast('Đã lưu hạn mức để so sánh', 'success');
               }}
               style={{ flex: 1 }}
             />
@@ -187,6 +189,7 @@ export default function BudgetGuardianScreen() {
           </View>
         </View>
 
+        {catalogError && <Text accessibilityRole="alert">{catalogError}</Text>}
         {/* Eligible Products */}
         <Text style={styles.sectionTitle}>
           Sản phẩm phù hợp hạn mức ({underBudget.length})

@@ -4,15 +4,17 @@ import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_CATEGORIES, MOCK_PRODUCTS, MOCK_CART, MOCK_SHOPS } from '@/lib/mocks';
+import { useShoppingCatalog } from '@/lib/api/use-shopping-catalog';
+import { useBusinessQuery } from '@/lib/api/use-business-query';
+import { useAuth } from '@/components/auth/AuthProvider';
+import type { Cart } from '@/lib/types';
+import { sameProductType } from '../../../../shared/shopping-tools';
 import { formatVND, calculateSelectionTotal } from '@/lib/utils';
 import {
   getUserPreferences,
   setBudgetConfig,
   setPreferredCategories,
-  getRecommendedProducts,
   subscribeRecommendationState,
-  REQUIREMENT_OPTIONS,
 } from '@/lib/recommendation-demo-engine';
 import { useToast } from '@/components/ui/Toast';
 import ProductThumbnail from '@/components/ui/ProductThumbnail';
@@ -22,8 +24,12 @@ const PRESET_BUDGETS = [300000, 500000, 1000000, 1500000, 2500000];
 export default function BudgetGuardianPage() {
   const [budgetInput, setBudgetInput] = useState<string>('500000');
   const [preferredCats, setPreferredCats] = useState<string[]>([]);
-  const [mustHave, setMustHave] = useState<string[]>([]);
-  const [optionalReqs, setOptionalReqs] = useState<string[]>([]);
+  const catalog = useShoppingCatalog();
+  const { profile, status } = useAuth();
+  const cart = useBusinessQuery<Cart>(status === 'authenticated' && profile?.roles.includes('customer') ? '/cart' : null, undefined, profile?.id);
+  const products = catalog.data?.products ?? [];
+  const categories = catalog.data?.categories ?? [];
+  const cartItems = cart.data?.items ?? [];
   const { addToast } = useToast();
 
   useEffect(() => {
@@ -33,8 +39,6 @@ export default function BudgetGuardianPage() {
         setBudgetInput(String(prefs.budgetLimitVnd));
       }
       setPreferredCats(prefs.preferredCategoryIds);
-      setMustHave(prefs.mustHaveRequirements);
-      setOptionalReqs(prefs.optionalRequirements);
     };
     sync();
     return subscribeRecommendationState(sync);
@@ -45,111 +49,46 @@ export default function BudgetGuardianPage() {
     return Number.isFinite(n) && n > 0 ? n : null;
   }, [budgetInput]);
 
-  // Estimate current cart total from Demo cart + group by Seller
-  const cartTotal = useMemo(() => calculateSelectionTotal(MOCK_CART.items), []);
+  const cartTotal = calculateSelectionTotal(cartItems);
   const cartOverBudget = parsedBudget !== null && cartTotal > parsedBudget;
-
+  const remaining = parsedBudget === null ? null : Math.max(0, parsedBudget - cartTotal);
   const cartBySeller = useMemo(() => {
     const groups = new Map<string, { shopName: string; total: number; itemCount: number }>();
-    for (const item of MOCK_CART.items) {
+    for (const item of cartItems) {
       if (!item.product) continue;
-      const shop = MOCK_SHOPS.find((s) => s.id === item.shop_id);
-      const prev = groups.get(item.shop_id) ?? {
-        shopName: shop?.name ?? item.shop_id,
-        total: 0,
-        itemCount: 0,
-      };
-      prev.total += Number(item.product.price_amount) * item.quantity;
-      prev.itemCount += item.quantity;
-      groups.set(item.shop_id, prev);
+      const group = groups.get(item.shop_id) ?? { shopName: catalog.data?.shops.get(item.shop_id) ?? 'Cửa hàng', total: 0, itemCount: 0 };
+      group.total += Number(item.product.price_amount) * item.quantity;
+      group.itemCount += item.quantity;
+      groups.set(item.shop_id, group);
     }
-    return Array.from(groups.entries()).map(([shopId, info]) => ({ shopId, ...info }));
-  }, []);
+    return [...groups].map(([shopId, info]) => ({ shopId, ...info }));
+  }, [cartItems, catalog.data]);
 
-  // Apply changes to recommendation engine
   const handleApply = () => {
     setPreferredCategories(preferredCats);
-    setBudgetConfig({
-      budgetLimitVnd: parsedBudget,
-      mustHaveRequirements: mustHave,
-      optionalRequirements: optionalReqs,
-    });
-    addToast('Đã cập nhật cấu hình ngân sách & nhu cầu cho hệ thống gợi ý AI.', 'success');
+    setBudgetConfig({ budgetLimitVnd: parsedBudget, mustHaveRequirements: [], optionalRequirements: [] });
+    addToast('Đã lưu hạn mức để so sánh sản phẩm.', 'success');
   };
-
   const handleClearBudget = () => {
     setBudgetInput('');
-    setBudgetConfig({
-      budgetLimitVnd: null,
-      mustHaveRequirements: [],
-      optionalRequirements: [],
-    });
-    setMustHave([]);
-    setOptionalReqs([]);
-    addToast('Đã xóa giới hạn ngân sách.', 'info');
+    setPreferredCats([]);
+    setPreferredCategories([]);
+    setBudgetConfig({ budgetLimitVnd: null, mustHaveRequirements: [], optionalRequirements: [] });
   };
-
-  // Suitable products under budget
-  const underBudgetProducts = useMemo(() => {
-    return MOCK_PRODUCTS.filter((p) => {
-      if (!p.in_stock) return false;
-      if (parsedBudget !== null && Number(p.price_amount) > parsedBudget) return false;
-      if (preferredCats.length > 0 && !preferredCats.includes(p.category_id)) return false;
-      return true;
-    }).sort((a, b) => Number(a.price_amount) - Number(b.price_amount));
-  }, [parsedBudget, preferredCats]);
-
-  // Less expensive alternatives for cart items or over-budget items
-  const cheaperAlternatives = useMemo(() => {
-    if (!parsedBudget) return [];
-    const results: Array<{
-      cartItemName: string;
-      cartItemPrice: string;
-      alternativeName: string;
-      alternativeId: string;
-      alternativePrice: string;
-      reason: string;
-    }> = [];
-
-    for (const item of MOCK_CART.items) {
-      if (!item.product) continue;
-      const itemPrice = Number(item.product.price_amount);
-      if (itemPrice <= parsedBudget && !cartOverBudget) continue;
-
-      const alt = MOCK_PRODUCTS.find(
-        (p) =>
-          p.in_stock &&
-          p.id !== item.product_id &&
-          p.category_id === item.product!.category_id &&
-          Number(p.price_amount) < itemPrice
-      ) ?? MOCK_PRODUCTS.find(
-        (p) => p.in_stock && p.id !== item.product_id && Number(p.price_amount) <= parsedBudget
-      );
-
-      if (alt) {
-        const sameCat = alt.category_id === item.product.category_id;
-        results.push({
-          cartItemName: item.product.name,
-          cartItemPrice: item.product.price_amount,
-          alternativeName: alt.name,
-          alternativeId: alt.id,
-          alternativePrice: alt.price_amount,
-          reason: sameCat
-            ? `Cùng danh mục với "${item.product.name}" nhưng có mức giá niêm yết thấp hơn.`
-            : `Sản phẩm còn hàng có mức giá nằm trong ngưỡng ngân sách ${formatVND(String(parsedBudget))}.`,
-        });
-      }
-    }
-    return results;
-  }, [parsedBudget, cartOverBudget]);
-
-  // Live recommendations preview
-  const recommendedPreview = useMemo(() => getRecommendedProducts(4), [
-    parsedBudget,
-    preferredCats,
-    mustHave,
-    optionalReqs,
-  ]);
+  const activeCategoryIds = preferredCats.filter(id => categories.some(category => category.id === id));
+  const underBudgetProducts = products.filter(p => p.in_stock &&
+    (parsedBudget === null || Number(p.price_amount) <= parsedBudget) &&
+    (!activeCategoryIds.length || activeCategoryIds.includes(p.category_id)))
+    .sort((a,b) => Number(a.price_amount)-Number(b.price_amount));
+  const cheaperAlternatives = !cartOverBudget ? [] : cartItems.flatMap(item => {
+    const current = item.product;
+    if (!current) return [];
+    const alt = products.filter(p => p.in_stock && p.id !== current.id && sameProductType(current,p) &&
+      Number(p.price_amount) < Number(current.price_amount))
+      .sort((a,b) => Number(a.price_amount)-Number(b.price_amount))[0];
+    return alt ? [{ cartItemName:current.name, cartItemPrice:current.price_amount, alternativeName:alt.name,
+      alternativeId:alt.id, alternativePrice:alt.price_amount, reason:'Cùng loại sản phẩm, giá niêm yết thấp hơn.' }] : [];
+  });
 
   const toggleItem = (list: string[], setList: (v: string[]) => void, id: string) => {
     setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -164,13 +103,13 @@ export default function BudgetGuardianPage() {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
-              Budget Guardian
+              Quản lý ngân sách
             </p>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-              Trợ lý Kiểm soát Ngân sách Mua sắm
+              Quản lý ngân sách mua sắm
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              Đặt ngưỡng chi tiêu, khai báo nhu cầu bắt buộc/tùy chọn để AI xếp hạng sản phẩm phù hợp và cảnh báo vượt ngân sách.
+              Đặt hạn mức chi tiêu, đối chiếu giá và giỏ hàng để cảnh báo vượt ngân sách.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -189,6 +128,9 @@ export default function BudgetGuardianPage() {
           </div>
         </div>
 
+        {catalog.loading && <p role="status">Đang tải danh mục sản phẩm…</p>}
+        {catalog.error && <p role="alert">{catalog.error}</p>}
+        {cart.error && <p role="alert">{cart.error}</p>}
         {/* Cart Budget Warning Banner */}
         <section
           className={`rounded-2xl border p-5 ${
@@ -200,15 +142,16 @@ export default function BudgetGuardianPage() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-wide">
-                {cartOverBudget ? '⚠ Cảnh báo vượt ngân sách ước tính' : '✓ Giỏ hàng ước tính trong tầm kiểm soát'}
+                {cart.loading ? 'Đang tải giỏ hàng…' : cart.error ? 'Chưa đọc được giỏ hàng' : status === 'guest' ? 'Đăng nhập để đọc giỏ hàng' : cartOverBudget ? '⚠ Cảnh báo vượt ngân sách ước tính' : 'Giỏ hàng ước tính'}
               </p>
               <p className="text-sm mt-1">
-                Tổng ước tính giỏ hàng Demo hiện tại:{' '}
+                Tổng ước tính giỏ hàng hiện tại:{' '}
                 <strong className="font-bold">{formatVND(String(cartTotal))}</strong>
                 {parsedBudget !== null && (
                   <>
                     {' '}
                     / Ngân sách đặt ra: <strong>{formatVND(String(parsedBudget))}</strong>
+                    {remaining !== null && !cartOverBudget && <span className="ml-1"> · Còn {formatVND(String(remaining))}</span>}
                     {cartOverBudget && (
                       <span className="ml-1 font-semibold text-rose-700">
                         (Vượt {formatVND(String(cartTotal - parsedBudget))})
@@ -218,7 +161,8 @@ export default function BudgetGuardianPage() {
                 )}
               </p>
               <p className="text-[11px] opacity-80 mt-1">
-                Lưu ý minh bạch: Đây là giá Demo hiển thị &amp; tổng ước tính tạm thời. Giá xác nhận cuối cùng, tồn kho và phí giao hàng do Backend tính toán tại bước Checkout (<code>POST /checkout/quote</code>).
+                Giá niêm yết và tổng tiền tạm tính. Giá cuối cùng và tồn kho được xác nhận khi thanh toán.
+                {cartItems.some(item => !item.product) && ' Một số mặt hàng không còn giá hiện hành chưa được tính.'}
               </p>
             </div>
             <Link
@@ -236,12 +180,12 @@ export default function BudgetGuardianPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Phân bổ Giỏ hàng theo Seller (Quy tắc 1 Seller / 1 Đơn Checkout)
+                  Phân bổ giỏ hàng theo cửa hàng (Mỗi đơn một cửa hàng)
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {cartBySeller.length > 1
-                    ? `Giỏ hàng hiện có sản phẩm từ ${cartBySeller.length} Seller khác nhau — khi thanh toán sẽ cần tách thành ${cartBySeller.length} đơn riêng.`
-                    : 'Giỏ hàng hiện chỉ có 1 Seller, sẵn sàng thanh toán gộp.'}
+                    ? `Giỏ hàng hiện có sản phẩm từ ${cartBySeller.length} cửa hàng khác nhau — khi thanh toán sẽ cần tách thành ${cartBySeller.length} đơn riêng.`
+                    : 'Giỏ hàng hiện chỉ có một cửa hàng, sẵn sàng thanh toán gộp.'}
                 </p>
               </div>
               <Link
@@ -320,7 +264,7 @@ export default function BudgetGuardianPage() {
             <div>
               <p className="text-sm font-bold text-slate-900 mb-2">2. Danh mục ưu tiên</p>
               <div className="flex flex-wrap gap-2">
-                {MOCK_CATEGORIES.map((cat) => {
+                {categories.map((cat) => {
                   const selected = preferredCats.includes(cat.id);
                   return (
                     <button
@@ -341,61 +285,13 @@ export default function BudgetGuardianPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <p className="text-sm font-bold text-slate-900 mb-2">3. Yêu cầu bắt buộc</p>
-                <div className="space-y-1.5">
-                  {REQUIREMENT_OPTIONS.map((opt) => {
-                    const active = mustHave.includes(opt.id);
-                    return (
-                      <label
-                        key={opt.id}
-                        className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={active}
-                          onChange={() => toggleItem(mustHave, setMustHave, opt.id)}
-                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <span>{opt.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm font-bold text-slate-900 mb-2">4. Yêu cầu tùy chọn</p>
-                <div className="space-y-1.5">
-                  {REQUIREMENT_OPTIONS.map((opt) => {
-                    const active = optionalReqs.includes(opt.id);
-                    return (
-                      <label
-                        key={opt.id}
-                        className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={active}
-                          onChange={() => toggleItem(optionalReqs, setOptionalReqs, opt.id)}
-                          className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
-                        />
-                        <span>{opt.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
             <div className="flex flex-wrap gap-3 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={handleApply}
                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition shadow-sm"
               >
-                Áp dụng vào Gợi ý AI
+                Lưu hạn mức để so sánh
               </button>
               <button
                 type="button"
@@ -489,31 +385,6 @@ export default function BudgetGuardianPage() {
           )}
         </section>
 
-        {/* Preview effect on AI Ranking */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-          <h2 className="text-base font-bold text-slate-900 mb-1">
-            Ảnh hưởng lên xếp hạng AI (xem trước)
-          </h2>
-          <p className="text-xs text-slate-500 mb-4">
-            Thứ tự gợi ý sau khi áp dụng cấu hình ngân sách và yêu cầu của bạn.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {recommendedPreview.map((r) => (
-              <div key={r.product.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                <Link
-                  href={`/san-pham/${r.product.id}`}
-                  className="text-xs font-bold text-slate-900 hover:text-indigo-600 line-clamp-1"
-                >
-                  {r.product.name}
-                </Link>
-                <p className="text-xs font-semibold text-indigo-600 mt-0.5">
-                  {formatVND(r.product.price_amount)}
-                </p>
-                <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">{r.reason}</p>
-              </div>
-            ))}
-          </div>
-        </section>
       </main>
 
       <Footer />

@@ -58,9 +58,9 @@ const STATUS_LABELS: Record<
 };
 
 const SOURCE_LABELS: Record<TrustLensClaim['sourceType'], string> = {
-  seller_claim: 'Tuyên bố Seller',
+  seller_claim: 'Tuyên bố người bán',
   visual_demo: 'Quan sát Video',
-  catalog_spec: 'Thông số Catalog',
+  catalog_spec: 'Thông số sản phẩm',
   ai_interpretation: 'Tổng hợp quy tắc',
 };
 
@@ -154,7 +154,7 @@ export default function VideoEvidenceSheet({
                   color={mode === 'trustlens' ? '#2DD4BF' : '#94A3B8'}
                 />
                 <Text style={[styles.modeTabText, mode === 'trustlens' && styles.modeTabTextActive]}>
-                  TrustLens ({evidence.claims.length})
+                  Kiểm chứng thông tin ({evidence.claims.length})
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity

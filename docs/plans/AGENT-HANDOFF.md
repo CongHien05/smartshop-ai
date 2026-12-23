@@ -1,4 +1,13 @@
-﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
+# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
+
+## Final defense hotfix · 23/12/2026
+
+Baseline origin/main 1fef30f, worktree sprint24b. Web/Mobile Compare chỉ dùng thông số công bố, loại metadata và thanh % suy diễn; Budget/IntentPilot dùng catalogue thật theo cursor, Web đọc giỏ thật, nhóm theo cửa hàng; ba câu kế hoạch 698k/508k/938k đã đạt Web smoke, có ca hồi quy phân biệt giày/giấy. Expo Web smoke IntentPilot và Kiểm chứng thông tin đạt qua cầu đọc catalogue cục bộ (không thay đổi CORS Hosted). TrustLens Hosted không hiện fixture; Frame2Shop vẫn OFF. Việt hóa menu và nhãn chính, giữ API và thiết kế. Web build Turbopack, Web 18 test, Mobile 13 test và typecheck đã đạt. Patch 14 mô tả trong docs/testing/DEFENSE-PRODUCT-DESCRIPTIONS.sql, rollback tương ứng đã đối chứng local; **chưa áp dụng Hosted**. Không deploy backend, email/scheduler OFF, Android native và APK DEFERRED. Chạy từ sprint24b/apps/web (3000), sprint24b/apps/mobile (Expo Go 8084, Expo Web 8085), sử dụng .env.local hiện có. Lead đã duyệt Git publish/merge; giữ lại tài liệu bảo vệ cục bộ.
+
+## Bổ sung trước bảo vệ · Admin danh mục và dữ liệu demo
+
+Admin Web tại http://localhost:3000/admin/danh-muc; thêm tên danh mục, slug tự sinh. RPC có RBAC/RLS và audit; kiểm quyền, trùng slug, public category đạt. Hosted journal 22 / private Edge v7 JWT bật / public v2. Thêm Đồ chơi, Giải trí, 6 đơn và 3 review qua nghiệp vụ được Lead duyệt; giữ dữ liệu trước đó. 3 Buyer có Recommendation cá nhân hóa, Gemini 200 với 3 mặt hàng đúng ngân sách. Số liệu tổng và bằng chứng xem [BACKEND-STATE.md](BACKEND-STATE.md). Worker/scheduler OFF. Chạy Web từ sprint24b/apps/web, Mobile từ sprint24b/apps/mobile. Code chưa push/merge, APK và thiết bị Android DEFERRED. Giày thể thao CT3 nên chọn Thời trang; nhóm Đồ chơi phù hợp Rubik, nhóm Công nghệ phù hợp chuột/cáp USB-C.
+
 
 ## Sprint 24B · Final Integration & AI Image Hotfix
 

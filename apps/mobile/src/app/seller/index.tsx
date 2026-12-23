@@ -252,13 +252,13 @@ export default function SellerMobilePortalScreen() {
     .reduce((s, o) => s + Number(o.total_amount), 0);
 
   return (
-    <MobileRoleGuard access="S" showBackButton title="Kênh Người bán (Seller)">
+    <MobileRoleGuard access="S" showBackButton title="Trung tâm người bán">
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={20} color={Palette.text} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Kênh Người bán (Seller)</Text>
+        <Text style={styles.topTitle}>Trung tâm người bán</Text>
         <TouchableOpacity disabled={!ownShopId} onPress={() => ownShopId && router.push({ pathname: '/shop/[id]', params: { id: ownShopId } })} style={styles.iconBtn}>
           <Ionicons name="storefront-outline" size={18} color={Palette.primary} />
         </TouchableOpacity>

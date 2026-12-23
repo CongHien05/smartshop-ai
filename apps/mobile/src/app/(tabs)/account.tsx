@@ -100,7 +100,7 @@ export default function AccountScreen() {
   }
   if (!isSeller && !isAdminOnly) {
     sellerMenus.push({
-      label: 'Đăng ký mở Shop Seller',
+      label: 'Đăng ký mở gian hàng',
       hint:
         sellerApplicationStatus === 'pending'
           ? 'Hồ sơ đang chờ Admin xét duyệt'
@@ -114,7 +114,7 @@ export default function AccountScreen() {
 
   const researchMenus: MenuEntry[] = [
     {
-      label: 'TrustLens Hub — Radar bằng chứng',
+      label: 'Kiểm chứng thông tin',
       hint: 'Soi toàn bộ mốc kiểm chứng & xếp hạng Shop',
       icon: 'shield-checkmark-outline',
       iconBg: '#ECFDF5',
@@ -129,21 +129,21 @@ export default function AccountScreen() {
       route: '/research/compare',
     },
     {
-      label: 'IntentPilot — Lập kế hoạch mua',
+      label: 'Lập kế hoạch mua sắm',
       icon: 'compass-outline',
       iconBg: '#F5F3FF',
       iconColor: '#7C3AED',
       route: '/research/intent-pilot',
     },
     {
-      label: 'Budget Guardian — Ngân sách',
+      label: 'Quản lý ngân sách',
       icon: 'wallet-outline',
       iconBg: '#ECFDF5',
       iconColor: '#059669',
       route: '/research/budget',
     },
     {
-      label: 'AI Evaluation Lab',
+      label: 'Phòng thí nghiệm AI',
       icon: 'flask-outline',
       iconBg: '#FFFBEB',
       iconColor: '#D97706',
