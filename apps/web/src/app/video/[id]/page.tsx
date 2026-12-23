@@ -5,7 +5,7 @@ import Footer from '@/components/layout/Footer';
 import VideoDetailWorkspace from '@/components/video/VideoDetailWorkspace';
 import { readPublicResource } from '@/lib/api/public-server';
 import { readPublishedVideos } from '@/lib/api/video-feed-server';
-import type { Page, ProductCard } from '@/lib/types';
+import type { Page, ProductCard, ShopDetail } from '@/lib/types';
 
 async function VideoDetailPage({
   params,
@@ -19,6 +19,7 @@ async function VideoDetailPage({
   ]);
   const video = feed.find((entry) => entry.id === id);
   const products = linked?.items ?? [];
+  const shop = video ? await readPublicResource<ShopDetail>(`/shops/${encodeURIComponent(video.shop_id)}`) : null;
 
   if (!video) {
     return (
@@ -54,7 +55,7 @@ async function VideoDetailPage({
           <span className="text-[var(--color-text)] line-clamp-1">{video.caption}</span>
         </nav>
 
-        <VideoDetailWorkspace video={video} products={products} />
+        <VideoDetailWorkspace video={video} products={products} shopName={shop?.shop?.name} />
 
         <div className="mt-8">
           <Link

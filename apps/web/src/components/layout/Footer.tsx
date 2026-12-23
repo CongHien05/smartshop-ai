@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { DEMO_MODE } from '@/lib/mocks';
 
 export default function Footer() {
   const currentYear = 2026;
@@ -23,12 +24,12 @@ export default function Footer() {
             <p className="mt-4 text-sm text-slate-500 leading-6 max-w-xs">
               Nền tảng mua sắm thông minh tích hợp video ngắn và trợ lý AI. Khám phá sản phẩm, xem video và nhận tư vấn cá nhân.
             </p>
-            <div className="mt-4 flex items-center gap-2">
+            {DEMO_MODE && <div className="mt-4 flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 border border-amber-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
                 Chế độ Demo
               </span>
-            </div>
+            </div>}
           </div>
 
           {/* Links */}
@@ -66,7 +67,7 @@ export default function Footer() {
 
         {/* Bottom */}
         <div className="mt-12 border-t border-slate-100 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-          <p>© {currentYear} SmartShop AI. Đồ án học thuật — Dữ liệu và chức năng đang được mô phỏng.</p>
+          <p>© {currentYear} SmartShop AI. Đồ án học thuật{DEMO_MODE ? ' — Dữ liệu và chức năng đang được mô phỏng.' : '.'}</p>
           <p>Phiên bản MVP · Giai đoạn 3</p>
         </div>
       </div>

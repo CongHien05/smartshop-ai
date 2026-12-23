@@ -6,6 +6,7 @@ import type { ProductCard } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import { addProductToCart } from '@/lib/api/commerce';
 import { useToast } from '@/components/ui/Toast';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 
 interface ProductBottomSheetProps {
   isOpen: boolean;
@@ -107,11 +108,9 @@ export default function ProductBottomSheet({
                 <Link
                   href={`/san-pham/${product.id}`}
                   onClick={() => onProductClick?.(product)}
-                  className="w-16 h-16 rounded-xl bg-indigo-100 flex items-center justify-center shrink-0"
+                  className="relative w-16 h-16 rounded-xl bg-indigo-100 flex items-center justify-center shrink-0 overflow-hidden"
                 >
-                  <span className="text-2xl font-black text-indigo-400">
-                    {product.name.charAt(0)}
-                  </span>
+                  <ProductThumbnail name={product.name} thumbnailUrl={product.thumbnail_url} initialClassName="text-2xl" />
                 </Link>
 
                 <div className="min-w-0 flex-1">

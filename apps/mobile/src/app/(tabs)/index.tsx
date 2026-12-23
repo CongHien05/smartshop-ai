@@ -23,6 +23,7 @@ import {
   ProductCardView,
   ProductVisual,
   EmptyStateView,
+  ErrorStateView,
   getProductVisualSpec,
 } from '@/components/ui/MobileUI';
 import { formatVND, formatDurationMs } from '@/lib/utils';
@@ -102,7 +103,6 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Palette.primary} />}
       >
-        {catalogError && <Text accessibilityRole="alert">{catalogError}</Text>}
         {/* Clean Responsive Brand Header (safe on 320px width & large fonts) */}
         <View style={styles.headerRow}>
           <View style={styles.brandRow}>
@@ -305,11 +305,17 @@ export default function HomeScreen() {
         </View>
 
         {/* Two-column Studio Product Grid */}
-        {fetchFilteredCatalog && !currentResult ? null : filteredProducts.length === 0 ? (
+        {fetchFilteredCatalog && !currentResult ? null : (currentResult?.error || (!fetchFilteredCatalog && catalogError && catalogProducts.length === 0)) ? (
+          <ErrorStateView
+            title="Không tải được sản phẩm"
+            description={currentResult?.error ?? catalogError ?? undefined}
+            onRetry={onRefresh}
+          />
+        ) : filteredProducts.length === 0 ? (
           <EmptyStateView
             icon="search-outline"
-            title={currentResult?.error ? 'Không tải được sản phẩm' : 'Không tìm thấy sản phẩm'}
-            description={currentResult?.error ?? 'Hãy thử từ khóa khác hoặc đặt lại bộ lọc danh mục.'}
+            title="Không tìm thấy sản phẩm"
+            description="Hãy thử từ khóa khác hoặc đặt lại bộ lọc danh mục."
             actionLabel="Xem tất cả"
             onAction={() => {
               setSearchQuery('');
@@ -356,6 +362,7 @@ export default function HomeScreen() {
                 <ProductVisual
                   productId={rec.product.id}
                   categoryId={rec.product.category_id}
+                  thumbnailUrl={rec.product.thumbnail_url}
                   size={44}
                   iconSize={21}
                   borderRadius={Radius.md}

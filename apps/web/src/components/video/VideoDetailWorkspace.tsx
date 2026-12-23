@@ -10,14 +10,16 @@ import { formatDate, formatDuration, formatVND } from '@/lib/utils';
 import VideoPlayer from './VideoPlayer';
 import VideoEvidencePanel from './VideoEvidencePanel';
 import TrustLensPanel from './TrustLensPanel';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 import { getTrustLensClaimsForVideo, type TrustLensClaim } from '@/lib/trustlens-claims';
 
 interface VideoDetailWorkspaceProps {
   video: VideoCard;
   products: ProductCard[];
+  shopName?: string;
 }
 
-function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProps) {
+function VideoDetailWorkspaceInner({ video, products, shopName }: VideoDetailWorkspaceProps) {
   const searchParams = useSearchParams();
   const initialT = Number(searchParams.get('t') ?? '0');
 
@@ -27,6 +29,7 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
 
   const [url, setUrl] = useState<string>('');
   const [error, setError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [seekRequest, setSeekRequest] = useState<{ seconds: number; nonce: number } | null>(
     initialT > 0 ? { seconds: initialT, nonce: 1 } : null
   );
@@ -39,11 +42,12 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
   useEffect(() => {
     let cancelled = false;
     commerceApi
-      .getVideoPlayback(video.id)
+      .getVideoPlayback(video.id, { forceRefresh: retryNonce > 0 })
       .then((res) => {
         if (cancelled) return;
         if ('data' in res && res.data.url) {
           setUrl(res.data.url);
+          setError(false);
         } else {
           setError(true);
         }
@@ -54,7 +58,7 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
     return () => {
       cancelled = true;
     };
-  }, [video.id]);
+  }, [video.id, retryNonce]);
 
   const handleSelectMarker = (marker: VideoEvidenceMarker) => {
     setActiveMarkerId(marker.id);
@@ -79,8 +83,19 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
       {/* Video player & info */}
       <div className="lg:col-span-2 space-y-5">
         {error ? (
-          <div className="bg-slate-900 rounded-2xl aspect-[9/16] max-h-[70vh] flex items-center justify-center text-white text-sm">
-            Không thể tải luồng phát video.
+          <div className="bg-slate-900 rounded-2xl aspect-[9/16] max-h-[70vh] flex flex-col items-center justify-center text-white text-sm gap-3 p-6 text-center">
+            <p>Không thể tải luồng phát video.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setError(false);
+                setUrl('');
+                setRetryNonce((n) => n + 1);
+              }}
+              className="px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-medium transition"
+            >
+              Thử lại
+            </button>
           </div>
         ) : !url ? (
           <div className="bg-slate-900 rounded-2xl aspect-[9/16] max-h-[70vh] flex items-center justify-center">
@@ -94,6 +109,11 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
               seekRequest={seekRequest}
               markers={markers}
               onSelectMarker={handleSelectMarker}
+              onRetry={() => {
+                setError(false);
+                setUrl('');
+                setRetryNonce((n) => n + 1);
+              }}
               className="w-full h-full"
             />
           </div>
@@ -111,7 +131,9 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
             </Link>
           </div>
           <div className="flex flex-wrap gap-4 text-sm text-[var(--color-muted)]">
-            <span>Cửa hàng: {video.shop_id}</span>
+            <Link href={`/cua-hang/${video.shop_id}`} className="hover:text-indigo-600 transition">
+              Cửa hàng: {shopName || 'Cửa hàng'}
+            </Link>
             {video.published_at && <span>Ngày đăng: {formatDate(video.published_at)}</span>}
             {video.duration_ms && <span>Thời lượng: {formatDuration(video.duration_ms)}</span>}
           </div>
@@ -161,8 +183,12 @@ function VideoDetailWorkspaceInner({ video, products }: VideoDetailWorkspaceProp
                         : 'hover:bg-indigo-50 border-gray-100 hover:border-indigo-200'
                     }`}
                   >
-                    <div className="w-14 h-14 rounded-lg bg-indigo-50 flex items-center justify-center flex-shrink-0">
-                      <span className="text-xl font-bold text-indigo-400">{p.name.charAt(0)}</span>
+                    <div className="w-14 h-14 rounded-lg overflow-hidden bg-indigo-50 flex-shrink-0">
+                      <ProductThumbnail
+                        name={p.name}
+                        thumbnailUrl={p.thumbnail_url}
+                        initialClassName="text-xl font-bold text-indigo-400"
+                      />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-[var(--color-text)] line-clamp-2 leading-tight">

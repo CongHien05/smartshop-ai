@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 import { useBusinessQuery } from '@/lib/api/use-business-query';
 import { CATEGORY_ICONS } from '@/lib/mocks';
 import type { ProductCard, Category, VideoCard, Page } from '@/lib/types';
@@ -18,10 +19,7 @@ function ProductCardUI({ product, categories }: { product: ProductCard; categori
     <article className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg">
       <Link href={`/san-pham/${product.id}`} className="block" aria-label={product.name}>
         <div className="relative flex aspect-square items-center justify-center bg-gradient-to-br from-indigo-50 to-slate-100 overflow-hidden">
-          {/* Product image placeholder — gradient with initials */}
-          <div className="text-5xl font-black text-indigo-200 select-none group-hover:scale-110 transition-transform duration-300">
-            {product.name.charAt(0)}
-          </div>
+          <ProductThumbnail name={product.name} thumbnailUrl={product.thumbnail_url} />
           {!product.in_stock && (
             <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
               <span className="text-xs font-bold text-slate-500 bg-white px-2 py-1 rounded-full border">Hết hàng</span>

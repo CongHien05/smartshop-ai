@@ -6,6 +6,7 @@ import type { ProductCard } from '@/lib/types';
 import { formatVND } from '@/lib/utils';
 import { useToast } from '@/components/ui/Toast';
 import { addProductToCart } from '@/lib/api/commerce';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 
 interface VideoProductOverlayProps {
   products: ProductCard[];
@@ -48,9 +49,9 @@ export default function VideoProductOverlay({
       <Link
         href={`/san-pham/${primary.id}`}
         onClick={() => onProductClick?.(primary)}
-        className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500/30 to-violet-500/30 border border-white/10 flex items-center justify-center shrink-0 overflow-hidden"
+        className="relative w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500/30 to-violet-500/30 border border-white/10 flex items-center justify-center shrink-0 overflow-hidden"
       >
-        <span className="text-lg font-black text-white/90">{primary.name.charAt(0)}</span>
+        <ProductThumbnail name={primary.name} thumbnailUrl={primary.thumbnail_url} initialClassName="text-lg" />
       </Link>
 
       {/* Info */}

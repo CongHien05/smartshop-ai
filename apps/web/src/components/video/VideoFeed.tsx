@@ -2,17 +2,17 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import type { VideoCard } from '@/lib/types';
-import { MOCK_SHOPS } from '@/lib/mocks';
+import type { Shop, VideoCard } from '@/lib/types';
 import VideoFeedItem from './VideoFeedItem';
 import RecommendedProducts from './RecommendedProducts';
 
 interface VideoFeedProps {
   videos: VideoCard[];
+  shops: Record<string, Shop>;
   initialVideoId?: string;
 }
 
-export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
+export default function VideoFeed({ videos, shops, initialVideoId }: VideoFeedProps) {
   const initialIndex = initialVideoId
     ? Math.max(0, videos.findIndex((v) => v.id === initialVideoId))
     : 0;
@@ -241,7 +241,7 @@ export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
           style={{ scrollbarWidth: 'none' }}
         >
           {videos.map((video, idx) => {
-            const shop = MOCK_SHOPS.find((s) => s.id === video.shop_id);
+            const shop = shops[video.shop_id];
             const isActive = idx === activeIndex && isTabVisible;
             // Preload active video and only the next video (avoid decoding many videos at once)
             const shouldLoad = idx === activeIndex || idx === activeIndex + 1;
@@ -255,12 +255,14 @@ export default function VideoFeed({ videos, initialVideoId }: VideoFeedProps) {
                 }}
                 className="h-[100dvh] w-full snap-start snap-always flex items-center justify-center"
               >
-                <VideoFeedItem
-                  video={video}
-                  shop={shop}
-                  isActive={isActive}
-                  shouldLoad={shouldLoad}
-                />
+                {Math.abs(idx - activeIndex) <= 1 && (
+                  <VideoFeedItem
+                    video={video}
+                    shop={shop}
+                    isActive={isActive}
+                    shouldLoad={shouldLoad}
+                  />
+                )}
               </div>
             );
           })}

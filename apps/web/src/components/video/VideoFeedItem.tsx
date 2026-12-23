@@ -44,49 +44,58 @@ export default function VideoFeedItem({
   const [activeMarkerId, setActiveMarkerId] = useState<string | null>(null);
   const [activeClaimId, setActiveClaimId] = useState<string | null>(null);
   const [urlError, setUrlError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const { addToast } = useToast();
   const lastReportedSecRef = useRef<number>(0);
 
   const evidenceMarkers = getEvidenceForVideo(video.id);
   const trustLensClaims = getTrustLensClaimsForVideo(video.id);
 
-  // Fetch playback URL (only when active or preloading next) & refresh if expired
+  // Fetch playback URL (active video immediately; neighbor preloads with slight stagger) & refresh if expired
   useEffect(() => {
-    if (!shouldLoad) return;
+    if (!shouldLoad || urlError) return;
     const now = Date.now();
     if (playbackUrl && expiresAt > now + 15000) return;
 
     let cancelled = false;
-    commerceApi
-      .getVideoPlayback(video.id)
-      .then((res) => {
-        if (cancelled) return;
-        if ('data' in res && res.data.url) {
-          setPlaybackUrl(res.data.url);
-          setExpiresAt(new Date(res.data.expires_at).getTime());
-          setUrlError(false);
-        } else {
-          setUrlError(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setUrlError(true);
-      });
+    const timer = setTimeout(() => {
+      commerceApi
+        .getVideoPlayback(video.id, { forceRefresh: retryNonce > 0 })
+        .then((res) => {
+          if (cancelled) return;
+          if ('data' in res && res.data.url) {
+            setPlaybackUrl(res.data.url);
+            setExpiresAt(new Date(res.data.expires_at).getTime());
+            setUrlError(false);
+          } else {
+            setUrlError(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setUrlError(true);
+        });
+    }, isActive ? 0 : 400);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [video.id, shouldLoad, playbackUrl, expiresAt]);
+  }, [video.id, shouldLoad, isActive, playbackUrl, expiresAt, urlError, retryNonce]);
 
-  // Fetch linked products
+  // Fetch linked products only for active video
   useEffect(() => {
-    if (!shouldLoad) return;
+    if (!isActive) return;
     let cancelled = false;
-    commerceApi.getVideoProducts(video.id).then((res) => {
-      if (!cancelled && 'data' in res) {
-        setProducts(res.data.items);
-      }
-    });
+    commerceApi
+      .getVideoProducts(video.id)
+      .then((res) => {
+        if (!cancelled && 'data' in res) {
+          setProducts(res.data.items);
+        }
+      })
+      .catch(() => {
+        // Ignore transient product fetch error; video playback remains usable
+      });
     return () => {
       cancelled = true;
     };
@@ -153,6 +162,8 @@ export default function VideoFeedItem({
               onClick={() => {
                 setUrlError(false);
                 setPlaybackUrl('');
+                setExpiresAt(0);
+                setRetryNonce((n) => n + 1);
               }}
               className="mt-3 px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-medium transition"
             >
@@ -168,6 +179,12 @@ export default function VideoFeedItem({
             onSelectMarker={(m) => setActiveMarkerId(m.id)}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleEnded}
+            onRetry={() => {
+              setUrlError(false);
+              setPlaybackUrl('');
+              setExpiresAt(0);
+              setRetryNonce((n) => n + 1);
+            }}
             className="w-full h-full"
           />
         ) : (
@@ -237,7 +254,7 @@ export default function VideoFeedItem({
                 href={`/cua-hang/${video.shop_id}`}
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-white hover:text-indigo-300 transition drop-shadow"
               >
-                <span>@{shop?.name ?? 'SmartShop Seller'}</span>
+                <span>@{shop?.name ?? 'Cửa hàng'}</span>
                 <span className="text-[10px] font-normal text-white/60">
                   · {formatRelativeTime(video.published_at)}
                 </span>
@@ -252,7 +269,7 @@ export default function VideoFeedItem({
             {/* Mobile/Compact Action Rail */}
             <div className="pointer-events-auto md:hidden shrink-0">
               <VideoActionRail
-                shopName={shop?.name ?? 'Shop'}
+                shopName={shop?.name ?? 'Cửa hàng'}
                 shopId={video.shop_id}
                 onLike={handleLike}
                 onShare={() => addToast('Đã sao chép liên kết video', 'success')}
@@ -278,7 +295,7 @@ export default function VideoFeedItem({
       {/* Desktop Right Action Rail (outside video frame) */}
       <div className="hidden md:flex flex-col justify-end ml-4 pb-8 h-[calc(100vh-4rem)] max-h-[820px]">
         <VideoActionRail
-          shopName={shop?.name ?? 'Shop'}
+          shopName={shop?.name ?? 'Cửa hàng'}
           shopId={video.shop_id}
           onLike={handleLike}
           onShare={() => addToast('Đã sao chép liên kết video', 'success')}

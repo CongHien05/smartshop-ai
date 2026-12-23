@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DEMO_MODE } from '@/lib/mocks';
@@ -120,11 +120,11 @@ function UserMenu() {
 
   if (!profile) {
     return (
-      <div className="flex items-center gap-2">
-        <Link href="/dang-nhap" className="text-sm font-medium text-slate-700 hover:text-indigo-600 transition px-2 py-1.5">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <Link href="/dang-nhap" className="whitespace-nowrap text-xs sm:text-sm font-medium text-slate-700 hover:text-indigo-600 transition px-1 sm:px-2 py-1.5">
           Đăng nhập
         </Link>
-        <Link href="/dang-ky" className="inline-flex items-center rounded-xl bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 transition shadow-sm">
+        <Link href="/dang-ky" className="hidden sm:inline-flex items-center rounded-xl bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 transition shadow-sm">
           Đăng ký
         </Link>
       </div>
@@ -200,7 +200,7 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   if (!open) return null;
 
   return (
-    <div className="border-t border-slate-100 bg-white lg:hidden" id="mobile-menu" role="navigation" aria-label="Menu di động">
+    <div className="border-t border-slate-100 bg-white 2xl:hidden" id="mobile-menu" role="navigation" aria-label="Menu di động">
       <div className="max-w-7xl mx-auto px-4 py-4 space-y-1">
         <Link href="/san-pham" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Sản phẩm</Link>
         <Link href="/video" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>
@@ -218,6 +218,81 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
           <Link href="/don-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Đơn hàng</Link>
         </div>
       </div>
+    </div>
+  );
+}
+
+function ToolsMenu() {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const items = [
+    { href: '/so-sanh', label: 'So sánh sản phẩm' },
+    { href: '/intent-pilot', label: 'IntentPilot' },
+    { href: '/ngan-sach', label: 'Ngân sách thông minh' },
+    { href: '/ai-lab', label: 'AI Evaluation Lab' },
+  ];
+  const active = items.some((item) => pathname.startsWith(item.href));
+
+  return (
+    <div ref={menuRef} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={`flex items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-medium rounded-lg transition ${
+          active || open
+            ? 'text-indigo-700 bg-indigo-50'
+            : 'text-slate-600 hover:text-indigo-600 hover:bg-indigo-50'
+        }`}
+      >
+        <span>Công cụ</span>
+        <svg className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white shadow-lg py-1.5 z-50"
+        >
+          {items.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className={`block px-3.5 py-2 text-sm transition ${
+                pathname.startsWith(item.href)
+                  ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50 hover:text-indigo-600'
+              }`}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -256,50 +331,39 @@ export default function Header() {
         </div>
       )}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-7xl px-4 lg:px-8">
-          <div className="flex items-center gap-4 py-3">
+        <div className="mx-auto max-w-7xl 2xl:max-w-[1600px] px-4 lg:px-8">
+          <div className="flex items-center gap-2 sm:gap-4 py-3">
             {/* Logo */}
             <Link href="/" className="flex items-center gap-2 shrink-0" aria-label="SmartShop AI — Trang chủ">
               <LogoMark />
-              <span className="text-xl font-black tracking-tight">
+              <span className="text-lg sm:text-xl font-black tracking-tight">
                 SmartShop<span className="text-indigo-600">AI</span>
               </span>
             </Link>
 
             {/* Search (desktop) */}
-            <div className="hidden md:flex flex-1 max-w-xl">
+            <div className="hidden md:flex flex-1 min-w-[180px] max-w-md lg:max-w-lg">
               <Suspense fallback={<div className="h-10 w-full rounded-xl bg-slate-100" />}>
                 <SearchBar className="w-full" />
               </Suspense>
             </div>
 
             {/* Nav links (desktop) */}
-            <nav className="hidden lg:flex items-center gap-1 ml-auto" aria-label="Điều hướng chính">
-              <Link href="/san-pham" className="px-3 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+            <nav className="hidden lg:flex items-center gap-1 ml-auto shrink-0" aria-label="Điều hướng chính">
+              <Link href="/san-pham" className="whitespace-nowrap px-3 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                 Sản phẩm
               </Link>
-              <Link href="/video" className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+              <Link href="/video" className="whitespace-nowrap flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                 <VideoIcon /> Video
               </Link>
-              <Link href="/so-sanh" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
-                So sánh
-              </Link>
-              <Link href="/intent-pilot" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
-                IntentPilot
-              </Link>
-              <Link href="/ngan-sach" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
-                Ngân sách
-              </Link>
-              <Link href="/ai" className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition">
+              <Link href="/ai" className="whitespace-nowrap flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition">
                 <SparkleIcon /> AI
               </Link>
-              <Link href="/ai-lab" className="px-2.5 py-2 text-sm font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
-                AI Lab
-              </Link>
+              <ToolsMenu />
             </nav>
 
             {/* Right actions */}
-            <div className="flex items-center gap-2 ml-auto lg:ml-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2 ml-auto lg:ml-2">
               {/* Cart */}
               <Link href="/gio-hang" aria-label="Giỏ hàng" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition">
                 <CartIcon />
