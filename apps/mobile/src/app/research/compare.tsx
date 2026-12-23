@@ -33,23 +33,53 @@ export default function MobileCompareScreen() {
         {/* Product Selector Chips */}
         <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Chọn sản phẩm đối chiếu (2–4 món)</Text>
-          <View style={styles.chipsWrap}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingTop: 4 }}>
             {catalogProducts.map((p) => {
               const active = savedCompareIds.includes(p.id);
               return (
                 <TouchableOpacity
                   key={p.id}
+                  activeOpacity={0.86}
                   onPress={() => toggleCompareProduct(p.id)}
-                  style={[styles.chip, active && styles.chipActive]}
+                  style={[
+                    {
+                      width: 112,
+                      borderRadius: Radius.lg,
+                      borderWidth: 1.5,
+                      borderColor: active ? Palette.primary : Palette.border,
+                      backgroundColor: active ? Palette.primaryLight : Palette.surface,
+                      padding: 8,
+                      gap: 6,
+                      alignItems: 'center',
+                    },
+                  ]}
                 >
-                  <Text style={[styles.chipText, active && { color: Palette.white }]}>
-                    {active ? '✓ ' : '+ '}
+                  <ProductVisual
+                    productId={p.id}
+                    categoryId={p.category_id}
+                    thumbnailUrl={p.thumbnail_url}
+                    size={54}
+                    iconSize={24}
+                    borderRadius={Radius.md}
+                  />
+                  <Text
+                    numberOfLines={2}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: active ? '800' : '600',
+                      color: active ? Palette.primaryDark : Palette.text,
+                      textAlign: 'center',
+                    }}
+                  >
                     {p.name}
+                  </Text>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: Palette.primary }}>
+                    {formatVND(p.price_amount)}
                   </Text>
                 </TouchableOpacity>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
 
         {/* Obsidian Decision Summary */}
@@ -175,6 +205,7 @@ export default function MobileCompareScreen() {
                 <ProductVisual
                   productId={item.product.id}
                   categoryId={item.product.category_id}
+                  thumbnailUrl={item.product.thumbnail_url}
                   size={52}
                   iconSize={25}
                   borderRadius={Radius.lg}

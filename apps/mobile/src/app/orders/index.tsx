@@ -118,6 +118,7 @@ function OrdersListContent() {
                   <ProductVisual
                     productId={firstItem?.product_id ?? 'prod-01'}
                     categoryId={firstProd?.category_id ?? 'cat-01'}
+                    thumbnailUrl={firstProd?.thumbnail_url}
                     size={52}
                     iconSize={24}
                     borderRadius={Radius.md}

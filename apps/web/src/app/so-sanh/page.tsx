@@ -16,11 +16,13 @@ import {
   REQUIREMENT_OPTIONS,
 } from '@/lib/recommendation-demo-engine';
 import { useToast } from '@/components/ui/Toast';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 
 export default function ComparePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>(['prod-01', 'prod-09']);
   const [budgetLimit, setBudgetLimit] = useState<number | null>(null);
   const [requirements, setRequirements] = useState<string[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
   const [addingId, setAddingId] = useState<string | null>(null);
   const { addToast } = useToast();
 
@@ -135,54 +137,68 @@ export default function ComparePage() {
         {/* Product Selector + Requirements */}
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h2 className="text-sm font-bold text-slate-900">
                 Chọn sản phẩm so sánh ({selectedIds.length}/4)
               </h2>
-              {selectedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedIds([]);
-                    setComparisonProductIds([]);
-                  }}
-                  className="text-xs text-slate-500 hover:text-slate-800 underline"
-                >
-                  Bỏ chọn tất cả
-                </button>
-              )}
+              <div className="flex items-center gap-3">
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Tìm sản phẩm..."
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none w-44 sm:w-56"
+                />
+                {selectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedIds([]);
+                      setComparisonProductIds([]);
+                    }}
+                    className="text-xs text-slate-500 hover:text-slate-800 underline whitespace-nowrap"
+                  >
+                    Bỏ chọn hết
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {MOCK_PRODUCTS.map((p) => {
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-72 overflow-y-auto pr-1">
+              {MOCK_PRODUCTS.filter((p) =>
+                !searchTerm.trim() || p.name.toLowerCase().includes(searchTerm.trim().toLowerCase())
+              ).map((p) => {
                 const active = selectedIds.includes(p.id);
-                const handleCopySummary = () => {
-    if (rows.length < 2) return;
-    const lines = [
-      `[SmartShop AI — Tóm tắt so sánh ${rows.length} sản phẩm]`,
-      ...rows.map((r) => `- ${r.product.name}: ${formatVND(r.product.price_amount)} (${r.shopName})`),
-      `1. Phù hợp yêu cầu nhất: ${decision.bestForRequirements?.productName ?? 'Chưa xác định'}`,
-      `2. Phù hợp ngân sách nhất: ${decision.bestForBudget?.productName ?? 'Chưa xác định'}`,
-      ...decision.tradeOffs.map((t) => `* Đánh đổi: ${t}`),
-    ];
-    navigator.clipboard.writeText(lines.join('\n')).then(
-      () => addToast('Đã sao chép tóm tắt quyết định vào bộ nhớ tạm.', 'success'),
-      () => addToast('Không thể sao chép tự động trên trình duyệt này.', 'error')
-    );
-  };
-
-  return (
+                return (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => handleToggleProduct(p.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                    className={`flex flex-col gap-2 p-2.5 rounded-xl text-left border transition ${
                       active
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
+                        ? 'bg-indigo-50 border-indigo-500 ring-1 ring-indigo-300'
+                        : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50'
                     }`}
                   >
-                    {active ? '✓ ' : '+ '}
-                    {p.name} ({formatVND(p.price_amount)})
+                    <div className="relative w-full aspect-square rounded-lg overflow-hidden bg-slate-100">
+                      <ProductThumbnail
+                        name={p.name}
+                        thumbnailUrl={p.thumbnail_url}
+                        initialClassName="text-xl font-bold text-indigo-300"
+                      />
+                      <span
+                        className={`absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                          active ? 'bg-indigo-600 text-white' : 'bg-white/90 text-slate-500 border border-slate-200'
+                        }`}
+                      >
+                        {active ? '✓' : '+'}
+                      </span>
+                    </div>
+                    <p className="text-xs font-semibold text-slate-900 line-clamp-2 leading-snug min-h-[2rem]">
+                      {p.name}
+                    </p>
+                    <p className="text-xs font-black text-indigo-600">
+                      {formatVND(p.price_amount)}
+                    </p>
                   </button>
                 );
               })}
@@ -199,22 +215,7 @@ export default function ComparePage() {
             <div className="flex flex-wrap gap-1.5">
               {REQUIREMENT_OPTIONS.map((opt) => {
                 const active = requirements.includes(opt.id);
-                const handleCopySummary = () => {
-    if (rows.length < 2) return;
-    const lines = [
-      `[SmartShop AI — Tóm tắt so sánh ${rows.length} sản phẩm]`,
-      ...rows.map((r) => `- ${r.product.name}: ${formatVND(r.product.price_amount)} (${r.shopName})`),
-      `1. Phù hợp yêu cầu nhất: ${decision.bestForRequirements?.productName ?? 'Chưa xác định'}`,
-      `2. Phù hợp ngân sách nhất: ${decision.bestForBudget?.productName ?? 'Chưa xác định'}`,
-      ...decision.tradeOffs.map((t) => `* Đánh đổi: ${t}`),
-    ];
-    navigator.clipboard.writeText(lines.join('\n')).then(
-      () => addToast('Đã sao chép tóm tắt quyết định vào bộ nhớ tạm.', 'success'),
-      () => addToast('Không thể sao chép tự động trên trình duyệt này.', 'error')
-    );
-  };
-
-  return (
+                return (
                   <button
                     key={opt.id}
                     type="button"

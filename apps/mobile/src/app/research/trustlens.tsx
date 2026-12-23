@@ -229,6 +229,7 @@ export default function TrustLensHubScreen() {
                   <ProductVisual
                     productId={claim.productId}
                     categoryId={product?.category_id ?? 'cat-01'}
+                    thumbnailUrl={product?.thumbnail_url}
                     size={42}
                     iconSize={20}
                     borderRadius={Radius.md}

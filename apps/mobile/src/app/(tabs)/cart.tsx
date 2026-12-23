@@ -140,6 +140,7 @@ export default function CartScreen() {
                       <ProductVisual
                         productId={item.product_id}
                         categoryId={item.product?.category_id ?? 'cat-01'}
+                        thumbnailUrl={item.product?.thumbnail_url}
                         size={64}
                         iconSize={28}
                         borderRadius={Radius.lg}

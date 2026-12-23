@@ -14,6 +14,7 @@ interface VideoPlayerProps {
   onPlay?: () => void;
   onPause?: () => void;
   onTimeUpdate?: (currentTime: number, duration: number) => void;
+  onRetry?: () => void;
   className?: string;
 }
 
@@ -28,6 +29,7 @@ export default function VideoPlayer({
   onPlay,
   onPause,
   onTimeUpdate,
+  onRetry,
   className = '',
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -125,7 +127,14 @@ export default function VideoPlayer({
   }, []);
 
   const handleWaiting = useCallback(() => setLoading(true), []);
-  const handleCanPlay = useCallback(() => setLoading(false), []);
+  const handleCanPlay = useCallback(() => {
+    setError(false);
+    setLoading(false);
+  }, []);
+  const handleLoadStart = useCallback(() => {
+    setError(false);
+    setLoading(true);
+  }, []);
 
   // Toggle play/pause
   const togglePlay = useCallback(() => {
@@ -207,8 +216,16 @@ export default function VideoPlayer({
 
   // Cleanup
   useEffect(() => {
+    const video = videoRef.current;
     return () => {
       if (hideControlsTimer.current) clearTimeout(hideControlsTimer.current);
+      if (video) {
+        try {
+          video.pause();
+        } catch {
+          // ignore unmount pause error
+        }
+      }
     };
   }, []);
 
@@ -218,26 +235,6 @@ export default function VideoPlayer({
     const sec = Math.floor(s % 60);
     return `${m}:${sec.toString().padStart(2, '0')}`;
   };
-
-  if (error) {
-    return (
-      <div className={`relative flex items-center justify-center bg-slate-900 ${className}`}>
-        <div className="text-center text-white px-6">
-          <svg className="w-12 h-12 mx-auto mb-3 text-white/40" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-          </svg>
-          <p className="text-sm font-medium">Không thể phát video</p>
-          <p className="text-xs text-white/50 mt-1">Video tạm thời không khả dụng</p>
-          <button
-            onClick={() => { setError(false); setLoading(true); videoRef.current?.load(); }}
-            className="mt-3 px-4 py-1.5 text-xs bg-white/10 hover:bg-white/20 rounded-full transition"
-          >
-            Thử lại
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -262,19 +259,48 @@ export default function VideoPlayer({
         onProgress={handleProgress}
         onEnded={handleEnded}
         onError={handleError}
+        onLoadStart={handleLoadStart}
         onWaiting={handleWaiting}
         onCanPlay={handleCanPlay}
       />
 
       {/* Loading spinner */}
-      {loading && (
+      {loading && !error && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/20 z-10">
           <div className="w-10 h-10 border-3 border-white/30 border-t-white rounded-full animate-spin" />
         </div>
       )}
 
+      {error && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-900/90 text-center text-white px-6">
+          <div>
+            <p className="text-sm font-medium">Không thể phát video</p>
+            <p className="text-xs text-white/60 mt-1">Video tạm thời không khả dụng</p>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setError(false);
+                setLoading(true);
+                if (onRetry) {
+                  onRetry();
+                } else if (videoRef.current) {
+                  videoRef.current.load();
+                  if (isActive) {
+                    videoRef.current.play().catch(() => {});
+                  }
+                }
+              }}
+              className="mt-3 px-4 py-2 text-xs bg-white/15 hover:bg-white/25 rounded-full transition"
+            >
+              Thử lại
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Play/Pause big center icon (shown on tap) */}
-      {showControls && !loading && (
+      {showControls && !loading && !error && (
         <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
           <div className={`w-16 h-16 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center transition-opacity duration-200 ${playing ? 'opacity-0' : 'opacity-100'}`}>
             <svg className="w-8 h-8 text-white ml-1" fill="currentColor" viewBox="0 0 24 24">

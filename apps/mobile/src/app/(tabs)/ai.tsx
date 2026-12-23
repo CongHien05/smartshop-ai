@@ -8,6 +8,9 @@ import {
   Switch,
   Modal,
   Pressable,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,10 +26,18 @@ import { DemoBanner, AppButton, StatusBadge, ProductVisual } from '@/components/
 import { MobileRoleGuard } from '@/components/auth/MobileRoleGuard';
 
 const QUICK_QUERIES = [
+  'Có món công nghệ nào dưới 200k không?',
   'Tai nghe dưới 500k',
-  'Đèn bàn học dưới 300k',
-  'Giày chạy bộ',
+  'Tìm quà tặng dưới 300k',
 ];
+
+type ChatMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  answer?: AiAnswer;
+  error?: boolean;
+};
 
 const FAIRFEED_PRESETS: { label: string; values: Partial<FairFeedControls> }[] = [
   {
@@ -83,7 +94,7 @@ export default function AiShoppingScreen() {
   } = useAppStore();
 
   const [question, setQuestion] = useState('');
-  const [answer, setAnswer] = useState<AiAnswer | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [expandedProdId, setExpandedProdId] = useState<string | null>(null);
   const [controlsSheetOpen, setControlsSheetOpen] = useState(false);
   const [fairFeedChangeNote, setFairFeedChangeNote] = useState<string | null>(null);
@@ -92,14 +103,42 @@ export default function AiShoppingScreen() {
   const handleAsk = async (q?: string) => {
     const query = (q ?? question).trim();
     if (!query || asking) return;
-    setQuestion(query);
+    setQuestion('');
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: 'user', content: query },
+    ]);
     setAsking(true);
-    setAnswer(null);
     try {
       const result = await mobileApi.postAiChat(query);
-      if (result.ok) setAnswer(result.data);
-      else showToast(result.error.message, 'error');
-    } finally { setAsking(false); }
+      if (result.ok) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            content: result.data.message || 'Đã nhận phản hồi từ SmartShop AI.',
+            answer: result.data,
+          },
+        ]);
+      } else {
+        const msg = result.error.message || 'Không thể kết nối AI lúc này.';
+        setMessages((prev) => [
+          ...prev,
+          { id: `e-${Date.now()}`, role: 'assistant', content: msg, error: true },
+        ]);
+        showToast(msg, 'error');
+      }
+    } catch {
+      const msg = 'Không thể kết nối máy chủ AI. Vui lòng thử lại.';
+      setMessages((prev) => [
+        ...prev,
+        { id: `e-${Date.now()}`, role: 'assistant', content: msg, error: true },
+      ]);
+      showToast(msg, 'error');
+    } finally {
+      setAsking(false);
+    }
   };
 
   const adjustFairFeed = (key: keyof typeof fairFeed, label: string, delta: number) => {
@@ -118,6 +157,11 @@ export default function AiShoppingScreen() {
   return (
     <MobileRoleGuard access="C" title="Trợ lý AI">
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+      >
       <DemoBanner />
       <ScrollView
         contentContainerStyle={styles.content}
@@ -152,18 +196,24 @@ export default function AiShoppingScreen() {
             <TextInput
               value={question}
               onChangeText={setQuestion}
-              placeholder="Hỏi sản phẩm theo nhu cầu hoặc giá..."
+              placeholder="Ví dụ: Có món công nghệ nào dưới 200k không?"
               placeholderTextColor={Palette.muted}
               style={styles.chatInput}
               returnKeyType="send"
-              onSubmitEditing={() => handleAsk()}
+              multiline
+              onSubmitEditing={() => void handleAsk()}
             />
             <TouchableOpacity
-              onPress={() => handleAsk()}
-              style={styles.askIconBtn}
+              onPress={() => void handleAsk()}
+              disabled={!question.trim() || asking}
+              style={[styles.askIconBtn, (!question.trim() || asking) && { opacity: 0.45 }]}
               accessibilityLabel="Gửi câu hỏi AI"
             >
-              <Ionicons name="arrow-up" size={18} color={Palette.white} />
+              {asking ? (
+                <ActivityIndicator size="small" color={Palette.white} />
+              ) : (
+                <Ionicons name="arrow-up" size={18} color={Palette.white} />
+              )}
             </TouchableOpacity>
           </View>
 
@@ -173,61 +223,83 @@ export default function AiShoppingScreen() {
             contentContainerStyle={{ gap: 6, marginTop: 10 }}
           >
             {QUICK_QUERIES.map((q) => (
-              <TouchableOpacity key={q} onPress={() => handleAsk(q)} style={styles.queryPill}>
+              <TouchableOpacity key={q} onPress={() => void handleAsk(q)} style={styles.queryPill}>
                 <Text style={styles.queryPillText}>{q}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
 
-          {answer && (
-            <View style={styles.answerBox}>
-              <View style={styles.answerBubble}>
-                <Ionicons name="sparkles" size={14} color={Palette.primary} style={{ marginTop: 2 }} />
-                <Text style={styles.answerMsg}>{answer.message}</Text>
-              </View>
-              {answer.products.map((p) => {
-                const full = catalogProducts.find((x) => x.id === p.id);
-                return (
-                  <View key={p.id} style={styles.answerProdRow}>
-                    <ProductVisual
-                      productId={p.id}
-                      categoryId={full?.category_id ?? 'cat-01'}
-                      size={42}
-                      iconSize={20}
-                      borderRadius={Radius.md}
-                    />
-                    <TouchableOpacity
-                      onPress={() => router.push(`/product/${p.id}`)}
-                      style={{ flex: 1 }}
-                    >
-                      <Text style={styles.answerProdName} numberOfLines={1}>
-                        {p.name}
-                      </Text>
-                      <Text style={styles.answerProdPrice}>{formatVND(p.price_amount)}</Text>
-                    </TouchableOpacity>
-                    {full?.in_stock && (
-                      <TouchableOpacity
-                        onPress={() => addToCart(full, 1)}
-                        hitSlop={4}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Thêm ${p.name} vào giỏ`}
-                        style={styles.quickAddSmall}
-                      >
-                        <Text style={styles.quickAddSmallText}>+ Giỏ</Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      onPress={() => toggleCompareProduct(p.id)}
-                      hitSlop={4}
-                      accessibilityRole="button"
-                      accessibilityLabel={`So sánh ${p.name}`}
-                      style={styles.compareSmallBtn}
-                    >
-                      <Ionicons name="git-compare-outline" size={16} color={Palette.primaryDark} />
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
+          {messages.length > 0 && (
+            <View style={{ gap: 10, marginTop: 12 }}>
+              {messages.map((msg, mIdx) => (
+                <View key={msg.id}>
+                  {msg.role === 'user' ? (
+                    <View style={{ alignSelf: 'flex-end', backgroundColor: Palette.primary, borderRadius: Radius.lg, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '85%' }}>
+                      <Text style={{ color: Palette.white, fontSize: 13, lineHeight: 18 }}>{msg.content}</Text>
+                    </View>
+                  ) : msg.error ? (
+                    <View style={{ backgroundColor: Palette.errorBg, borderColor: '#FECACA', borderWidth: 1, borderRadius: Radius.lg, padding: 10, gap: 6 }}>
+                      <Text style={{ color: Palette.error, fontSize: 12, lineHeight: 17 }}>{msg.content}</Text>
+                      {mIdx > 0 && messages[mIdx - 1]?.role === 'user' && (
+                        <TouchableOpacity onPress={() => void handleAsk(messages[mIdx - 1].content)}>
+                          <Text style={{ color: Palette.primaryDark, fontSize: 12, fontWeight: '700' }}>Thử lại →</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ) : (
+                    <View style={styles.answerBox}>
+                      <View style={styles.answerBubble}>
+                        <Ionicons name="sparkles" size={14} color={Palette.primary} style={{ marginTop: 2 }} />
+                        <Text style={styles.answerMsg}>{msg.content}</Text>
+                      </View>
+                      {msg.answer?.products?.map((p) => {
+                        const full = catalogProducts.find((x) => x.id === p.id);
+                        return (
+                          <View key={p.id} style={styles.answerProdRow}>
+                            <ProductVisual
+                              productId={p.id}
+                              categoryId={full?.category_id ?? 'cat-01'}
+                              thumbnailUrl={full?.thumbnail_url}
+                              size={42}
+                              iconSize={20}
+                              borderRadius={Radius.md}
+                            />
+                            <TouchableOpacity
+                              onPress={() => router.push(`/product/${p.id}`)}
+                              style={{ flex: 1 }}
+                            >
+                              <Text style={styles.answerProdName} numberOfLines={1}>
+                                {p.name}
+                              </Text>
+                              <Text style={styles.answerProdPrice}>{formatVND(p.price_amount)}</Text>
+                            </TouchableOpacity>
+                            {full?.in_stock && (
+                              <TouchableOpacity
+                                onPress={() => addToCart(full, 1)}
+                                hitSlop={4}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Thêm ${p.name} vào giỏ`}
+                                style={styles.quickAddSmall}
+                              >
+                                <Text style={styles.quickAddSmallText}>+ Giỏ</Text>
+                              </TouchableOpacity>
+                            )}
+                            <TouchableOpacity
+                              onPress={() => toggleCompareProduct(p.id)}
+                              hitSlop={4}
+                              accessibilityRole="button"
+                              accessibilityLabel={`So sánh ${p.name}`}
+                              style={styles.compareSmallBtn}
+                            >
+                              <Ionicons name="git-compare-outline" size={16} color={Palette.primaryDark} />
+                            </TouchableOpacity>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              ))}
             </View>
           )}
         </View>
@@ -279,6 +351,7 @@ export default function AiShoppingScreen() {
                   <ProductVisual
                     productId={rec.product.id}
                     categoryId={rec.product.category_id}
+                    thumbnailUrl={rec.product.thumbnail_url}
                     size={46}
                     iconSize={22}
                     borderRadius={Radius.md}
@@ -549,6 +622,7 @@ export default function AiShoppingScreen() {
           </View>
         </View>
       </Modal>
+      </KeyboardAvoidingView>
     </SafeAreaView>
     </MobileRoleGuard>
   );

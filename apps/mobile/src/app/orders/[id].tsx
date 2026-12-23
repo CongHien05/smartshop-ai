@@ -196,6 +196,7 @@ function OrderDetailContent({ id, seller }: { id: string; seller: boolean }) {
                       <ProductVisual
                         productId={item.product_id}
                         categoryId={prod?.category_id ?? 'cat-01'}
+                        thumbnailUrl={prod?.thumbnail_url}
                         size={44}
                         iconSize={20}
                         borderRadius={Radius.md}

@@ -46,6 +46,32 @@ interface NativeVideoItemProps {
   onPositionUpdate: (videoId: string, sec: number) => void;
 }
 
+const shopNameCache = new Map<string, string>();
+const inFlightShopNames = new Map<string, Promise<string | null>>();
+
+function fetchShopNameCached(shopId: string): Promise<string | null> {
+  const cached = shopNameCache.get(shopId);
+  if (cached) return Promise.resolve(cached);
+  const pending = inFlightShopNames.get(shopId);
+  if (pending) return pending;
+
+  const req = mobileApi
+    .getShop(shopId, undefined, 1)
+    .then((res) => {
+      if (res.ok && res.data.shop?.name) {
+        shopNameCache.set(shopId, res.data.shop.name);
+        return res.data.shop.name;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightShopNames.delete(shopId);
+    });
+  inFlightShopNames.set(shopId, req);
+  return req;
+}
+
 const DEFAULT_SNAPSHOT: VideoSurfaceSnapshot = {
   lifecycleState: 'idle',
   isPlaying: false,
@@ -92,8 +118,28 @@ export default function NativeVideoItem({
   const lastRecordedSecRef = useRef(0);
   const prevActiveRef = useRef(isActive);
 
-  const shop = MOCK_SHOPS.find((s) => s.id === video.shop_id);
   const signed = video.media_kind === 'backend_signed';
+  const mockShopName = !signed
+    ? MOCK_SHOPS.find((s) => s.id === video.shop_id)?.name
+    : undefined;
+  const [resolvedShop, setResolvedShop] = useState<{ id: string; name: string } | null>(() => {
+    const cached = shopNameCache.get(video.shop_id);
+    return cached ? { id: video.shop_id, name: cached } : null;
+  });
+  const shopName = signed
+    ? (resolvedShop?.id === video.shop_id ? resolvedShop.name : shopNameCache.get(video.shop_id)) ?? 'Cửa hàng'
+    : mockShopName ?? 'Cửa hàng';
+  useEffect(() => {
+    if (!signed || !allocated || !video.shop_id) return;
+    if (shopNameCache.has(video.shop_id)) return;
+    let live = true;
+    void fetchShopNameCached(video.shop_id).then((name) => {
+      if (live && name) setResolvedShop({ id: video.shop_id, name });
+    });
+    return () => {
+      live = false;
+    };
+  }, [signed, allocated, video.shop_id]);
   const [playback, setPlayback] = useState<{ id: string; url: string; expiresAt: string }>();
   const [playbackError, setPlaybackError] = useState<string>();
   const [backendProducts, setBackendProducts] = useState<{ id: string; items: ProductDetail[] }>();
@@ -240,12 +286,13 @@ export default function NativeVideoItem({
         <ProductVisual
           productId={primaryProduct?.id ?? 'prod-01'}
           categoryId={primaryProduct?.category_id ?? 'cat-01'}
+          thumbnailUrl={primaryProduct?.thumbnail_url}
           size={92}
           iconSize={44}
           borderRadius={Radius.xxl}
         />
         <Text style={styles.posterTitle} numberOfLines={1}>
-          {primaryProduct?.name ?? `@${shop?.name ?? video.shop_id}`}
+          {primaryProduct?.name ?? `@${shopName}`}
         </Text>
         <Text style={styles.posterMeta}>
           {evidence.isTechnicalFixture
@@ -405,7 +452,7 @@ export default function NativeVideoItem({
 
       {/* Consolidated Right Vertical Action Rail (<=4 actions) */}
       <VideoActionRail
-        shopName={shop?.name ?? video.shop_id}
+        shopName={shopName}
         liked={likedLocal}
         linkedProductCount={linkedProducts.length}
         askAvailable={evidence.claims.length > 0 && !evidence.isFallbackActive}
@@ -418,7 +465,7 @@ export default function NativeVideoItem({
       {/* Bottom Info, Single Primary Product Card & Interactive Scrubber */}
       <View style={styles.bottomArea}>
         <TouchableOpacity onPress={() => router.push(`/shop/${video.shop_id}`)}>
-          <Text style={styles.sellerName}>@{shop?.name ?? video.shop_id}</Text>
+          <Text style={styles.sellerName}>@{shopName}</Text>
         </TouchableOpacity>
         {video.caption ? (
           <Text style={styles.caption} numberOfLines={2}>
@@ -438,6 +485,7 @@ export default function NativeVideoItem({
               <ProductVisual
                 productId={primaryProduct.id}
                 categoryId={primaryProduct.category_id}
+                thumbnailUrl={primaryProduct.thumbnail_url}
                 size={42}
                 iconSize={22}
                 borderRadius={Radius.sm}

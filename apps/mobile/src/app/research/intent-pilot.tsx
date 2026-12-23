@@ -250,6 +250,7 @@ export default function IntentPilotMobileScreen() {
                 <ProductVisual
                   productId={p.id}
                   categoryId={p.category_id}
+                  thumbnailUrl={p.thumbnail_url}
                   size={52}
                   iconSize={24}
                   borderRadius={Radius.lg}

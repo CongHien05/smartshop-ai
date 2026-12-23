@@ -9,6 +9,7 @@ import { requestBusiness } from '@/lib/api/commerce';
 import { formatVND } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 import type { Cart, CartItem } from '@/lib/types';
 
 
@@ -110,9 +111,12 @@ export default function CartPage() {
                   <div className="divide-y divide-slate-100">
                     {items.map(item => (
                       <div key={item.id} className="flex gap-4 px-5 py-4">
-                        {/* Product image placeholder */}
-                        <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-indigo-50 to-slate-100 flex items-center justify-center shrink-0" aria-hidden="true">
-                          <span className="text-2xl font-black text-indigo-200">{item.product?.name.charAt(0)}</span>
+                        <div className="w-16 h-16 rounded-xl overflow-hidden bg-gradient-to-br from-indigo-50 to-slate-100 flex items-center justify-center shrink-0">
+                          <ProductThumbnail
+                            name={item.product?.name ?? item.product_id}
+                            thumbnailUrl={item.product?.thumbnail_url ?? null}
+                            initialClassName="text-2xl font-black text-indigo-200"
+                          />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
