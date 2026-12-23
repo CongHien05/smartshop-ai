@@ -8,7 +8,7 @@ Bản sửa local thêm ảnh AI đã ký từ service catalogue sau re-validati
 
 Test chi tiết, giới hạn Compare Web Demo và các bước chưa xác minh xem [BACKEND-STATE.md](BACKEND-STATE.md). Bằng chứng local trong thư mục ignored `.s24b.env.ops` gồm `ai.png`, `mobile-ai.png`, `catalog.png`, `video.png`, `cart.png`, `checkout.png` và `mobile-video.png` (bridge đọc Hosted qua BFF). Web QA http://127.0.0.1:3004, Expo Web QA http://localhost:8083. Expo Web direct public API trên origin 8083 bị 403 CORS; video thật đạt qua bridge cục bộ chỉ đọc. Android physical DEFERRED.
 
-Lead đã duyệt [SPRINT-24B-APPROVAL.md](SPRINT-24B-APPROVAL.md), gồm hợp đồng, private Edge, nhánh/PR và merge sau hậu kiểm đạt. Không migration, không ghi dữ liệu nghiệp vụ Hosted, không email/scheduler hoặc APK.
+Lead đã duyệt [SPRINT-24B-APPROVAL.md](SPRINT-24B-APPROVAL.md). Hosted Test private Edge v6 JWT bật đã đạt ở commit mã triển khai `0d8aaecdd8ad6ee134a7ccc2f583cb622b47aa9e`. Gemini trả 3/3 ảnh ký tải được sau một lỗi tạm thời 503. Journal 21 và snapshot nghiệp vụ trước/sau khớp. Matrix 56 route và 122 kiểm tra Edge đạt. Merge theo yêu cầu phát hành của Lead sau các kiểm tra trên. Điểm mở QA dự kiến `http://localhost:3000` và Expo Go `exp://192.168.1.2:8084` trên cùng Wi-Fi. Không migration, không ghi dữ liệu nghiệp vụ Hosted, không email/scheduler hoặc APK.
 
 ## Sprint 24 · Final Defense Hotfix · Chờ duyệt merge
 
