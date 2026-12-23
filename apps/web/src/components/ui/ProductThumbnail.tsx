@@ -8,7 +8,7 @@ type ProductThumbnailProps = {
 
 export default function ProductThumbnail({ name, thumbnailUrl, initialClassName = 'text-5xl' }: ProductThumbnailProps) {
   return (
-    <>
+    <span className="relative flex h-full w-full items-center justify-center overflow-hidden">
       <span className={`${initialClassName} font-black text-indigo-200 select-none`} aria-hidden="true">
         {name.charAt(0)}
       </span>
@@ -24,6 +24,6 @@ export default function ProductThumbnail({ name, thumbnailUrl, initialClassName 
           onError={event => { event.currentTarget.style.display = 'none'; }}
         />
       )}
-    </>
+    </span>
   );
 }

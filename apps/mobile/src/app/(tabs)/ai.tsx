@@ -259,7 +259,7 @@ export default function AiShoppingScreen() {
                             <ProductVisual
                               productId={p.id}
                               categoryId={full?.category_id ?? 'cat-01'}
-                              thumbnailUrl={full?.thumbnail_url}
+                              thumbnailUrl={p.thumbnail_url === undefined ? full?.thumbnail_url : p.thumbnail_url}
                               size={42}
                               iconSize={20}
                               borderRadius={Radius.md}

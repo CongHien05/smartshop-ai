@@ -222,6 +222,7 @@ export interface AiProduct {
   currency: string;
   in_stock: boolean;
   product_path: string;
+  thumbnail_url?: string | null;
 }
 
 export interface AiAnswer {

@@ -85,6 +85,33 @@ export function extractProjectRef(
   throw new Error("Missing or invalid Supabase project reference.");
 }
 
+function createPublicImageSigner(
+  pool: Parameters<typeof withActorTransaction>[0],
+  storage?: StorageAdapter,
+) {
+  return (storage
+    ? async (productId: string, imageId: string) => {
+      const [row] = await withActorTransaction(
+        pool,
+        guestActor,
+        (sql) =>
+          sql<{ path: string | null }[]>`
+          select app.resolve_public_product_image_path(
+            ${productId}::uuid,
+            ${imageId}::uuid
+          ) as path
+        `,
+      );
+      if (!row?.path) throw new ApiError("MEDIA_UNAVAILABLE");
+      const signed = await storage.createSignedDownload(
+        row.path,
+        SIGNED_DOWNLOAD_TTL_SECONDS,
+      );
+      return signed.url;
+    }
+    : undefined);
+}
+
 export function createPublicGateway(
   {
     pool,
@@ -107,27 +134,7 @@ export function createPublicGateway(
   },
 ) {
   const effectiveSignImage = signImage ??
-    (storage
-      ? async (productId: string, imageId: string) => {
-        const [row] = await withActorTransaction(
-          pool,
-          guestActor,
-          (sql) =>
-            sql<{ path: string | null }[]>`
-          select app.resolve_public_product_image_path(
-            ${productId}::uuid,
-            ${imageId}::uuid
-          ) as path
-        `,
-        );
-        if (!row?.path) throw new ApiError("MEDIA_UNAVAILABLE");
-        const signed = await storage.createSignedDownload(
-          row.path,
-          SIGNED_DOWNLOAD_TTL_SECONDS,
-        );
-        return signed.url;
-      }
-      : undefined);
+    createPublicImageSigner(pool, storage);
 
   return createRouter({
     surface: "public",
@@ -295,6 +302,7 @@ export function createPrivateGateway(
       ...createAiChatHandlers({
         pool,
         aiProvider,
+        signImage: createPublicImageSigner(pool, storage),
         quota,
         timeoutMs: aiTimeoutMs,
         now,

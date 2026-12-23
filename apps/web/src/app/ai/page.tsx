@@ -9,7 +9,7 @@ import { useToast } from '@/components/ui/Toast';
 import ProductThumbnail from '@/components/ui/ProductThumbnail';
 import { webApi } from '@/lib/api/client';
 import { formatVND } from '@/lib/utils';
-import type { AiAnswer, AiProduct, Page, ProductCard } from '@/lib/types';
+import type { AiAnswer, AiProduct } from '@/lib/types';
 import RecommendedProducts from '@/components/video/RecommendedProducts';
 import { toggleComparisonProduct } from '@/lib/recommendation-demo-engine';
 import { getEvidenceForProduct, formatTimestampMmSs } from '@/lib/v3-fixtures';
@@ -37,26 +37,9 @@ export default function AiPage() {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
-  const [catalogThumbMap, setCatalogThumbMap] = useState<Record<string, string | null>>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { addToast: showToast } = useToast();
-
-  // Fetch public catalog thumbnails once to enrich AiProduct cards (POST /ai/chat omits thumbnail_url)
-  useEffect(() => {
-    let active = true;
-    void webApi.request<Page<ProductCard>>('/products?limit=100').then((res) => {
-      if (!active || !res.ok) return;
-      const map: Record<string, string | null> = {};
-      for (const item of res.data.items) {
-        map[item.id] = item.thumbnail_url ?? null;
-      }
-      setCatalogThumbMap(map);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -303,7 +286,7 @@ export default function AiPage() {
                                     <AiProductCard
                                       key={p.id}
                                       product={p}
-                                      thumbnailUrl={catalogThumbMap[p.id] ?? null}
+                                      thumbnailUrl={p.thumbnail_url ?? null}
                                     />
                                   ))}
                                 </div>

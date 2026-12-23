@@ -2,6 +2,10 @@
   "version": "1.0",
   "id": "10000000-0000-4000-8000-000000000001",
   "samples": {
+    "OwnSellerApplication": { "application": null },
+    "AdminDashboard": { "users": 0, "sellers": 0, "shops": 0, "products": 0, "videos": 0, "orders": 0, "pending_applications": 0, "revenue": { "gross": "0", "undated_count": 0, "undated_gross": "0", "daily": [], "monthly": [] } },
+    "SellerAnalytics": { "revenue": { "gross": "0", "undated_count": 0, "undated_gross": "0", "daily": [], "monthly": [] }, "orders": 0, "statuses": { "pending": 0, "confirmed": 0, "shipping": 0, "delivered": 0, "cancelled": 0 }, "videos": 0, "stock": { "products": 0, "units": 0, "out_of_stock": 0, "low_stock": 0 }, "best_sellers": [] },
+    "SuspendedAccount": { "id": "10000000-0000-4000-8000-000000000001", "suspended_at": "2026-01-01T00:00:00Z" },
     "PublicReviewPage": {"items":[],"next_cursor":null,"summary":{"count":0,"average_rating":null}},
     "Review": {"id":"10000000-0000-4000-8000-000000000001","stars":5,"body":"Mẫu","created_at":"2026-01-01T00:00:00Z"},
     "AdminReviewPage": {"items":[],"next_cursor":null},
@@ -299,9 +303,19 @@
       "next_cursor": null
     },
     "AiAnswer": {
-      "status": "no_match",
-      "message": "Chưa có sản phẩm phù hợp.",
-      "products": []
+      "status": "answered",
+      "message": "Có sản phẩm phù hợp.",
+      "products": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "name": "Sản phẩm mẫu",
+          "price_amount": "125000",
+          "currency": "VND",
+          "in_stock": true,
+          "product_path": "/products/10000000-0000-4000-8000-000000000001",
+          "thumbnail_url": null
+        }
+      ]
     },
     "ApplicationPage": {
       "items": [
@@ -383,6 +397,7 @@
         }
       }
     },
+    { "method": "GET", "path": "/seller-applications", "access": "C", "status": 200, "sample": "OwnSellerApplication" },
     {
       "method": "POST",
       "path": "/seller-applications",
@@ -737,6 +752,18 @@
       "status": 200,
       "sample": "AdminUserPage"
     },
+    { "method": "GET", "path": "/admin/dashboard", "access": "A", "status": 200, "sample": "AdminDashboard" },
+    { "method": "GET", "path": "/seller/analytics", "access": "S", "status": 200, "sample": "SellerAnalytics" },
+    { "method": "GET", "path": "/admin/management/users", "access": "A", "status": 200, "sample": "EmptyPage", "request": { "query": "limit=10&q=demo&role=customer" } },
+    { "method": "GET", "path": "/admin/management/shops", "access": "A", "status": 200, "sample": "EmptyPage" },
+    { "method": "GET", "path": "/admin/management/applications", "access": "A", "status": 200, "sample": "EmptyPage", "request": { "query": "status=rejected" } },
+    { "method": "GET", "path": "/admin/management/orders", "access": "A", "status": 200, "sample": "EmptyPage" },
+    { "method": "GET", "path": "/admin/management/products", "access": "A", "status": 200, "sample": "EmptyPage" },
+    { "method": "GET", "path": "/admin/management/videos", "access": "A", "status": 200, "sample": "EmptyPage" },
+    { "method": "GET", "path": "/admin/management/reviews", "access": "A", "status": 200, "sample": "EmptyPage" },
+    { "method": "GET", "path": "/admin/management/audit", "access": "A", "status": 200, "sample": "EmptyPage" },
+    { "method": "GET", "path": "/admin/management/orders/{id}", "access": "A", "status": 200, "sample": "BuyerOrder" },
+    { "method": "PATCH", "path": "/admin/management/users/{id}/suspension", "access": "A", "status": 200, "sample": "SuspendedAccount", "request": { "body": { "suspended": true } } },
     {
       "method": "PATCH",
       "path": "/admin/content/{id}/visibility",
