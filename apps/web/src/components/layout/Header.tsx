@@ -174,7 +174,7 @@ function UserMenu() {
                 <Link href="/don-hang" className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" onClick={() => setOpen(false)}>Đơn hàng của tôi</Link>
               )}
               {isSeller && (
-                <Link href="/seller" className="flex items-center gap-2 px-4 py-2 text-sm text-indigo-600 font-medium hover:bg-indigo-50" onClick={() => setOpen(false)}>Cổng Seller</Link>
+                <Link href="/seller" className="flex items-center gap-2 px-4 py-2 text-sm text-indigo-600 font-medium hover:bg-indigo-50" onClick={() => setOpen(false)}>Trung tâm người bán</Link>
               )}
               {isAdmin && (
                 <Link href="/admin" className="flex items-center gap-2 px-4 py-2 text-sm text-purple-600 font-medium hover:bg-purple-50" onClick={() => setOpen(false)}>Quản trị</Link>
@@ -204,15 +204,15 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
       <div className="max-w-7xl mx-auto px-4 py-4 space-y-1">
         <Link href="/san-pham" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Sản phẩm</Link>
         <Link href="/video" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>
-          <VideoIcon /> Video Shopping
+          <VideoIcon /> Mua sắm qua video
         </Link>
         <Link href="/ai" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-indigo-700 hover:bg-indigo-50" onClick={onClose}>
-          <SparkleIcon /> AI Shopping
+          <SparkleIcon /> Trợ lý mua sắm AI
         </Link>
         <Link href="/so-sanh" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>So sánh sản phẩm</Link>
-        <Link href="/intent-pilot" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>IntentPilot (Lập kế hoạch)</Link>
-        <Link href="/ngan-sach" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Ngân sách (Budget Guardian)</Link>
-        <Link href="/ai-lab" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>AI Evaluation Lab</Link>
+        <Link href="/intent-pilot" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Lập kế hoạch mua sắm</Link>
+        <Link href="/ngan-sach" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Quản lý ngân sách</Link>
+        <Link href="/ai-lab" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Phòng thí nghiệm AI</Link>
         <div className="border-t border-slate-100 pt-2 mt-2 space-y-1">
           <Link href="/gio-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Giỏ hàng</Link>
           <Link href="/don-hang" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={onClose}>Đơn hàng</Link>
@@ -246,9 +246,9 @@ function ToolsMenu() {
 
   const items = [
     { href: '/so-sanh', label: 'So sánh sản phẩm' },
-    { href: '/intent-pilot', label: 'IntentPilot' },
-    { href: '/ngan-sach', label: 'Ngân sách thông minh' },
-    { href: '/ai-lab', label: 'AI Evaluation Lab' },
+    { href: '/intent-pilot', label: 'Lập kế hoạch mua sắm' },
+    { href: '/ngan-sach', label: 'Quản lý ngân sách' },
+    { href: '/ai-lab', label: 'Phòng thí nghiệm AI' },
   ];
   const active = items.some((item) => pathname.startsWith(item.href));
 
@@ -327,7 +327,7 @@ export default function Header() {
     <>
       {DEMO_MODE && (
         <div className="demo-banner" role="status">
-          ✨ Chế độ Demo — Dữ liệu mô phỏng · SmartShop AI
+          ✨ Chế độ thử nghiệm — Dữ liệu mô phỏng · SmartShop AI
         </div>
       )}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">

@@ -1,5 +1,6 @@
 "use client";
 
+import { displayCatalogLabel } from '../../../../shared/defense-catalog';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Header from '@/components/layout/Header';
@@ -10,7 +11,7 @@ import { formatVND } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
 import ProductThumbnail from '@/components/ui/ProductThumbnail';
-import type { Cart, CartItem } from '@/lib/types';
+import type { Cart, CartItem, ProductDetail, ShopDetail } from '@/lib/types';
 
 
 
@@ -90,39 +91,20 @@ export default function CartPage() {
               return (
                 <div key={shopId} className={`rounded-2xl border bg-white overflow-hidden transition ${isSelected ? 'border-indigo-300 ring-2 ring-indigo-100' : 'border-slate-100'}`}>
                   {/* Shop header */}
-                  <div className="flex items-center gap-3 px-5 py-3.5 border-b border-slate-100 bg-slate-50">
-                    <input
-                      type="radio"
-                      id={`shop-${shopId}`}
-                      name="checkout-shop"
-                      checked={isSelected}
-                      onChange={() => setSelectedShopId(shopId)}
-                      className="accent-indigo-600"
-                      aria-label={`Chọn shop ${shopId} để thanh toán`}
-                    />
-                    <label htmlFor={`shop-${shopId}`} className="flex items-center gap-2 cursor-pointer">
-                      <span className="w-7 h-7 rounded-lg bg-indigo-100 flex items-center justify-center text-xs font-black text-indigo-600" aria-hidden="true">{shopId.charAt(0)}</span>
-                      <span className="text-sm font-bold text-slate-900">{shopId}</span>
-                    </label>
-                    {isSelected && <span className="ml-auto text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">Đã chọn thanh toán</span>}
-                  </div>
+                  <CartShopHeader shopId={shopId} isSelected={isSelected} onSelect={() => setSelectedShopId(shopId)} />
 
                   {/* Items */}
                   <div className="divide-y divide-slate-100">
                     {items.map(item => (
                       <div key={item.id} className="flex gap-4 px-5 py-4">
                         <div className="w-16 h-16 rounded-xl overflow-hidden bg-gradient-to-br from-indigo-50 to-slate-100 flex items-center justify-center shrink-0">
-                          <ProductThumbnail
-                            name={item.product?.name ?? item.product_id}
-                            thumbnailUrl={item.product?.thumbnail_url ?? null}
-                            initialClassName="text-2xl font-black text-indigo-200"
-                          />
+                          <CartThumbnail item={item} />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <Link href={`/san-pham/${item.product_id}`} className="text-sm font-semibold text-slate-900 hover:text-indigo-700 transition line-clamp-2">
-                                {item.product?.name ?? item.product_id}
+                                {item.product?.name ?? 'Sản phẩm không còn khả dụng'}
                               </Link>
                               {item.availability !== 'available' && (
                                 <span className="mt-1 inline-block text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-full">{availabilityLabel[item.availability]}</span>
@@ -197,12 +179,53 @@ export default function CartPage() {
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" /></svg>
               </Link>
 
-              <p className="text-xs text-slate-400 text-center italic">Demo — Thanh toán được mô phỏng</p>
+              <p className="text-xs text-slate-400 text-center italic">Thanh toán thử nghiệm</p>
             </div>
           </div>
         </div>
       </main>
       <Footer />
     </div>
+  );
+}
+
+function CartShopHeader({ shopId, isSelected, onSelect }: {
+  shopId: string;
+  isSelected: boolean;
+  onSelect: () => void;
+}) {
+  const { data } = useBusinessQuery<ShopDetail>(`/shops/${encodeURIComponent(shopId)}?limit=1`);
+  const shopName = displayCatalogLabel(data?.shop.name.trim() || 'Cửa hàng');
+  return (
+    <div className="flex items-center gap-3 px-5 py-3.5 border-b border-slate-100 bg-slate-50">
+      <input
+        type="radio"
+        id={`shop-${shopId}`}
+        name="checkout-shop"
+        checked={isSelected}
+        onChange={onSelect}
+        className="accent-indigo-600"
+        aria-label={`Chọn ${shopName} để thanh toán`}
+      />
+      <label htmlFor={`shop-${shopId}`} className="flex items-center gap-2 cursor-pointer">
+        <span className="w-7 h-7 rounded-lg bg-indigo-100 flex items-center justify-center text-xs font-black text-indigo-600" aria-hidden="true">{shopName.charAt(0).toUpperCase()}</span>
+        <span className="text-sm font-bold text-slate-900">{shopName}</span>
+      </label>
+      {isSelected && <span className="ml-auto text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">Đã chọn thanh toán</span>}
+    </div>
+  );
+}
+
+function CartThumbnail({ item }: { item: CartItem }) {
+  const product = item.product;
+  const { data } = useBusinessQuery<ProductDetail>(
+    product && !product.thumbnail_url ? `/products/${encodeURIComponent(product.id)}` : null,
+  );
+  return (
+    <ProductThumbnail
+      name={product?.name ?? 'Sản phẩm không còn khả dụng'}
+      thumbnailUrl={product?.thumbnail_url ?? data?.thumbnail_url ?? null}
+      initialClassName="text-2xl font-black text-indigo-200"
+    />
   );
 }

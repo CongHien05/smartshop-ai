@@ -308,6 +308,20 @@ const registry = {
   },
   "GET /admin/users": { access: "A", status: 200, page: true },
   "GET /admin/dashboard": { access: "A", status: 200 },
+  "POST /admin/categories": {
+    access: "A",
+    status: 201,
+    body: {
+      required: {
+        name: (value) =>
+          typeof value === "string" && text(value) &&
+          value.trim().length <= 100,
+        slug: (value) =>
+          typeof value === "string" && value.length <= 100 &&
+          /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value),
+      },
+    },
+  },
   "GET /seller/analytics": { access: "S", status: 200 },
   "GET /admin/management/users": managementPage,
   "GET /admin/management/shops": managementPage,

@@ -95,6 +95,7 @@ const APPROVED_ROUTES: readonly RouteDefinition[] = [
   { key: 'PATCH /admin/reviews/{id}/visibility', method: 'PATCH', pattern: new RegExp('^/admin/reviews/' + SEG + '/visibility$'), surface: 'private' },
   { key: 'GET /admin/orders', method: 'GET', pattern: /^\/admin\/orders$/, surface: 'private' },
   { key: 'GET /admin/dashboard', method: 'GET', pattern: /^\/admin\/dashboard$/, surface: 'private' },
+  { key: 'POST /admin/categories', method: 'POST', pattern: /^\/admin\/categories$/, surface: 'private' },
   { key: 'GET /seller/analytics', method: 'GET', pattern: /^\/seller\/analytics$/, surface: 'private' },
   { key: 'GET /admin/management/users', method: 'GET', pattern: /^\/admin\/management\/users$/, surface: 'private' },
   { key: 'GET /admin/management/shops', method: 'GET', pattern: /^\/admin\/management\/shops$/, surface: 'private' },

@@ -5,21 +5,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
-import { MOCK_CATEGORIES } from '@/lib/mocks';
+import { useShoppingCatalog } from '@/lib/api/use-shopping-catalog';
+import { planShopping, SHOPPING_MISSIONS } from '../../../../shared/shopping-tools';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 import { formatVND } from '@/lib/utils';
-import { planShoppingMission } from '@/lib/intent-pilot';
 import {
   REQUIREMENT_OPTIONS,
   setComparisonProductIds,
 } from '@/lib/recommendation-demo-engine';
-import { formatTimestampMmSs } from '@/lib/v3-fixtures';
 import { useToast } from '@/components/ui/Toast';
 
-const PRESET_MISSIONS = [
-  'Tôi có 2 triệu đồng, muốn mua tai nghe, webcam và đèn phục vụ học online.',
-  'Tôi có 1 triệu đồng, cần tai nghe, đèn bàn và loa phục vụ học tập.',
-  'Ngân sách 900k cho set chạy bộ: giày thể thao và quần jogger.',
-];
+const PRESET_MISSIONS = SHOPPING_MISSIONS;
 
 export default function IntentPilotPage() {
   const router = useRouter();
@@ -28,19 +24,20 @@ export default function IntentPilotPage() {
   const [missionText, setMissionText] = useState(PRESET_MISSIONS[0]);
   const [budgetOverride, setBudgetOverride] = useState<string>('');
   const [requiredCats, setRequiredCats] = useState<string[]>([]);
-  const [mustHave, setMustHave] = useState<string[]>(['work_study']);
-  const [optionalReqs, setOptionalReqs] = useState<string[]>(['lightweight']);
+  const [mustHave, setMustHave] = useState<string[]>([]);
+  const catalog = useShoppingCatalog();
 
   const plan = useMemo(() => {
     const budgetNum = Number(budgetOverride.replace(/[^\d]/g, ''));
-    return planShoppingMission({
-      missionText,
-      budgetVnd: budgetNum > 0 ? budgetNum : null,
-      requiredCategoryIds: requiredCats,
-      mustHaveRequirements: mustHave,
-      optionalRequirements: optionalReqs,
-    });
-  }, [missionText, budgetOverride, requiredCats, mustHave, optionalReqs]);
+    const categories = new Map((catalog.data?.categories ?? []).map(c => [c.id,c.name]));
+    const result = planShopping({ text: missionText, budget: budgetNum > 0 ? budgetNum : null,
+      products: catalog.data?.products ?? [], shops: catalog.data?.shops ?? new Map(),
+      categoryIds: requiredCats, categoryNames: categories, requirements: mustHave });
+    return { ...result, parsedBudgetVnd: result.budgetVnd, totalEstimatedVnd: result.totalVnd,
+      selectedItems: result.selected.map(product => ({product,
+        categoryName: categories.get(product.category_id) ?? 'Chưa có thông tin',
+        shopName: catalog.data?.shops.get(product.shop_id) ?? 'Cửa hàng'})) };
+  }, [missionText, budgetOverride, requiredCats, mustHave, catalog.data]);
 
   const toggle = (list: string[], setList: (v: string[]) => void, id: string) => {
     setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -65,13 +62,13 @@ export default function IntentPilotPage() {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
-              IntentPilot — Mission-Driven Shopping
+              Lập kế hoạch mua sắm
             </p>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-              Trợ lý Lập Kế hoạch Mua sắm theo Mục tiêu
+              Lập kế hoạch mua sắm theo mục tiêu
             </h1>
             <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-              Mô tả nhiệm vụ mua sắm của bạn. IntentPilot đối chiếu trực tiếp với Catalog hiện có, bằng chứng TrustLens và quy tắc 1 Seller / 1 Checkout (không tự động thanh toán).
+              Nhận diện mặt hàng trong danh mục thật, tính tổng và nhóm theo cửa hàng. Bạn tự quyết định khi thanh toán.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -85,7 +82,7 @@ export default function IntentPilotPage() {
               href="/ngan-sach"
               className="px-3.5 py-2 rounded-xl bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-700 transition"
             >
-              Budget Guardian
+              Quản lý ngân sách
             </Link>
           </div>
         </div>
@@ -140,7 +137,7 @@ export default function IntentPilotPage() {
             <div>
               <p className="text-xs font-bold text-slate-700 mb-1.5">Danh mục yêu cầu</p>
               <div className="flex flex-wrap gap-1.5">
-                {MOCK_CATEGORIES.map((cat) => {
+                {(catalog.data?.categories ?? []).map((cat) => {
                   const active = requiredCats.includes(cat.id);
                   return (
                     <button
@@ -161,7 +158,7 @@ export default function IntentPilotPage() {
             </div>
 
             <div>
-              <p className="text-xs font-bold text-slate-700 mb-1.5">Thuộc tính bắt buộc / ưu tiên</p>
+              <p className="text-xs font-bold text-slate-700 mb-1.5">Tiêu chí cần kiểm tra</p>
               <div className="flex flex-wrap gap-1.5">
                 {REQUIREMENT_OPTIONS.map((opt) => {
                   const active = mustHave.includes(opt.id);
@@ -185,11 +182,13 @@ export default function IntentPilotPage() {
           </div>
         </section>
 
+        {catalog.loading && <p role="status">Đang tải danh mục sản phẩm…</p>}
+        {catalog.error && <p role="alert">{catalog.error}</p>}
         {/* Unfulfilled / Missing-Data Warnings */}
-        {plan.unfulfilledNeeds.length > 0 && (
+        {catalog.data && plan.unfulfilledNeeds.length > 0 && (
           <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5 space-y-2">
             <p className="text-xs font-bold uppercase text-amber-900">
-              Cảnh báo thiếu dữ liệu / mặt hàng trong Catalog
+              Cảnh báo nhu cầu chưa đáp ứng
             </p>
             <ul className="text-xs text-amber-900 space-y-1 list-disc pl-4">
               {plan.unfulfilledNeeds.map((w, idx) => (
@@ -202,11 +201,11 @@ export default function IntentPilotPage() {
         {/* Mission Summary & Trade-offs */}
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2">
-            <p className="text-xs font-bold uppercase text-slate-500">Tổng dự kiến (Demo)</p>
+            <p className="text-xs font-bold uppercase text-slate-500">Tổng dự kiến</p>
             <p className="text-2xl font-black text-indigo-600">
               {formatVND(String(plan.totalEstimatedVnd))}
             </p>
-            {plan.parsedBudgetVnd !== null && (
+            {plan.parsedBudgetVnd !== null && plan.withinBudget !== null && (
               <p
                 className={`text-xs font-semibold ${
                   plan.withinBudget ? 'text-emerald-600' : 'text-rose-600'
@@ -230,7 +229,7 @@ export default function IntentPilotPage() {
 
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2">
             <p className="text-xs font-bold uppercase text-indigo-600">
-              Phân tích đánh đổi (Trade-offs) & Quy tắc Seller
+              Đánh đổi và quy tắc mỗi cửa hàng một đơn
             </p>
             <ul className="text-xs text-slate-700 space-y-1.5 list-disc pl-4">
               {plan.tradeOffs.map((t, i) => (
@@ -243,7 +242,7 @@ export default function IntentPilotPage() {
         {/* Grounded Product Plan */}
         <section className="space-y-4">
           <h2 className="text-lg font-bold text-slate-900">
-            Phương án đề xuất từ Catalog thực ({plan.selectedItems.length} sản phẩm)
+            Phương án đề xuất từ danh mục ({plan.selectedItems.length} sản phẩm)
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {plan.selectedItems.map((item) => (
@@ -256,6 +255,9 @@ export default function IntentPilotPage() {
                     <span>{item.categoryName}</span>
                     <span className="font-medium text-slate-700">{item.shopName}</span>
                   </div>
+                  <div className="w-20 h-20 rounded-lg overflow-hidden bg-slate-100">
+                    <ProductThumbnail name={item.product.name} thumbnailUrl={item.product.thumbnail_url} />
+                  </div>
                   <Link
                     href={`/san-pham/${item.product.id}`}
                     className="block text-base font-bold text-slate-900 hover:text-indigo-600"
@@ -266,43 +268,7 @@ export default function IntentPilotPage() {
                     {formatVND(item.product.price_amount)}
                   </p>
 
-                  {item.missingDataWarnings.length > 0 && (
-                    <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-2.5 py-1.5">
-                      Lưu ý thiếu dữ liệu: {item.missingDataWarnings.join(', ')}.
-                    </p>
-                  )}
-
-                  {item.trustLensClaims.length > 0 && (
-                    <div className="space-y-1 pt-1">
-                      <p className="text-[10px] font-bold uppercase text-slate-500">
-                        Video bằng chứng TrustLens
-                      </p>
-                      {item.trustLensClaims.slice(0, 2).map((c) => (
-                        <Link
-                          key={c.id}
-                          href={`/video/${c.videoId}?t=${c.timestampSeconds}`}
-                          className="block text-[11px] p-2 rounded-lg bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 transition"
-                        >
-                          <span className="font-mono font-bold mr-1">
-                            {formatTimestampMmSs(c.timestampSeconds)}
-                          </span>
-                          {c.claimText}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-
-                  {item.alternativeProduct && (
-                    <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600">
-                      <span className="font-semibold">Thay thế giá thấp hơn: </span>
-                      <Link
-                        href={`/san-pham/${item.alternativeProduct.id}`}
-                        className="text-indigo-600 font-semibold hover:underline"
-                      >
-                        {item.alternativeProduct.name} ({formatVND(item.alternativeProduct.price_amount)})
-                      </Link>
-                    </div>
-                  )}
+                  <p className="text-[11px] text-slate-500">Chưa có bằng chứng kiểm chứng.</p>
                 </div>
 
                 <Link
@@ -320,10 +286,10 @@ export default function IntentPilotPage() {
         {plan.sellerGroups.length > 0 && (
           <section className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
             <h2 className="text-base font-bold text-slate-900">
-              Nhóm đơn Checkout theo từng Seller ({plan.sellerGroups.length} Seller)
+              Nhóm đơn theo cửa hàng ({plan.sellerGroups.length} cửa hàng)
             </h2>
             <p className="text-xs text-slate-500">
-              Hệ thống không tự động mua hay thanh toán. Nếu đặt mua toàn bộ kế hoạch, bạn sẽ tạo đơn riêng cho từng Seller bên dưới.
+              Hệ thống không tự động mua hay thanh toán. Nếu đặt mua toàn bộ kế hoạch, bạn sẽ tạo đơn riêng cho từng cửa hàng bên dưới.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {plan.sellerGroups.map((g) => (

@@ -497,7 +497,7 @@ export function ProductCardView({
           ) : catalogVerified ? (
             <View style={[styles.evidenceCornerBadge, { borderColor: Palette.primaryLight, backgroundColor: 'rgba(238,242,255,0.95)' }]}>
               <Ionicons name="document-text-outline" size={11} color={Palette.primaryDark} />
-              <Text style={[styles.evidenceCornerText, { color: Palette.primaryDark }]}>Thông số Catalog</Text>
+              <Text style={[styles.evidenceCornerText, { color: Palette.primaryDark }]}>Thông số sản phẩm</Text>
             </View>
           ) : null}
 
@@ -629,7 +629,7 @@ export function DemoBanner() {
   return (
     <View style={styles.demoBanner}>
       <View style={styles.demoDot} />
-      <Text style={styles.demoBannerText}>Chưa cấu hình Backend · Dữ liệu danh mục mẫu</Text>
+      <Text style={styles.demoBannerText}>Chưa kết nối máy chủ · Dữ liệu danh mục mẫu</Text>
       <View style={styles.demoTagMini}>
         <Text style={styles.demoTagMiniText}>V6.1</Text>
       </View>

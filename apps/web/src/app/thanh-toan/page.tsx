@@ -142,7 +142,7 @@ function CheckoutContent({ ownerId }: { ownerId?: string }) {
         <h1 className="text-2xl font-black text-slate-900 mb-6">Thanh toán</h1>
 
         <div className="mb-5 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3">
-          <p className="text-xs font-semibold text-amber-700">🔧 Demo — Thanh toán không thực · Khóa idempotency: <code className="font-mono">{idempotencyKey.slice(0, 16)}…</code></p>
+          <p className="text-xs font-semibold text-amber-700">🔧 Thanh toán thử nghiệm · Mã chống lặp: <code className="font-mono">{idempotencyKey.slice(0, 16)}…</code></p>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">

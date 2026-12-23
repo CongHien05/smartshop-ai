@@ -153,7 +153,7 @@ export function MobileRoleGuard({
           <View style={{ gap: 10, marginTop: 10 }}>
             {canApplySeller && (
               <AppButton
-                title="Đăng ký mở Shop Seller"
+                title="Đăng ký mở gian hàng"
                 icon="ribbon-outline"
                 onPress={() => router.push('/seller/apply')}
               />

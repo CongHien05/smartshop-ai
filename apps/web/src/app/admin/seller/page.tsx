@@ -27,7 +27,7 @@ export default function AdminApplicationsPage() {
   }
 
   return (
-    <ManagementDirectory<Application> title="Đăng ký Seller" kind="applications" searchLabel="Tên người nộp, mã tài khoản hoặc mã đơn"
+    <ManagementDirectory<Application> title="Đăng ký người bán" kind="applications" searchLabel="Tên người nộp, mã tài khoản hoặc mã đơn"
       filters={[{ key: 'status', label: 'Trạng thái', options: statuses }]}
       columns={[
         { label: 'Người nộp', render: row => <strong>{row.applicant_name || 'Chưa đặt tên'}</strong> },

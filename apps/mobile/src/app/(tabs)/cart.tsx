@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { displayCatalogLabel } from '../../../../shared/defense-catalog';
 import {
   View,
   Text,
@@ -7,10 +8,11 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
-import { MOCK_SHOPS } from '@/lib/mocks/catalog';
+import { apiRequest } from '@/lib/api/client';
+import type { CartItem, ProductDetail, Shop } from '@/lib/types';
 import { useAppStore } from '@/features/store/app-store';
 import { calculateCartSummary, groupCartItemsBySeller } from '@/lib/commerce/cart-logic';
 import { formatVND } from '@/lib/utils';
@@ -24,7 +26,6 @@ export default function CartScreen() {
     () =>
       groupCartItemsBySeller(cartItems).map((g) => ({
         shopId: g.shopId,
-        shopName: MOCK_SHOPS.find((s) => s.id === g.shopId)?.name ?? g.shopId,
         items: g.items,
         subtotal: g.subtotalVnd,
         itemQtyCount: g.totalQuantity,
@@ -66,7 +67,7 @@ export default function CartScreen() {
           <View style={styles.ruleStrip}>
             <Ionicons name="shield-checkmark-outline" size={14} color={Palette.primary} />
             <Text style={styles.ruleText}>
-              Quy tắc MVP: Mỗi đơn Checkout chỉ thanh toán cho 1 Seller để bảo toàn tồn kho.
+              Mỗi đơn thanh toán cho một cửa hàng để bảo toàn tồn kho.
             </Text>
           </View>
         </View>
@@ -97,7 +98,7 @@ export default function CartScreen() {
               />
             </View>
             <TouchableOpacity onPress={() => router.push('/research/budget')}>
-              <Text style={styles.budgetLink}>Quản lý trong Budget Guardian →</Text>
+              <Text style={styles.budgetLink}>Quản lý ngân sách →</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -106,7 +107,7 @@ export default function CartScreen() {
           <EmptyStateView
             icon="cart-outline"
             title="Giỏ hàng đang trống"
-            description="Khám phá sản phẩm qua Trang chủ hoặc Video Shopping để thêm vào giỏ."
+            description="Khám phá sản phẩm qua Trang chủ hoặc Mua sắm qua video để thêm vào giỏ."
             actionLabel="Mua sắm ngay"
             onAction={() => router.push('/(tabs)')}
           />
@@ -114,21 +115,8 @@ export default function CartScreen() {
           sellerGroups.map((group) => (
             <View key={group.shopId} style={[styles.shopCard, Shadows.card]}>
               <View style={styles.shopHeader}>
-                <TouchableOpacity
-                  onPress={() => router.push(`/shop/${group.shopId}`)}
-                  style={styles.shopTitleWrap}
-                >
-                  <View style={styles.shopMiniAvatar}>
-                    <Text style={styles.shopMiniAvatarText}>{group.shopName.charAt(0)}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.shopTitle} numberOfLines={1}>
-                      {group.shopName}
-                    </Text>
-                    <Text style={styles.shopSubCount}>{group.itemQtyCount} sản phẩm</Text>
-                  </View>
-                </TouchableOpacity>
-                <StatusBadge label="1 Seller / 1 Đơn" tone="indigo" />
+                <CartShopTitle shopId={group.shopId} quantity={group.itemQtyCount} />
+                <StatusBadge label="1 cửa hàng / 1 đơn" tone="indigo" />
               </View>
 
               <View style={{ gap: 12 }}>
@@ -137,14 +125,7 @@ export default function CartScreen() {
                     <TouchableOpacity
                       onPress={() => item.product && router.push(`/product/${item.product.id}`)}
                     >
-                      <ProductVisual
-                        productId={item.product_id}
-                        categoryId={item.product?.category_id ?? 'cat-01'}
-                        thumbnailUrl={item.product?.thumbnail_url}
-                        size={64}
-                        iconSize={28}
-                        borderRadius={Radius.lg}
-                      />
+                      <CartProductImage item={item} />
                     </TouchableOpacity>
 
                     <View style={{ flex: 1 }}>
@@ -226,6 +207,60 @@ export default function CartScreen() {
       </ScrollView>
     </SafeAreaView>
     </MobileRoleGuard>
+  );
+}
+
+function useFocusedCartDisplay<T>(path: string | null) {
+  const [response, setResponse] = useState<{ path: string; data: T }>();
+
+  useFocusEffect(useCallback(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    void apiRequest<T>(path, { signal: controller.signal }).then((result) => {
+      if (controller.signal.aborted) return;
+      setResponse(result.ok ? { path, data: result.data } : undefined);
+    });
+    return () => controller.abort();
+  }, [path]));
+
+  return response?.path === path ? response.data : undefined;
+}
+
+function CartShopTitle({ shopId, quantity }: { shopId: string; quantity: number }) {
+  const data = useFocusedCartDisplay<{ shop: Shop }>(`/shops/${encodeURIComponent(shopId)}?limit=1`);
+  const shopName = displayCatalogLabel(data?.shop.name.trim() || 'Cửa hàng');
+  return (
+    <TouchableOpacity
+      onPress={() => router.push(`/shop/${shopId}`)}
+      style={styles.shopTitleWrap}
+    >
+      <View style={styles.shopMiniAvatar}>
+        <Text style={styles.shopMiniAvatarText}>{shopName.charAt(0).toUpperCase()}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.shopTitle} numberOfLines={1}>
+          {shopName}
+        </Text>
+        <Text style={styles.shopSubCount}>{quantity} sản phẩm</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+function CartProductImage({ item }: { item: CartItem }) {
+  const product = item.product;
+  const detail = useFocusedCartDisplay<ProductDetail>(
+    product && !product.thumbnail_url ? `/products/${encodeURIComponent(product.id)}` : null,
+  );
+  return (
+    <ProductVisual
+      productId={item.product_id}
+      categoryId={product?.category_id ?? 'cat-01'}
+      thumbnailUrl={product?.thumbnail_url ?? detail?.thumbnail_url}
+      size={64}
+      iconSize={28}
+      borderRadius={Radius.lg}
+    />
   );
 }
 

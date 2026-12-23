@@ -30,6 +30,8 @@ export function createManagementHandlers(
           throw new ApiError("NOT_FOUND");
         case "22023":
           throw new ApiError("VALIDATION_ERROR");
+        case "P0C03":
+          throw new ApiError("CATEGORY_ALREADY_EXISTS");
         case "42501":
         case "42883":
           throw new ApiError("SERVICE_UNAVAILABLE");
@@ -66,6 +68,12 @@ export function createManagementHandlers(
   }
 
   return {
+    "POST /admin/categories": ({ actor, body, requestId }: HandlerInput) =>
+      run(actor, (sql) =>
+        sql<{ data: unknown }[]>`
+        select app.create_category(${body?.name as string}::text, ${body
+          ?.slug as string}::text, ${requestId}::uuid) as data
+      `),
     "GET /admin/dashboard": ({ actor }: HandlerInput) =>
       run(
         actor,

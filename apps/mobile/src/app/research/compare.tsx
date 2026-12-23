@@ -1,23 +1,69 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
+import { apiRequest, isRealModeConfigured } from '@/lib/api/client';
+import type { ProductDetail, Shop } from '@/lib/types';
+import { publicSpecs, sameProductType } from '../../../../shared/shopping-tools';
+import { displayCatalogLabel } from '../../../../shared/defense-catalog';
 import { analyzeMobileComparison } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
 import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 
 export default function MobileCompareScreen() {
-  const { savedCompareIds, toggleCompareProduct, budgetLimitVnd, addToCart, catalogProducts, cartItems } =
+  const { savedCompareIds, toggleCompareProduct, budgetLimitVnd, addToCart, catalogProducts, catalogCategories, cartItems } =
     useAppStore();
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
+  const configured = isRealModeConfigured();
+  const selectionKey = savedCompareIds.join(',');
+  const [details, setDetails] = useState<ProductDetail[]>([]);
+  const [shopNames, setShopNames] = useState(new Map<string, string>());
+  const [loadedSelection, setLoadedSelection] = useState('');
+  useFocusEffect(useCallback(() => {
+    if (!configured || !selectionKey) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    async function loadSelection() {
+      const results = await Promise.all(selectionKey.split(',').map(id =>
+        apiRequest<ProductDetail>(`/products/${encodeURIComponent(id)}`, { signal })
+      ));
+      if (signal.aborted) return;
+      const available = results.flatMap(result => result.ok ? [result.data] : []);
+      setDetails(available);
+      setLoadedSelection(selectionKey);
+      const shopIds = [...new Set(available.map(product => product.shop_id))];
+      const shops = await Promise.all(shopIds.map(id =>
+        apiRequest<{ shop: Shop }>(`/shops/${encodeURIComponent(id)}?limit=1`, { signal })
+      ));
+      if (!signal.aborted) {
+        setShopNames(new Map(shops.flatMap(result => result.ok
+          ? [[result.data.shop.id, displayCatalogLabel(result.data.shop.name)] as const] : [])));
+      }
+    }
+    void loadSelection();
+    return () => controller.abort();
+  }, [configured, selectionKey]));
+
+  const visibleProducts = useMemo(() => {
+    const products = new Map(catalogProducts.map(product => [product.id, product]));
+    for (const product of details) if (savedCompareIds.includes(product.id)) products.set(product.id, product);
+    return [...products.values()].sort((a, b) => Number(savedCompareIds.includes(b.id)) - Number(savedCompareIds.includes(a.id)));
+  }, [catalogProducts, details, savedCompareIds]);
   const analysis = useMemo(
-    () => analyzeMobileComparison(savedCompareIds, budgetLimitVnd, catalogProducts),
-    [savedCompareIds, budgetLimitVnd, catalogProducts]
+    () => analyzeMobileComparison(savedCompareIds, budgetLimitVnd, configured ? details : catalogProducts,
+      configured ? {
+        categoryNames: new Map(catalogCategories.map(category => [category.id, displayCatalogLabel(category.name)])),
+        shopNames,
+      } : undefined),
+    [savedCompareIds, budgetLimitVnd, configured, details, catalogProducts, catalogCategories, shopNames]
   );
+
+  const sameType = analysis.items.length === 1 || (analysis.items.length > 1 && analysis.items.every(item => sameProductType(analysis.items[0].product,item.product)));
+  const specKeys = [...new Set(analysis.items.flatMap(item => publicSpecs(item.product.attributes).map(spec => spec.key)))];
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -34,7 +80,7 @@ export default function MobileCompareScreen() {
         <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Chọn sản phẩm đối chiếu (2–4 món)</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingTop: 4 }}>
-            {catalogProducts.map((p) => {
+            {visibleProducts.map((p) => {
               const active = savedCompareIds.includes(p.id);
               return (
                 <TouchableOpacity
@@ -85,13 +131,20 @@ export default function MobileCompareScreen() {
         {/* Obsidian Decision Summary */}
         <View style={[styles.decisionBanner, Shadows.floating]}>
           <View style={styles.decisionOrb} />
-          <StatusBadge label="PHÂN TÍCH ĐỐI CHIẾU QUY TẮC (DEMO)" tone="indigo" icon="git-compare" />
-          <Text style={styles.decisionNote}>{analysis.note}</Text>
+          <StatusBadge label={configured ? "PHÂN TÍCH THEO TIÊU CHÍ" : "PHÂN TÍCH DỮ LIỆU MẪU"} tone="indigo" icon="git-compare" />
+          <Text style={styles.decisionNote}>
+            {configured && selectionKey && loadedSelection !== selectionKey
+              ? 'Đang tải sản phẩm đã chọn…'
+              : analysis.note}
+          </Text>
+          {configured && loadedSelection === selectionKey && analysis.items.length < savedCompareIds.length && (
+            <Text style={styles.decisionNote}>Một số sản phẩm đã chọn chưa tải được hoặc đã ngừng bán.</Text>
+          )}
           {(analysis.bestBudget || analysis.bestEvidence) && (
             <View style={styles.winnersRow}>
               {analysis.bestBudget && (
                 <View style={styles.winnerBox}>
-                  <Text style={styles.winnerLabel}>Giá tối ưu nhất</Text>
+                  <Text style={styles.winnerLabel}>Giá thấp nhất</Text>
                   <Text style={styles.winnerName} numberOfLines={1}>
                     {analysis.bestBudget.name}
                   </Text>
@@ -108,7 +161,7 @@ export default function MobileCompareScreen() {
                     {analysis.items.find((i) => i.product.id === analysis.bestEvidence?.id)?.breakdown
                       .visualSupportedCount
                       ? 'Video Xác Thực'
-                      : 'Thông số Catalog'}
+                      : 'Thông số sản phẩm'}
                   </Text>
                 </View>
               )}
@@ -119,7 +172,7 @@ export default function MobileCompareScreen() {
         {/* Horizontal Side-by-Side Comparison Matrix */}
         {analysis.items.length >= 2 && (
           <View style={[styles.card, Shadows.card]}>
-            <Text style={styles.cardTitle}>Bảng ma trận đối đầu trực diện</Text>
+            <Text style={styles.cardTitle}>Bảng so sánh sản phẩm</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
               <View style={styles.matrixWrap}>
                 {/* Row Headers */}
@@ -134,7 +187,7 @@ export default function MobileCompareScreen() {
                     <Text style={styles.matrixRowLabel}>Cửa hàng</Text>
                   </View>
                   <View style={styles.matrixCell}>
-                    <Text style={styles.matrixRowLabel}>TrustLens</Text>
+                    <Text style={styles.matrixRowLabel}>Kiểm chứng thông tin</Text>
                   </View>
                   <View style={styles.matrixCell}>
                     <Text style={styles.matrixRowLabel}>Tồn kho</Text>
@@ -172,8 +225,9 @@ export default function MobileCompareScreen() {
                             isBestEv && { color: Palette.evidenceText },
                           ]}
                         >
-                          {supCount}/{item.claims.length}{' '}
-                          {item.breakdown.visualSupportedCount > 0 ? 'video' : 'catalog'}
+                          {item.claims.length > 0
+                            ? `${supCount}/${item.claims.length} ${item.breakdown.visualSupportedCount > 0 ? 'video' : 'catalogue'}`
+                            : 'Chưa có dữ liệu'}
                         </Text>
                       </View>
                       <View style={styles.matrixCell}>
@@ -196,9 +250,6 @@ export default function MobileCompareScreen() {
 
         {/* Detailed Product Cards */}
         {analysis.items.map((item) => {
-          const evCount = item.claims.filter((c) => c.verificationStatus === 'supported').length;
-          const evPct = Math.min(100, evCount * 45);
-          const budgetPct = item.withinBudget === true ? 100 : item.withinBudget === false ? 30 : 70;
           return (
             <View key={item.product.id} style={[styles.card, Shadows.card]}>
               <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
@@ -226,20 +277,11 @@ export default function MobileCompareScreen() {
               </Text>
 
               <View style={{ gap: 6, marginTop: 4 }}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.barLabel}>Hợp ngân sách</Text>
-                  <Text style={styles.barLabel}>{budgetPct}%</Text>
-                </View>
-                <View style={styles.barBg}>
-                  <View style={[styles.barFg, { width: `${budgetPct}%`, backgroundColor: Palette.emerald }]} />
-                </View>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.barLabel}>Bằng chứng TrustLens</Text>
-                  <Text style={styles.barLabel}>{evPct}%</Text>
-                </View>
-                <View style={styles.barBg}>
-                  <View style={[styles.barFg, { width: `${evPct}%`, backgroundColor: Palette.primary }]} />
-                </View>
+                <Text style={styles.meta}>{sameType ? 'Thông số công bố' : 'Khác loại sản phẩm; đối chiếu giá, kho và ngân sách.'}</Text>
+                {sameType && (specKeys.length ? specKeys.map(key => (
+                  <Text key={key} style={styles.meta}>{key}: {publicSpecs(item.product.attributes).find(spec => spec.key === key)?.value ?? 'Chưa có thông tin'}</Text>
+                )) : <Text style={styles.meta}>Chưa có thông tin</Text>)}
+                {configured && <Text style={styles.meta}>Chưa có bằng chứng kiểm chứng</Text>}
               </View>
 
               {item.missing.length > 0 && (

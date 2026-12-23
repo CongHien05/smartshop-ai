@@ -155,7 +155,7 @@ export default function VideoFeedScreen() {
           <EmptyStateView
             icon="videocam-off-outline"
             title="Hiện chưa có video công khai"
-            description="Seller đang ẩn hoặc chưa phát hành video trong phiên này."
+            description="Người bán đang ẩn hoặc chưa phát hành video."
             actionLabel="Về Trang chủ"
             onAction={() => router.push('/(tabs)')}
           />

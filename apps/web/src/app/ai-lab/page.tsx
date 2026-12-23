@@ -16,7 +16,7 @@ export default function AiLabPage() {
               {lab.version}
             </p>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
-              Phòng thí nghiệm gợi ý
+              Phòng thí nghiệm AI
             </h1>
             <p className="text-slate-600">{lab.dataset} · {lab.license}</p>
           </div>

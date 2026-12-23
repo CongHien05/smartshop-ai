@@ -3,6 +3,7 @@ import { Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, T
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { AppButton } from '@/components/ui/MobileUI';
+import { displayCatalogLabel } from '../../../../shared/defense-catalog';
 import { useAppStore } from '@/features/store/app-store';
 import { uploadProductImage, prepareProductImage, type NewProductImage } from '@/lib/commerce/product-images';
 import type { SellerProduct } from '@/lib/types';
@@ -137,7 +138,7 @@ export function SellerProductEditor({ product, onClose, onSaved }: Props) {
                 {catalogCategories.map(item => (
                   <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityState={{ selected: category === item.id }}
                     style={[styles.chip, category === item.id && styles.selected]} onPress={() => setCategory(item.id)}>
-                    <Text style={{ color: category === item.id ? Palette.white : Palette.text }}>{item.name}</Text>
+                    <Text style={{ color: category === item.id ? Palette.white : Palette.text }}>{displayCatalogLabel(item.name)}</Text>
                   </TouchableOpacity>
                 ))}
               </View>

@@ -6,6 +6,7 @@ const errors = {
   NOT_FOUND: [404, "Không tìm thấy tài nguyên."],
   APPLICATION_PENDING: [409, "Đã có yêu cầu đang chờ duyệt."],
   ALREADY_SELLER: [409, "Tài khoản đã có quyền bán hàng."],
+  CATEGORY_ALREADY_EXISTS: [409, "Danh mục này đã tồn tại."],
   APPLICATION_STATE_CONFLICT: [409, "Trạng thái yêu cầu đã thay đổi."],
   ORDER_STATE_CONFLICT: [409, "Trạng thái đơn hàng đã thay đổi."],
   STOCK_CHANGED: [409, "Tồn kho đã thay đổi."],

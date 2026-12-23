@@ -1,5 +1,16 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Bổ sung trước bảo vệ · Admin tạo danh mục và dữ liệu cá nhân hóa
+
+Hosted Test fflaqgakytndxbmrhlkt: Lead đã duyệt migration 20261224100000_admin_create_category.sql (SHA-256 070C105555ED8CF91AE337A41EC6289A5D8B23049264E5A53C8F71BCD030A4B3) và private Edge v7 JWT bật, public v2 giữ nguyên. Journal 22. Fingerprint dữ liệu hiện hữu khớp trước/sau migration và deploy. Worker email/scheduler OFF.
+
+POST /admin/categories kiểm quyền Admin tại Edge và RPC, slug duy nhất, trả 409 khi trùng, tạo audit cùng transaction. Buyer/Seller bị chặn; Guest đọc được hai danh mục mới. Web /admin/danh-muc đã render trên localhost, thử trùng bị chặn. Hai danh mục Đồ chơi/Giải trí được tạo bằng API với hai bản ghi audit thật. Gemini parser nhận hai nhóm mới; chưa thêm sản phẩm vào nhóm mới trong lượt duyệt này.
+
+Qua checkout COD thật với ba Buyer đã xác thực và đúng Seller đã tạo 6 đơn (3 giao thành công, 1 chờ, 1 xác nhận, 1 đang giao) và 3 review đủ điều kiện. Replay checkout không tạo đơn trùng, doanh thu tăng đúng khi giao. Recommendation cả ba Buyer trả content/personalized=true; Gemini công nghệ dưới 200k trả 3 sản phẩm. Hosted cuối lượt: 18 tài khoản, 9 Seller/9 shop, 14 danh mục, 63 sản phẩm (62 công khai), 58 video công khai, 43 đơn. Một tài khoản Lead cung cấp đăng nhập không thành công; hai tài khoản khác xác nhận Buyer và Seller. Không thay đổi mật khẩu/quyền, không tạo tài khoản mới, không xóa bản ghi. Checkpoint riêng .s24b.env.ops/category-data-checkpoint.json lưu ID/trạng thái, không chứa token.
+
+Local: replay 22 migration và SQL quyền/audit đạt, 107 Edge tests đạt, Edge typecheck đạt, Web/Mobile typecheck và lint tập trung đạt. Web Admin screenshot .s24b.env.ops/admin-categories.png. APK và thiết bị Android DEFERRED. Code còn local trên worktree sprint24b; chưa push/merge.
+
+
 ## Sprint 24B · Tích hợp V7 và ảnh AI · Hosted PASS
 
 Baseline `origin/main a4d6feda3caf4b37cf79df6906abf3ff1db44e53` có merge PR #29 và #30. Worktree `sprint24b`, nhánh `fix/sprint-24b-final-integration`; các worktree cũ được giữ. Checkpoint phát hành phát triển từ baseline này. Hợp đồng đã duyệt `POST /ai/chat` thêm `products[].thumbnail_url: string | null`. Dùng view public catalogue lấy ảnh vị trí đầu tiên sau khi xác minh lại ID, giá, tồn, thuộc tính; gọi lại signer Guest hiện hữu, TTL 300 giây. Storage lỗi trả null. Provider không nhận đường dẫn, ID ảnh hay signed URL. Web bỏ bulk fetch với limit=100 (vượt giới hạn 50); Mobile ưu tiên field mới, fallback khi API cũ thiếu trường. Sửa khung `ProductThumbnail` dùng chung vì browser tái hiện ảnh cart tràn và che radio chọn shop. Không đổi kiến trúc/migration.

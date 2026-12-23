@@ -13,6 +13,8 @@ const env = {
 
 test('management routes use the private BFF surface and reject unregistered mutations', () => {
   assert.equal(matchApiV1Route('GET', '/admin/dashboard')?.surface, 'private');
+  assert.equal(matchApiV1Route('POST', '/admin/categories')?.surface, 'private');
+  assert.equal(matchApiV1Route('DELETE', '/admin/categories/' + id), null);
   assert.equal(matchApiV1Route('GET', '/seller/analytics')?.surface, 'private');
   assert.equal(matchApiV1Route('GET', '/admin/management/orders/' + id)?.surface, 'private');
   assert.equal(matchApiV1Route('PATCH', path)?.surface, 'private');

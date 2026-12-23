@@ -398,7 +398,7 @@ export default function NativeVideoItem({
             onPress={() => handleOpenEvidence('trustlens')}
             style={styles.trustLensChip}
             accessibilityRole="button"
-            accessibilityLabel="Mở kiểm tra thông tin TrustLens"
+            accessibilityLabel="Mở kiểm chứng thông tin"
           >
             <View
               style={[
@@ -414,7 +414,7 @@ export default function NativeVideoItem({
             <Text style={styles.trustLensChipText} numberOfLines={1}>
               {evidence.isTechnicalFixture
                 ? `Kịch bản · ${evidence.claims.length} mốc`
-                : `TrustLens · ${evidence.claims.length} mốc`}
+                : `Kiểm chứng thông tin · ${evidence.claims.length} mốc`}
             </Text>
           </TouchableOpacity>
         ) : (

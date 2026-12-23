@@ -198,7 +198,7 @@ export default function ProductDetailScreen() {
 
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatVND(product.price_amount)}</Text>
-            <Text style={styles.demoPriceNote}>Giá Demo · VAT tính ở Backend</Text>
+            <Text style={styles.demoPriceNote}>Giá niêm yết · Tổng tiền được xác nhận khi thanh toán</Text>
           </View>
 
           {withinBudget !== null && (
@@ -240,7 +240,7 @@ export default function ProductDetailScreen() {
               <Text style={styles.shopAvatarText}>{shop.name.charAt(0)}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.shopLabel}>Cửa hàng chính thức (1 Seller / 1 Đơn)</Text>
+              <Text style={styles.shopLabel}>Cửa hàng (mỗi đơn một cửa hàng)</Text>
               <Text style={styles.shopName}>{shop.name}</Text>
             </View>
             <View style={styles.viewShopPill}>
@@ -255,7 +255,7 @@ export default function ProductDetailScreen() {
           <View style={styles.tlHeaderRow}>
             <View style={styles.tlTitleWrap}>
               <Ionicons name="shield-checkmark" size={18} color={Palette.evidence} />
-              <Text style={styles.blockTitle}>Bằng chứng &amp; Thông số (TrustLens)</Text>
+              <Text style={styles.blockTitle}>Bằng chứng và thông số</Text>
             </View>
             {claims.length > 0 && (
               <StatusBadge

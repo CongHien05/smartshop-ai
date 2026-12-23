@@ -118,7 +118,7 @@ export default function VideoFeed({ videos, shops, initialVideoId }: VideoFeedPr
             </div>
             <div>
               <span className="font-bold text-base tracking-tight block leading-none">SmartShop AI</span>
-              <span className="text-[10px] text-indigo-300 font-medium">Video Shopping</span>
+              <span className="text-[10px] text-indigo-300 font-medium">Mua sắm qua video</span>
             </div>
           </Link>
 
@@ -140,7 +140,7 @@ export default function VideoFeed({ videos, shops, initialVideoId }: VideoFeedPr
                 <path strokeLinecap="round" strokeLinejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              <span>Video Feed</span>
+              <span>Bảng tin video</span>
             </Link>
             <Link
               href="/ai"
@@ -167,7 +167,7 @@ export default function VideoFeed({ videos, shops, initialVideoId }: VideoFeedPr
               <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
               </svg>
-              <span>IntentPilot</span>
+              <span>Lập kế hoạch mua sắm</span>
             </Link>
             <Link
               href="/ngan-sach"
@@ -185,7 +185,7 @@ export default function VideoFeed({ videos, shops, initialVideoId }: VideoFeedPr
               <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
               </svg>
-              <span>AI Lab</span>
+              <span>Phòng thí nghiệm AI</span>
             </Link>
             <Link
               href="/gio-hang"
@@ -216,7 +216,7 @@ export default function VideoFeed({ videos, shops, initialVideoId }: VideoFeedPr
         </div>
       </aside>
 
-      {/* Center Scroll-Snap Video Feed */}
+      {/* Center Scroll-Snap Bảng tin video */}
       <div className="relative flex-1 h-full flex items-center justify-center">
         {/* Mobile Top Bar */}
         <div className="lg:hidden absolute top-3 left-3 right-3 z-30 flex items-center justify-between pointer-events-none">
@@ -325,7 +325,7 @@ export default function VideoFeed({ videos, shops, initialVideoId }: VideoFeedPr
           href="/ai"
           className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-center text-xs font-semibold text-white transition"
         >
-          Mở Trợ lý Mua sắm AI →
+          Mở Trợ lý mua sắm AI →
         </Link>
       </aside>
 

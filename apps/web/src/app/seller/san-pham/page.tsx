@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { useBusinessQuery } from '@/lib/api/use-business-query';
 import { requestBusiness } from '@/lib/api/commerce';
+import { displayCatalogLabel } from '../../../../../shared/defense-catalog';
 
 import { formatVND, productStatusLabel } from '@/lib/utils';
 import { Button, Badge, Dialog, Input, Select, Textarea } from '@/components/ui';
@@ -46,7 +47,7 @@ const EMPTY_FORM: ProductForm = {
 
 export default function SellerProductsPage() {
   const initial = useBusinessQuery<Page<SellerProduct>>('/seller/products');
-  const categories = useBusinessQuery<Page<Category>>('/categories');
+  const categories = useBusinessQuery<Page<Category>>('/categories?limit=50');
   const [updated, setProducts] = useState<SellerProduct[]>();
   const products = updated ?? initial.data?.items ?? [];
   const [statusFilter, setStatusFilter] = useState<'all' | ProductStatus>('all');
@@ -247,7 +248,7 @@ export default function SellerProductsPage() {
             >
               <option value="">Chọn danh mục</option>
               {(categories.data?.items ?? []).map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>{displayCatalogLabel(c.name)}</option>
               ))}
             </Select>
           </div>

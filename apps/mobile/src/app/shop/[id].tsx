@@ -59,7 +59,7 @@ export default function ShopDetailScreen() {
                   <Text style={styles.shopAvatarText}>{shop.name.charAt(0)}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <StatusBadge label="Gian hàng đối tác (Demo)" tone="indigo" icon="shield-checkmark" />
+                  <StatusBadge label="Gian hàng đối tác" tone="indigo" icon="shield-checkmark" />
                   <Text style={styles.shopBannerTitle}>{shop.name}</Text>
                 </View>
               </View>
