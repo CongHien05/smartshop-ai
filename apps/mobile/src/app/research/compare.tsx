@@ -1,12 +1,13 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { apiRequest, isRealModeConfigured } from '@/lib/api/client';
-import type { ProductDetail, Shop } from '@/lib/types';
-import { publicSpecs, sameProductType } from '../../../../shared/shopping-tools';
+import type { ProductCard, ProductDetail, Shop } from '@/lib/types';
+import { publicSpecs, sameProductType, parseShoppingBudget, readAllPages } from '../../../../shared/shopping-tools';
+import { compareDecision, matchesProductName } from '../../../../shared/compare-decision';
 import { displayCatalogLabel } from '../../../../shared/defense-catalog';
 import { analyzeMobileComparison } from '@/lib/recommendation-engine';
 import { useAppStore } from '@/features/store/app-store';
@@ -14,7 +15,7 @@ import { formatVND, formatTimestampMmSs } from '@/lib/utils';
 import { AppButton, ProductVisual, StatusBadge, HeaderCartButton } from '@/components/ui/MobileUI';
 
 export default function MobileCompareScreen() {
-  const { savedCompareIds, toggleCompareProduct, budgetLimitVnd, addToCart, catalogProducts, catalogCategories, cartItems } =
+  const { savedCompareIds, toggleCompareProduct, budgetLimitVnd, setBudgetLimitVnd, addToCart, catalogProducts, catalogCategories, cartItems, catalogError } =
     useAppStore();
   const cartCount = cartItems.reduce((s, i) => s + i.quantity, 0);
 
@@ -23,6 +24,26 @@ export default function MobileCompareScreen() {
   const [details, setDetails] = useState<ProductDetail[]>([]);
   const [shopNames, setShopNames] = useState(new Map<string, string>());
   const [loadedSelection, setLoadedSelection] = useState('');
+  const [search, setSearch] = useState('');
+  const [serverCards, setServerCards] = useState<ProductCard[]>([]);
+  const [need, setNeed] = useState('');
+  const [budgetText, setBudgetText] = useState('');
+  const [submitted, setSubmitted] = useState<{ key: string; need: string; budget: number | null } | null>(null);
+  useEffect(() => {
+    const query = search.trim();
+    if (!configured || !query) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const timer = setTimeout(() => {
+      void readAllPages<ProductCard>(async cursor => {
+        const response = await apiRequest<{ items: ProductCard[]; next_cursor: string | null }>(
+          '/products?limit=50&q=' + encodeURIComponent(query) + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { signal });
+        if (!response.ok) throw Error(response.error.message);
+        return response.data;
+      }).then(items => { if (!signal.aborted) setServerCards(items); }).catch(() => { /* Full paginated local catalogue remains searchable. */ });
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [configured, search]);
   useFocusEffect(useCallback(() => {
     if (!configured || !selectionKey) return;
     const controller = new AbortController();
@@ -48,11 +69,13 @@ export default function MobileCompareScreen() {
     return () => controller.abort();
   }, [configured, selectionKey]));
 
-  const visibleProducts = useMemo(() => {
-    const products = new Map(catalogProducts.map(product => [product.id, product]));
+  const cards = useMemo(() => {
+    const products = new Map<string, ProductCard>([...catalogProducts, ...serverCards].map(product => [product.id, product]));
     for (const product of details) if (savedCompareIds.includes(product.id)) products.set(product.id, product);
-    return [...products.values()].sort((a, b) => Number(savedCompareIds.includes(b.id)) - Number(savedCompareIds.includes(a.id)));
-  }, [catalogProducts, details, savedCompareIds]);
+    return [...products.values()];
+  }, [catalogProducts, serverCards, details, savedCompareIds]);
+  const visibleProducts = cards.filter(product => !savedCompareIds.includes(product.id) && matchesProductName(product.name,search));
+  const selectedProducts = savedCompareIds.map(id => cards.find(p => p.id === id));
   const analysis = useMemo(
     () => analyzeMobileComparison(savedCompareIds, budgetLimitVnd, configured ? details : catalogProducts,
       configured ? {
@@ -65,6 +88,17 @@ export default function MobileCompareScreen() {
   const sameType = analysis.items.length === 1 || (analysis.items.length > 1 && analysis.items.every(item => sameProductType(analysis.items[0].product,item.product)));
   const specKeys = [...new Set(analysis.items.flatMap(item => publicSpecs(item.product.attributes).map(spec => spec.key)))];
 
+  const derivedBudget = budgetText.trim() ? Number(budgetText.replace(/[^\d]/g, '')) : parseShoppingBudget(need) ?? budgetLimitVnd;
+  const ready = analysis.items.length >= 2 && analysis.items.length === savedCompareIds.length &&
+    (!configured || loadedSelection === selectionKey);
+  const result = submitted && submitted.key === selectionKey && submitted.need === need && submitted.budget === derivedBudget && ready
+    ? compareDecision(analysis.items.map(item => item.product), need, derivedBudget) : null;
+  function runAnalysis() {
+    if (!ready || (derivedBudget !== null && (!Number.isSafeInteger(derivedBudget) || derivedBudget <= 0))) return;
+    setSubmitted({ key: selectionKey, need, budget: derivedBudget });
+    setBudgetLimitVnd(derivedBudget);
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
@@ -75,10 +109,22 @@ export default function MobileCompareScreen() {
         <HeaderCartButton count={cartCount} onPress={() => router.push('/(tabs)/cart')} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Product Selector Chips */}
         <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Chọn sản phẩm đối chiếu (2–4 món)</Text>
+          <TextInput accessibilityLabel="Tìm sản phẩm theo tên" placeholder="Tìm sản phẩm theo tên..." value={search}
+            onChangeText={value => {setSearch(value); setServerCards([]);}} placeholderTextColor={Palette.muted} style={styles.input}/>
+          <Text style={styles.meta}>Đã chọn {savedCompareIds.length}/4 sản phẩm</Text>
+          {savedCompareIds.map((id,index) => <TouchableOpacity key={id} accessibilityRole="button"
+            accessibilityLabel={'Bỏ chọn ' + (selectedProducts[index]?.name ?? 'sản phẩm')}
+            onPress={() => toggleCompareProduct(id)} style={styles.selectedRow}>
+            <Text style={[styles.meta,{flex:1}]}>{selectedProducts[index]?.name ?? 'Đang tải tên sản phẩm…'}</Text>
+            <Ionicons name="close-circle-outline" size={22} color={Palette.primary}/>
+          </TouchableOpacity>)}
+          {!!catalogError && <Text style={styles.missing}>{catalogError}</Text>}
+          {visibleProducts.length === 0 && <Text style={styles.meta}>Không tìm thấy sản phẩm khác theo tên đã nhập.</Text>}
+
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingTop: 4 }}>
             {visibleProducts.map((p) => {
               const active = savedCompareIds.includes(p.id);
@@ -86,6 +132,8 @@ export default function MobileCompareScreen() {
                 <TouchableOpacity
                   key={p.id}
                   activeOpacity={0.86}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Chọn ${p.name}`}
                   onPress={() => toggleCompareProduct(p.id)}
                   style={[
                     {
@@ -128,45 +176,27 @@ export default function MobileCompareScreen() {
           </ScrollView>
         </View>
 
-        {/* Obsidian Decision Summary */}
+        <View style={[styles.card, Shadows.card]}>
+          <Text style={styles.cardTitle}>Nhu cầu và ngân sách</Text>
+          <TextInput accessibilityLabel="Nhu cầu của bạn" value={need} onChangeText={setNeed} multiline
+            placeholder="Ví dụ: Tôi là sinh viên IT, cần bàn phím để lập trình, ngân sách 500k"
+            placeholderTextColor={Palette.muted} style={[styles.input,{minHeight:90,textAlignVertical:'top'}]}/>
+          <Text style={styles.meta}>Ngân sách tối đa (đồng)</Text>
+          <TextInput accessibilityLabel="Ngân sách tối đa" keyboardType="numeric" value={budgetText}
+            onChangeText={value => setBudgetText(value.replace(/[^\d]/g,''))} style={styles.input}
+            placeholder={String(budgetLimitVnd ?? 'Tự nhận diện từ nhu cầu')} placeholderTextColor={Palette.muted}/>
+          <AppButton title="Phân tích và so sánh" onPress={runAnalysis} disabled={!ready || derivedBudget === 0}/>
+        </View>
         <View style={[styles.decisionBanner, Shadows.floating]}>
           <View style={styles.decisionOrb} />
-          <StatusBadge label={configured ? "PHÂN TÍCH THEO TIÊU CHÍ" : "PHÂN TÍCH DỮ LIỆU MẪU"} tone="indigo" icon="git-compare" />
-          <Text style={styles.decisionNote}>
-            {configured && selectionKey && loadedSelection !== selectionKey
-              ? 'Đang tải sản phẩm đã chọn…'
-              : analysis.note}
-          </Text>
-          {configured && loadedSelection === selectionKey && analysis.items.length < savedCompareIds.length && (
-            <Text style={styles.decisionNote}>Một số sản phẩm đã chọn chưa tải được hoặc đã ngừng bán.</Text>
-          )}
-          {(analysis.bestBudget || analysis.bestEvidence) && (
-            <View style={styles.winnersRow}>
-              {analysis.bestBudget && (
-                <View style={styles.winnerBox}>
-                  <Text style={styles.winnerLabel}>Giá thấp nhất</Text>
-                  <Text style={styles.winnerName} numberOfLines={1}>
-                    {analysis.bestBudget.name}
-                  </Text>
-                  <Text style={styles.winnerMeta}>{formatVND(analysis.bestBudget.price_amount)}</Text>
-                </View>
-              )}
-              {analysis.bestEvidence && (
-                <View style={styles.winnerBox}>
-                  <Text style={styles.winnerLabel}>Nhiều bằng chứng nhất</Text>
-                  <Text style={styles.winnerName} numberOfLines={1}>
-                    {analysis.bestEvidence.name}
-                  </Text>
-                  <Text style={styles.winnerMeta}>
-                    {analysis.items.find((i) => i.product.id === analysis.bestEvidence?.id)?.breakdown
-                      .visualSupportedCount
-                      ? 'Video Xác Thực'
-                      : 'Thông số sản phẩm'}
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
+          <StatusBadge label="PHÂN TÍCH THEO QUY TẮC" tone="indigo" icon="git-compare"/>
+          {result ? <>
+            <Text style={styles.decisionNote}>{result.reason}</Text>
+            {result.budget !== null && <Text style={styles.decisionNote}>Ngân sách: {formatVND(result.budget)}</Text>}
+            {result.differences.map(v => <Text key={v} style={styles.decisionNote}>{v}</Text>)}
+          </> : <Text style={styles.decisionNote}>{configured && selectionKey && loadedSelection !== selectionKey ? 'Đang tải sản phẩm đã chọn…' :
+            analysis.items.length !== savedCompareIds.length ? 'Một số sản phẩm chưa tải được hoặc đã ngừng bán.' :
+            'Chọn 2–4 sản phẩm, nhập nhu cầu và nhấn Phân tích và so sánh.'}</Text>}
         </View>
 
         {/* Horizontal Side-by-Side Comparison Matrix */}
@@ -195,7 +225,7 @@ export default function MobileCompareScreen() {
                 </View>
 
                 {analysis.items.map((item) => {
-                  const isBestPrice = analysis.bestBudget?.id === item.product.id;
+                  const isBestPrice = result?.recommendation?.id === item.product.id;
                   const isBestEv = analysis.bestEvidence?.id === item.product.id;
                   const supCount = item.claims.filter((c) => c.verificationStatus === 'supported').length;
                   return (
@@ -247,6 +277,16 @@ export default function MobileCompareScreen() {
             </ScrollView>
           </View>
         )}
+
+        {result?.rows.map(row => <View key={row.product.id} style={[styles.card,Shadows.card]}>
+          <Text style={styles.cardTitle}>{row.product.name}</Text>
+          <Text style={styles.meta}>{row.suitability}</Text>
+          <Text style={styles.meta}>Ngân sách: {row.withinBudget === null ? 'Chưa đặt ngân sách' : row.withinBudget ? 'Phù hợp' : 'Vượt ngân sách'}</Text>
+          <Text style={styles.cardTitle}>Ưu điểm theo thông tin công bố</Text>
+          {(row.advantages.length ? row.advantages : ['Chưa có thông tin']).map(v => <Text key={v} style={styles.meta}>• {v}</Text>)}
+          <Text style={styles.cardTitle}>Hạn chế và thông tin cần xác nhận</Text>
+          {(row.limits.length ? row.limits : ['Chưa ghi nhận từ dữ liệu hiện có.']).map(v => <Text key={v} style={styles.missing}>• {v}</Text>)}
+        </View>)}
 
         {/* Detailed Product Cards */}
         {analysis.items.map((item) => {
@@ -359,6 +399,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   cardTitle: { ...Typography.h3, color: Palette.text },
+  input: { borderWidth: 1, borderColor: Palette.borderSubtle, borderRadius: Radius.md, padding: 12, minHeight: 48, color: Palette.text, backgroundColor: Palette.surface },
+  selectedRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 8, borderRadius: Radius.md, backgroundColor: Palette.surfaceMuted },
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   chip: {
     paddingHorizontal: 10,
