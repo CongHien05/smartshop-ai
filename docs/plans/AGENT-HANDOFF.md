@@ -1,5 +1,13 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 24 · Final Defense Hotfix · Chờ duyệt merge
+
+Baseline origin/main `4e52faa`, nhánh `fix/final-ai-seller-status`. Sửa parser AI để tách danh mục khỏi từ khóa tên, bỏ từ hội thoại, nhận ngân sách tiếng Việt và lọc tồn kho ở cả truy vấn ứng viên lẫn đọc lại sau Gemini. Danh mục gia dụng bao phủ các nhóm bát trà, bình gốm, giỏ đan, gương trang trí và tranh in hiện có. Giữ dữ liệu tên/thuộc tính tự do khỏi Gemini theo cơ chế bảo vệ dữ liệu trước đó. LLM trả no_match mâu thuẫn với ứng viên phù hợp sẽ trả lỗi AI_UNAVAILABLE để người dùng thử lại.
+
+Buyer đọc hồ sơ đăng ký qua GET /seller-applications, làm mới khi quay lại màn hình, foreground hoặc bấm Làm mới trên Web/Mobile. Hiển thị pending/approved/rejected từ trạng thái backend và tải lại quyền khi hồ sơ được duyệt. Hợp đồng hiện tại không có trường lý do từ chối. API AiAnswer chưa có thumbnail_url/image_url. Đề xuất cho Member A mở rộng AiProductSuggestion với thumbnail_url được ký từ Storage bằng cùng cách như API catalogue; giao diện ảnh thuộc Member A.
+
+Hosted Test đã áp dụng migration 21 và private Edge v5 (public v2). Năm câu AI thật đều đạt, câu gia dụng từng nhận HTTP 503 AI_UNAVAILABLE và đạt khi thử lại. Đối chiếu từng ID kết quả qua API chi tiết công khai, kiểm tra giá, tồn kho và danh mục. SQL cục bộ cùng tài khoản fixture Hosted xác nhận hồ sơ bị từ chối không có quyền Seller, hồ sơ đã duyệt có quyền Seller và Buyer chỉ thấy hồ sơ của mình. Không có dữ liệu mới trong lượt nghiệm thu. Xem Backend state để biết kết quả chi tiết. APK và Android thiết bị hoãn. PR chờ Lead duyệt merge.
+
 ## Sprint 23 · Nghiệm thu thủ công Seller Mobile và tích hợp main
 
 Project Lead xác nhận đã thử nghiệm đạt và yêu cầu cập nhật main. Bản Mobile tại cổng 8082 gồm quản lý sản phẩm (thêm, sửa, chọn nhiều ảnh, tồn kho, gỡ sang Đã ẩn và khôi phục về nháp) và đăng video (tải MP4, theo dõi trạng thái xác minh, gắn sản phẩm, công khai và gỡ video chưa hoàn tất). Expo Go Android dùng URI gốc được DocumentPicker cấp quyền; ảnh được đọc ngay khi chọn, MP4 được sao chép vào cache riêng để tải từng phần. Chỉ mở bán khi có ảnh và danh mục hợp lệ. Chỉ công khai video sau khi backend xác minh và có sản phẩm hợp lệ.

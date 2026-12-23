@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
@@ -45,10 +45,13 @@ export default function AccountScreen() {
     orders,
     addresses,
     sellerApplicationStatus,
+    refreshSellerApplication,
     consentGranted,
     setConsentGranted,
     clearSignals,
   } = useAppStore();
+
+  useFocusEffect(useCallback(() => { void refreshSellerApplication(); }, [refreshSellerApplication]));
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -101,7 +104,7 @@ export default function AccountScreen() {
       hint:
         sellerApplicationStatus === 'pending'
           ? 'Hồ sơ đang chờ Admin xét duyệt'
-          : 'Gửi hồ sơ mở gian hàng',
+          : sellerApplicationStatus === 'rejected' ? 'Hồ sơ bị từ chối' : sellerApplicationStatus === 'approved' ? 'Hồ sơ đã duyệt' : sellerApplicationStatus === 'loading' ? 'Đang cập nhật hồ sơ' : sellerApplicationStatus === 'error' ? 'Không thể cập nhật trạng thái hồ sơ' : 'Gửi hồ sơ mở gian hàng',
       icon: 'ribbon-outline',
       iconBg: '#FFFBEB',
       iconColor: '#D97706',
@@ -163,6 +166,7 @@ export default function AccountScreen() {
   const handleRefreshMe = async () => {
     setRefreshingMe(true);
     await reloadSession();
+    await refreshSellerApplication();
     setRefreshingMe(false);
   };
 
@@ -302,6 +306,7 @@ export default function AccountScreen() {
                   {profile.roles.map((r) => (
                     <StatusBadge key={r} label={r.toUpperCase()} tone="indigo" />
                   ))}
+                  {sellerApplicationStatus === 'rejected' && !isSeller && <StatusBadge label="HỒ SƠ SELLER BỊ TỪ CHỐI" tone="error" />}
                   {sellerApplicationStatus === 'pending' && !isSeller && (
                     <StatusBadge label="CHỜ DUYỆT SELLER" tone="warning" />
                   )}

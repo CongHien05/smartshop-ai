@@ -140,6 +140,7 @@ const registry = {
     status: 200,
     body: { required: { display_name: text } },
   },
+  "GET /seller-applications": { access: "C", status: 200 },
   "POST /seller-applications": { access: "C", status: 201 },
   "GET /shops/{id}": { access: "PUB", status: 200, page: true },
   "GET /categories": { access: "PUB", status: 200, page: true },

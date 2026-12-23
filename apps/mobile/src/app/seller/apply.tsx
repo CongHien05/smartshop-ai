@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
 import { useAppStore } from '@/features/store/app-store';
@@ -15,8 +15,9 @@ const STEPS = [
 ];
 
 export default function SellerApplyScreen() {
-  const { profile, sellerApplicationStatus, applyForSeller } = useAppStore();
+  const { profile, sellerApplicationStatus, sellerApplicationBusy, refreshSellerApplication, applyForSeller } = useAppStore();
   const isSeller = Boolean(profile?.roles.includes('seller'));
+  useFocusEffect(useCallback(() => { void refreshSellerApplication(); }, [refreshSellerApplication]));
 
   return (
     <MobileRoleGuard access="C" showBackButton title="Đăng ký mở Shop Seller">
@@ -59,30 +60,39 @@ export default function SellerApplyScreen() {
         <View style={[styles.card, Shadows.card]}>
           <Text style={styles.cardTitle}>Trạng thái hồ sơ hiện tại</Text>
           <View style={{ marginTop: 4 }}>
-            {sellerApplicationStatus === 'pending' ? (
+            {isSeller || sellerApplicationStatus === 'approved' ? (
+              <StatusBadge label="Đã duyệt hồ sơ Người bán" tone="success" icon="checkmark-circle" />
+            ) : sellerApplicationStatus === 'rejected' ? (
+              <StatusBadge label="Hồ sơ bị từ chối" tone="error" />
+            ) : sellerApplicationStatus === 'pending' ? (
               <StatusBadge label="Đang chờ Admin xét duyệt (pending)" tone="warning" icon="time-outline" />
-            ) : isSeller ? (
-              <StatusBadge label="Tài khoản đã có quyền Người bán" tone="success" icon="checkmark-circle" />
+            ) : sellerApplicationStatus === 'loading' ? (
+              <Text>Đang tải hồ sơ…</Text>
+            ) : sellerApplicationStatus === 'error' ? (
+              <Text>Không thể cập nhật hồ sơ. Hãy thử lại.</Text>
             ) : (
               <StatusBadge label="Chưa gửi đơn đăng ký" tone="neutral" />
             )}
           </View>
           <Text style={styles.note}>
-            Trong Demo Mode, thao tác này lưu trạng thái pending trong phiên; khi nối Backend thật sẽ gọi endpoint POST /seller-applications.
+            Hồ sơ được đồng bộ từ máy chủ khi mở màn hình hoặc quay lại ứng dụng.
           </Text>
 
           <AppButton
             title={
               sellerApplicationStatus === 'pending'
                 ? 'Đã gửi yêu cầu (Chờ duyệt)'
-                : 'Gửi đơn đăng ký Người bán'
+                : sellerApplicationStatus === 'rejected' ? 'Gửi lại đơn đăng ký' : 'Gửi đơn đăng ký Người bán'
             }
             variant="dark"
-            disabled={sellerApplicationStatus === 'pending'}
+            loading={sellerApplicationBusy}
+            disabled={isSeller || !['none', 'rejected'].includes(sellerApplicationStatus)}
             icon="paper-plane-outline"
             onPress={() => applyForSeller()}
             style={{ marginTop: 6 }}
           />
+
+          <AppButton title="Làm mới trạng thái" variant="outline" disabled={sellerApplicationBusy} onPress={() => void refreshSellerApplication()} />
 
           {isSeller && (
             <AppButton

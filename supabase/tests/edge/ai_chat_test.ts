@@ -236,7 +236,7 @@ Deno.test("T017 AI Chat positive & no_match: strict '< 300.000 đồng' excludes
   });
 
   // AC08: "Có áo thun xanh dưới 300.000 đồng không?"
-  // Must include prodBlue299 (299000, in_stock=true) and prodInjected (280000, navy, in_stock=false),
+  // Must include prodBlue299 (299000, in_stock=true) and exclude prodInjected (out of stock),
   // and MUST EXCLUDE prodBlue300 (300000 === boundary), prodRed250 (red), prodBlueHidden (hidden)!
   const r1 = await ask(
     "Có áo thun xanh dưới 300.000 đồng không?",
@@ -247,7 +247,7 @@ Deno.test("T017 AI Chat positive & no_match: strict '< 300.000 đồng' excludes
   match(r1.json.data.message, /[À-ỹ]/);
 
   const ids = r1.json.data.products.map((p: { id: string }) => p.id);
-  deepEqual(ids, [prodBlue299, prodInjected]);
+  deepEqual(ids, [prodBlue299]);
   deepEqual(r1.json.data.products[0], {
     id: prodBlue299,
     name: "Áo thun xanh basic",
@@ -256,8 +256,6 @@ Deno.test("T017 AI Chat positive & no_match: strict '< 300.000 đồng' excludes
     in_stock: true,
     product_path: `/products/${prodBlue299}`,
   });
-  equal(r1.json.data.products[1].in_stock, false);
-  equal(r1.json.data.products[1].price_amount, "280000");
 
   // Verify zero PII or internal shop_id / raw description injection sent to provider (AC16)
   equal(seenProviderPayloads.length, 1);
@@ -371,18 +369,18 @@ Deno.test("T017 AI Chat security & post-LLM grounding: rejects hallucinated IDs 
       // Price changes in DB from 299000 -> 275000 and stock becomes false while waiting for LLM!
       const p = harnessRef!.db.products.get(prodBlue299)!;
       p.priceAmount = "275000";
-      p.inStock = false;
+      p.inStock = true;
       return Promise.resolve({
         status: "answered",
         selected_product_ids: [prodBlue299],
       });
     }
     // disqualify_all_in_flight: price jumps to 350000 (>= 300000) and second candidate hidden!
-    harnessRef!.db.products.get(prodBlue299)!.priceAmount = "350000";
+    harnessRef!.db.products.get(prodBlue299)!.inStock = false;
     harnessRef!.db.products.get(prodInjected)!.status = "hidden";
     return Promise.resolve({
       status: "answered",
-      selected_product_ids: [prodBlue299, prodInjected],
+      selected_product_ids: [prodBlue299],
     });
   });
   harnessRef = harness;
@@ -411,15 +409,14 @@ Deno.test("T017 AI Chat security & post-LLM grounding: rejects hallucinated IDs 
   equal(badShape.res.status, 503);
   equal(badShape.json.error.code, "AI_UNAVAILABLE");
 
-  // 4. Mid-flight price & stock change -> response reflects FRESH re-read DB values (275000, in_stock=false)!
+  // 4. Mid-flight price change -> response reflects fresh price while still in stock.
   mode = "mutate_price_in_flight";
   const freshUpdate = await harness.ask("Có áo thun xanh dưới 300k không?");
   equal(freshUpdate.res.status, 200);
   equal(freshUpdate.json.data.status, "answered");
   equal(freshUpdate.json.data.products[0].price_amount, "275000");
-  equal(freshUpdate.json.data.products[0].in_stock, false);
+  equal(freshUpdate.json.data.products[0].in_stock, true);
   ok(freshUpdate.json.data.message.includes("275.000"));
-  ok(freshUpdate.json.data.message.includes("hết hàng"));
 
   // 5. All candidates lose eligibility before re-read -> 200 no_match with [] (AC09)
   mode = "disqualify_all_in_flight";
@@ -638,4 +635,69 @@ Deno.test("11C H02/M04: only controlled intent and catalog data cross provider b
     equal(payload.includes(forbidden), false);
     equal(sanitizeQuestionForProvider(pii).includes(forbidden), false);
   }
+});
+
+Deno.test("Sprint 24 Vietnamese category, budget and named product queries", async () => {
+  const harness = await setupAiHarness((input) =>
+    Promise.resolve({
+      status: "answered",
+      selected_product_ids: input.candidates.map((c) => c.id),
+    })
+  );
+  const tech = harness.db.products.get(prodBlue299)!;
+  Object.assign(tech, {
+    name: "Bàn phím G300",
+    categoryName: "Công nghệ",
+    priceAmount: "150000",
+    description: "Bàn phím",
+    inStock: true,
+  });
+  const home = harness.db.products.get(prodRed250)!;
+  Object.assign(home, {
+    name: "Giỏ đan",
+    categoryName: "Giỏ đan",
+    priceAmount: "49000",
+    description: "Giỏ",
+    inStock: true,
+  });
+  for (const budget of ["200k", "200 nghìn", "200.000 đồng"]) {
+    const parsed = parseVietnameseShoppingIntent(
+      `Có món công nghệ nào dưới ${budget} không?`,
+    );
+    equal(parsed.maxPrice, 200000n);
+    deepEqual(parsed.categories, ["công nghệ"]);
+    deepEqual(parsed.keywords, []);
+    const answer = await harness.ask(
+      `Có món công nghệ nào dưới ${budget} không?`,
+    );
+    equal(answer.json.data.status, "answered");
+    deepEqual(answer.json.data.products.map((p: { id: string }) => p.id), [
+      prodBlue299,
+    ]);
+  }
+  const homeAnswer = await harness.ask(
+    "Gợi ý sản phẩm gia dụng dưới 100 nghìn.",
+  );
+  deepEqual(homeAnswer.json.data.products.map((p: { id: string }) => p.id), [
+    prodRed250,
+  ]);
+  const low = await harness.ask("Tìm sản phẩm giá dưới 50.000 đồng.");
+  deepEqual(low.json.data.products.map((p: { id: string }) => p.id), [
+    prodRed250,
+  ]);
+  const name = await harness.ask("Tìm theo tên Bàn phím G300");
+  deepEqual(name.json.data.products.map((p: { id: string }) => p.id), [
+    prodBlue299,
+  ]);
+});
+
+Deno.test("Sprint 24 provider no_match with eligible candidates is a provider failure", async () => {
+  const harness = await setupAiHarness(() =>
+    Promise.resolve({ status: "no_match", selected_product_ids: [] })
+  );
+  const answer = await harness.ask("Có áo thun xanh dưới 300k không?");
+  equal(answer.res.status, 503);
+  equal(answer.json.error.code, "AI_UNAVAILABLE");
+  const empty = await harness.ask("Tìm sản phẩm giá dưới 1 đồng");
+  equal(empty.json.data.status, "no_match");
 });
