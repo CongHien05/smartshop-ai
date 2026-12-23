@@ -38,6 +38,7 @@ const APPROVED_ROUTES: readonly RouteDefinition[] = [
   { key: 'GET /recommendations', method: 'GET', pattern: /^\/recommendations$/, surface: 'private' },
   { key: 'GET /me', method: 'GET', pattern: /^\/me$/, surface: 'private' },
   { key: 'PATCH /me', method: 'PATCH', pattern: /^\/me$/, surface: 'private' },
+  { key: 'GET /seller-applications', method: 'GET', pattern: /^\/seller-applications$/, surface: 'private' },
   { key: 'POST /seller-applications', method: 'POST', pattern: /^\/seller-applications$/, surface: 'private' },
 
   { key: 'GET /seller/products', method: 'GET', pattern: /^\/seller\/products$/, surface: 'private' },

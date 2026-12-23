@@ -89,6 +89,8 @@ export function createApiEndpoints(request: RequestFn) {
     getMe: () => request<Profile>('/me'),
     patchMe: (displayName: string) =>
       request<Profile>('/me', { method: 'PATCH', body: { display_name: displayName } }),
+    getSellerApplication: (signal?: AbortSignal) =>
+      request<{ application: SellerApplication | null }>('/seller-applications', { signal }),
     applySeller: () =>
       request<SellerApplication>('/seller-applications', { method: 'POST' }),
     getShop: (shopId: string, cursor?: string, limit?: number) =>

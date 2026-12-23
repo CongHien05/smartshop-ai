@@ -91,6 +91,17 @@ export function createIdentityHandlers(
       return result;
     },
 
+    "GET /seller-applications": async ({ actor }: HandlerInput) => {
+      const [result] = await run(
+        actor,
+        (sql) =>
+          sql<{ data: { application: SellerApplication | null } }[]>`
+            select app.read_own_seller_application() as data
+          `,
+      );
+      return result;
+    },
+
     "POST /seller-applications": async ({ actor }: HandlerInput) => {
       const [result] = await run(
         actor,

@@ -1,5 +1,19 @@
 # SmartShop AI — Backend Member B State & Handoff
 
+## Sprint 24 · Gemini và hồ sơ Seller · Hosted Test đã triển khai
+
+Dự án fflaqgakytndxbmrhlkt. Migration `20261223100000_read_own_seller_application.sql`, SHA-256 của tệp đã triển khai `537d324e1bc3f55b4b0992393966538c8c0f6a99119014db0efee490a5c292f1` (Git LF `92d2237832268fa3ee2ff997ea232fced239b6d1f1539d8be13fe9676a8909c8`). Journal 21, private Edge v5 JWT=true, public v2. Snapshot trước/sau của products, orders, applications, roles, videos và outbox khớp. Worker email và scheduler OFF. RPC mới SECURITY DEFINER thuộc app_writer có row_security=on, chỉ app_runtime được EXECUTE, kiểm actor Buyer và account active. Không có trường reason trong schema/hợp đồng hồ sơ. Admin đã ghi đúng trạng thái reject và audit, hai hồ sơ bị từ chối đều không có quyền Seller tại thời điểm đọc. GET trên Hosted xác nhận một Buyer chưa gửi, một Buyer bị từ chối, một Seller đã duyệt; truy cập chéo vai trò và tham số customer_id bị chặn.
+
+Hosted API AI với catalogue thật, đối soát bằng API chi tiết từng sản phẩm:
+
+- Công nghệ dưới 200k: answered, 3 sản phẩm còn hàng, 119.000–189.000 ₫ (gồm Bàn Phím G300, 150.000 ₫).
+- Gia dụng dưới 100 nghìn: answered, 10 sản phẩm, 49.000–99.000 ₫. Lần đầu trả 503 AI_UNAVAILABLE, lần thử lại đạt.
+- Dưới 50.000 đồng: answered, 10 sản phẩm, 29.000–49.000 ₫.
+- Theo tên Bát trà men Karatsu: answered, đúng sản phẩm, 29.000 ₫.
+- Dưới 1 đồng: no_match, 0 sản phẩm.
+
+Deno AI 6/6, SQL replay 21 migrations và kiểm hồ sơ theo actor đạt, 12 bài Auth/RBAC Web/Mobile đạt. Typecheck/lint các module liên quan đạt. Gemini provider lỗi vẫn trả mã lỗi riêng, catalogue không có ứng viên trả no_match. AiAnswer hiện chỉ có id/name/price_amount/currency/in_stock/product_path, chưa có URL ảnh đã ký. Hợp đồng cần mở rộng thumbnail_url để Member A nối ảnh Web/Mobile. Không có thay đổi phần giao diện ảnh.
+
 ## Sprint 23 · Nghiệm thu đồng bộ đơn và email trên Hosted Test
 
 Ngày 22/12/2026 UTC, dự án `fflaqgakytndxbmrhlkt`. Hai đơn kết thúc bằng `BB0E51C0` và `59B3073E` đều ở trạng thái `shipping` trong PostgreSQL và trong hai API Buyer. Các event xác nhận và giao của hai đơn vẫn queued, attempt 0. Worker và scheduler đang tắt khi ghi nhận sự cố. Web RC chỉ tải khi mount, còn Mobile ưu tiên snapshot AppStore cũ hơn kết quả đọc chi tiết.

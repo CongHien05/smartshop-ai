@@ -822,6 +822,10 @@ export function createMockVideoDb(
           return Promise.reject(pgError(injectedSqlError));
         }
 
+        if (text.includes("app.session_account_active()")) {
+          return Promise.resolve([{ active: true }]);
+        }
+
         // Gateway authorization helpers
         if (text.includes("app.seller_has_shop_access()")) {
           const allowed = actorKind === "authenticated" &&

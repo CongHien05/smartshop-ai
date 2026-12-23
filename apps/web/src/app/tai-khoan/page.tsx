@@ -9,9 +9,12 @@ import { Card, Button, Input, Badge } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
 import RequireRole from '@/components/auth/RequireRole';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { useSellerApplication } from '@/lib/api/seller-application';
 
 function ProfileContent() {
   const { profile, updateDisplayName, reloadSession } = useAuth();
+  const application = useSellerApplication();
+  const sellerStatus = application.data?.application?.status;
   const { success, error: showError } = useToast();
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
@@ -47,6 +50,7 @@ function ProfileContent() {
   async function handleRefreshRoles() {
     setRefreshing(true);
     await reloadSession();
+    application.refresh();
     setRefreshing(false);
     success('Đã đồng bộ hồ sơ và quyền mới nhất từ máy chủ.');
   }
@@ -78,7 +82,7 @@ function ProfileContent() {
     quickLinks.push({
       href: '/dang-ky-seller',
       label: 'Đăng ký Người bán',
-      desc: 'Mở cửa hàng trên SmartShop AI',
+      desc: sellerStatus === 'pending' ? 'Hồ sơ đang chờ duyệt' : sellerStatus === 'rejected' ? 'Hồ sơ bị từ chối' : sellerStatus === 'approved' ? 'Hồ sơ đã duyệt' : application.error ? 'Không thể cập nhật trạng thái' : application.loading ? 'Đang cập nhật hồ sơ…' : 'Mở cửa hàng trên SmartShop AI',
     });
   }
   if (isSeller) {

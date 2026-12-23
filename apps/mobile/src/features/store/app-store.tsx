@@ -139,7 +139,9 @@ interface AppStoreValue {
   loadMoreVideos: () => Promise<void>;
   retryVideoFeed: () => Promise<void>;
   // Seller Portal
-  sellerApplicationStatus: 'none' | 'pending';
+  sellerApplicationStatus: 'loading' | 'none' | 'pending' | 'approved' | 'rejected' | 'error';
+  refreshSellerApplication: () => Promise<void>;
+  sellerApplicationBusy: boolean;
   applyForSeller: () => Promise<void>;
   sellerProducts: SellerProduct[];
   saveSellerProduct: (id: string, patch: Record<string, unknown>) => Promise<SellerProduct>;
@@ -190,7 +192,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [fairFeed, setFairFeed] = useState<FairFeedControls>(DEFAULT_FAIRFEED);
   const [savedCompareIds, setSavedCompareIds] = useState<string[]>(['prod-01', 'prod-09']);
 
-  const [sellerApplicationStatus, setSellerApplicationStatus] = useState<'none' | 'pending'>('none');
+  const [sellerApplicationStatus, setSellerApplicationStatus] = useState<AppStoreValue['sellerApplicationStatus']>('loading');
+  const [sellerApplicationBusy, setSellerApplicationBusy] = useState(false);
+  const applicationRead = useRef(0);
+  const applicationSubmitOwner = useRef<string | null>(null);
   const [sellerProducts, setSellerProducts] = useState<SellerProduct[]>([]);
   const [sellerVideos, setSellerVideos] = useState<SellerVideo[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -217,7 +222,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     setCartItems([]);
     setAddresses([]);
     setOrders([]);
-    setSellerApplicationStatus('none');
+    applicationRead.current++;
+    applicationSubmitOwner.current = null;
+    setSellerApplicationBusy(false);
+    setSellerApplicationStatus('loading');
     setSellerProducts([]);
     setSellerVideos([]);
     setConsentState(false);
@@ -713,17 +721,56 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [savedCompareIds, showToast]
   );
 
-  const applyForSeller = useCallback(async () => {
-    const result = await mobileApi.applySeller();
-    if (previousOwnerId.current !== activeOwnerId) return;
+  const refreshSellerApplication = useCallback(async () => {
+    if (!activeOwnerId || previousOwnerId.current !== activeOwnerId ||
+        !profile?.roles.some(role => role === 'customer' || role === 'seller') ||
+        applicationSubmitOwner.current === activeOwnerId) return;
+    const sequence = ++applicationRead.current;
+    const result = await mobileApi.getSellerApplication();
+    if (previousOwnerId.current !== activeOwnerId || applicationRead.current !== sequence) return;
     if (!result.ok) {
-      if (result.error.code === 'APPLICATION_PENDING') setSellerApplicationStatus('pending');
-      showToast(result.error.message, 'error');
+      setSellerApplicationStatus('error');
       return;
     }
-    if (result.data.status === 'pending') setSellerApplicationStatus('pending');
-    showToast('Đã gửi đơn đăng ký Người bán.', 'success');
-  }, [activeOwnerId, showToast]);
+    const status = result.data.application?.status ?? 'none';
+    setSellerApplicationStatus(status);
+    if (status === 'approved' && !profile.roles.includes('seller')) {
+      const fresh = await mobileApi.getMe();
+      if (fresh.ok && previousOwnerId.current === activeOwnerId && applicationRead.current === sequence && fresh.data.id === activeOwnerId) {
+        setProfile(fresh.data);
+      }
+    }
+  }, [activeOwnerId, profile]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshSellerApplication();
+    });
+    return () => sub.remove();
+  }, [refreshSellerApplication]);
+
+  const applyForSeller = useCallback(async () => {
+    if (!activeOwnerId || previousOwnerId.current !== activeOwnerId || applicationSubmitOwner.current) return;
+    applicationSubmitOwner.current = activeOwnerId;
+    applicationRead.current++;
+    setSellerApplicationBusy(true);
+    try {
+      const result = await mobileApi.applySeller();
+      if (previousOwnerId.current !== activeOwnerId) return;
+      if (!result.ok) {
+        showToast(result.error.message, 'error');
+        return;
+      }
+      setSellerApplicationStatus(result.data.status);
+      showToast('Đã gửi đơn đăng ký Người bán.', 'success');
+    } finally {
+      if (applicationSubmitOwner.current === activeOwnerId) {
+        applicationSubmitOwner.current = null;
+        setSellerApplicationBusy(false);
+        void refreshSellerApplication();
+      }
+    }
+  }, [activeOwnerId, showToast, refreshSellerApplication]);
 
   const saveSellerProduct = useCallback(async (id: string, patch: Record<string, unknown>) => {
     if (!activeOwnerId || previousOwnerId.current !== activeOwnerId) throw new Error('Phiên bán hàng đã thay đổi.');
@@ -841,6 +888,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     loadMoreVideos: videoPager.loadMore,
     retryVideoFeed: videoPager.retry,
     sellerApplicationStatus,
+    sellerApplicationBusy,
+    refreshSellerApplication,
     applyForSeller,
     sellerProducts,
     saveSellerProduct,
