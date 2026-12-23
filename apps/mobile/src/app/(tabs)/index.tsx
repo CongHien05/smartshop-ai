@@ -10,6 +10,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing, Typography, Shadows } from '@/theme/tokens';
@@ -220,11 +221,15 @@ export default function HomeScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.videoStrip}>
           {catalogVideos.slice(0, 5).map((vid) => {
             const firstProd = catalogProducts.find((p) => vid.product_ids.includes(p.id));
-            const shop = MOCK_SHOPS.find((s) => s.id === vid.shop_id);
+            const shop = isRealModeConfigured()
+              ? undefined
+              : MOCK_SHOPS.find((s) => s.id === vid.shop_id);
+            const displayShopName = shop?.name ?? 'Cửa hàng';
             const claimCount = getClaimsForVideo(vid.id).length;
             const visualSpec = firstProd
               ? getProductVisualSpec(firstProd.id, firstProd.category_id)
               : null;
+            const coverUri = firstProd?.thumbnail_url ?? null;
 
             return (
               <TouchableOpacity
@@ -233,12 +238,22 @@ export default function HomeScreen() {
                 onPress={() => router.push(`/(tabs)/video?v=${vid.id}`)}
                 style={[styles.videoPreviewCard, Shadows.card]}
               >
-                {visualSpec ? (
+                {coverUri ? (
+                  <>
+                    <Image
+                      source={{ uri: coverUri }}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      transition={200}
+                    />
+                    <View style={styles.videoCoverScrim} />
+                  </>
+                ) : visualSpec ? (
                   <View style={styles.videoPosterBgIcon}>
                     <Ionicons
                       name={visualSpec.icon}
                       size={62}
-                      color="rgba(255,255,255,0.12)"
+                      color="rgba(255,255,255,0.16)"
                     />
                   </View>
                 ) : null}
@@ -265,10 +280,10 @@ export default function HomeScreen() {
 
                 <View style={styles.videoBottomMeta}>
                   <Text style={styles.videoShopText} numberOfLines={1}>
-                    @{shop?.name ?? vid.shop_id}
+                    @{displayShopName}
                   </Text>
                   <Text style={styles.videoPreviewCaption} numberOfLines={2}>
-                    {vid.caption}
+                    {vid.caption || 'Video giới thiệu sản phẩm'}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -517,13 +532,21 @@ const styles = StyleSheet.create({
   },
   videoStrip: { gap: Spacing.md, paddingRight: 4 },
   videoPreviewCard: {
-    width: 128,
-    height: 178,
+    width: 132,
+    height: 196,
     borderRadius: Radius.xl,
     backgroundColor: '#111827',
     padding: Spacing.md,
     justifyContent: 'space-between',
     overflow: 'hidden',
+  },
+  videoCoverScrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
   },
   videoPosterBgIcon: {
     position: 'absolute',

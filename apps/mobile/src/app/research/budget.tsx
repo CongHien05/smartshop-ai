@@ -217,6 +217,7 @@ export default function BudgetGuardianScreen() {
                   <ProductVisual
                     productId={p.id}
                     categoryId={p.category_id}
+                    thumbnailUrl={p.thumbnail_url}
                     size={48}
                     iconSize={23}
                     borderRadius={Radius.md}

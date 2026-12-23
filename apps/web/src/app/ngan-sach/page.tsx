@@ -15,6 +15,7 @@ import {
   REQUIREMENT_OPTIONS,
 } from '@/lib/recommendation-demo-engine';
 import { useToast } from '@/components/ui/Toast';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 
 const PRESET_BUDGETS = [300000, 500000, 1000000, 1500000, 2500000];
 
@@ -463,8 +464,12 @@ export default function BudgetGuardianPage() {
                   className="bg-white rounded-2xl border border-slate-200 p-4 hover:border-indigo-300 hover:shadow-md transition flex flex-col justify-between"
                 >
                   <div>
-                    <div className="w-12 h-12 rounded-xl bg-indigo-50 flex items-center justify-center font-black text-indigo-500 text-lg mb-3">
-                      {p.name.charAt(0)}
+                    <div className="w-12 h-12 rounded-xl overflow-hidden bg-indigo-50 flex items-center justify-center mb-3">
+                      <ProductThumbnail
+                        name={p.name}
+                        thumbnailUrl={p.thumbnail_url}
+                        initialClassName="font-black text-indigo-500 text-lg"
+                      />
                     </div>
                     <h3 className="text-sm font-semibold text-slate-900 line-clamp-2">
                       {p.name}

@@ -3,7 +3,13 @@ import type { AiAnswer, Cart, ContentVisibility, Page, PlaybackUrl, ProductCard,
 
 export async function requestBusiness<T>(path: string, options?: WebRequestOptions) {
   const result = await webApi.request<T>(path, options);
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) {
+    const suffix = [
+      result.error.code ? `Mã lỗi: ${result.error.code}` : '',
+      result.error.request_id ? `Request ID: ${result.error.request_id}` : '',
+    ].filter(Boolean).join(' · ');
+    throw new Error(suffix ? `${result.error.message} (${suffix})` : result.error.message);
+  }
   return result.data;
 }
 

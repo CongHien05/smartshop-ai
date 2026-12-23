@@ -161,42 +161,59 @@ export function ProductVisual({
   borderRadius?: number;
 }) {
   const spec = getProductVisualSpec(productId, categoryId);
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const showImage = Boolean(thumbnailUrl && failedUrl !== thumbnailUrl);
+
   return (
     <View
       style={{
         width: size,
         height: size,
         borderRadius,
-        backgroundColor: spec.bg,
+        backgroundColor: showImage ? Palette.white : spec.bg,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.75)',
+        borderColor: showImage ? Palette.border : 'rgba(255,255,255,0.75)',
       }}
     >
-      <View
-        style={{
-          position: 'absolute',
-          top: -size * 0.25,
-          right: -size * 0.25,
-          width: size * 0.68,
-          height: size * 0.68,
-          borderRadius: 999,
-          backgroundColor: spec.glowSoft,
-          opacity: 0.45,
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          width: size * 0.72,
-          height: size * 0.72,
-          borderRadius: 999,
-          backgroundColor: spec.accentCircle,
-        }}
-      />
-      {thumbnailUrl ? <Image source={thumbnailUrl} style={{ width: size, height: size }} contentFit="contain" /> : <Ionicons name={spec.icon} size={iconSize} color={spec.tint} />}
+      {!showImage && (
+        <>
+          <View
+            style={{
+              position: 'absolute',
+              top: -size * 0.25,
+              right: -size * 0.25,
+              width: size * 0.68,
+              height: size * 0.68,
+              borderRadius: 999,
+              backgroundColor: spec.glowSoft,
+              opacity: 0.45,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              width: size * 0.72,
+              height: size * 0.72,
+              borderRadius: 999,
+              backgroundColor: spec.accentCircle,
+            }}
+          />
+        </>
+      )}
+      {showImage ? (
+        <Image
+          source={{ uri: thumbnailUrl! }}
+          style={{ width: size, height: size }}
+          contentFit="cover"
+          transition={180}
+          onError={() => setFailedUrl(thumbnailUrl ?? null)}
+        />
+      ) : (
+        <Ionicons name={spec.icon} size={iconSize} color={spec.tint} />
+      )}
     </View>
   );
 }

@@ -12,6 +12,7 @@ import { webApi } from '@/lib/api/client';
 import { formatVND, generateUUID, paymentMethodLabel } from '@/lib/utils';
 import { Button } from '@/components/ui/index';
 import { useToast } from '@/components/ui/Toast';
+import ProductThumbnail from '@/components/ui/ProductThumbnail';
 import type { Address, Cart, CheckoutQuote, CheckoutRequest, CheckoutResult, Page, PaymentMethod } from '@/lib/types';
 
 type CheckoutStep = 'select' | 'quote' | 'processing' | 'success' | 'error';
@@ -164,8 +165,12 @@ function CheckoutContent({ ownerId }: { ownerId?: string }) {
                     {items.map(item => (
                       <label key={item.id} className="flex items-center gap-4 px-5 py-3 hover:bg-slate-50 cursor-pointer border-b border-slate-100 last:border-0">
                         <input type="checkbox" checked={selectedItems.includes(item.id)} onChange={() => toggleItem(item.id)} className="accent-indigo-600 w-4 h-4" aria-label={item.product?.name} />
-                        <div className="w-10 h-10 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0" aria-hidden="true">
-                          <span className="text-lg font-black text-indigo-200">{item.product?.name.charAt(0)}</span>
+                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-indigo-50 flex items-center justify-center shrink-0">
+                          <ProductThumbnail
+                            name={item.product?.name ?? item.product_id}
+                            thumbnailUrl={item.product?.thumbnail_url ?? null}
+                            initialClassName="text-lg font-black text-indigo-200"
+                          />
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-slate-900 truncate">{item.product?.name}</p>

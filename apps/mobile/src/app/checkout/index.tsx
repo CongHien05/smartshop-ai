@@ -407,6 +407,7 @@ function CheckoutContent() {
                       <ProductVisual
                         productId={i.product_id}
                         categoryId={i.product?.category_id ?? 'cat-01'}
+                        thumbnailUrl={i.product?.thumbnail_url}
                         size={44}
                         iconSize={20}
                         borderRadius={Radius.md}
