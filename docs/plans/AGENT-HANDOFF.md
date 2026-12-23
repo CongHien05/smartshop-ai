@@ -1,5 +1,15 @@
 ﻿# Bàn giao SmartShop AI · Đêm 19/12/2026 · G3 ACCEPT · G4.1–G4.3 PASS · Chờ hoàn tất G4.4
 
+## Sprint 24B · Final Integration & AI Image Hotfix
+
+Đã fetch remote, xác thực PR #30 Member A và PR #29 Backend nằm trong `a4d6feda3caf4b37cf79df6906abf3ff1db44e53`. Worktree cô lập `sprint24b` tại nhánh `fix/sprint-24b-final-integration`; nguồn chính và các worktree khác giữ nguyên. Đã đối chiếu Constitution, API Design, spec 006, handoff V7 và hai báo cáo QA Member A.
+
+Bản sửa local thêm ảnh AI đã ký từ service catalogue sau re-validation, cả hai frontend đọc `thumbnail_url`, fallback khi null/expired, không gửi URL cho Gemini. Bỏ fetch limit=100 trên Web. Khung ảnh chung được giới hạn vì browser tái hiện ảnh giỏ phủ nút chọn shop. Giữ thiết kế hiện có. Web/Expo Web hiển thị đúng ảnh thật từ Storage trong AI fixture; PostgreSQL kiểm đúng ảnh đầu, không resolve được ảnh của sản phẩm ẩn hoặc ảnh của sản phẩm khác. Web cart quote COD và xác nhận qua fixture đạt.
+
+Test chi tiết, giới hạn Compare Web Demo và các bước chưa xác minh xem [BACKEND-STATE.md](BACKEND-STATE.md). Bằng chứng local trong thư mục ignored `.s24b.env.ops` gồm `ai.png`, `mobile-ai.png`, `catalog.png`, `video.png`, `cart.png`, `checkout.png` và `mobile-video.png` (bridge đọc Hosted qua BFF). Web QA http://127.0.0.1:3004, Expo Web QA http://localhost:8083. Expo Web direct public API trên origin 8083 bị 403 CORS; video thật đạt qua bridge cục bộ chỉ đọc. Android physical DEFERRED.
+
+Lead đã duyệt [SPRINT-24B-APPROVAL.md](SPRINT-24B-APPROVAL.md). Hosted Test private Edge v6 JWT bật đã đạt ở commit mã triển khai `0d8aaecdd8ad6ee134a7ccc2f583cb622b47aa9e`. Gemini trả 3/3 ảnh ký tải được sau một lỗi tạm thời 503. Journal 21 và snapshot nghiệp vụ trước/sau khớp. Matrix 56 route và 122 kiểm tra Edge đạt. Merge theo yêu cầu phát hành của Lead sau các kiểm tra trên. Điểm mở QA dự kiến `http://localhost:3000` và Expo Go `exp://192.168.1.2:8084` trên cùng Wi-Fi. Không migration, không ghi dữ liệu nghiệp vụ Hosted, không email/scheduler hoặc APK.
+
 ## Sprint 24 · Final Defense Hotfix · Chờ duyệt merge
 
 Baseline origin/main `4e52faa`, nhánh `fix/final-ai-seller-status`. Sửa parser AI để tách danh mục khỏi từ khóa tên, bỏ từ hội thoại, nhận ngân sách tiếng Việt và lọc tồn kho ở cả truy vấn ứng viên lẫn đọc lại sau Gemini. Danh mục gia dụng bao phủ các nhóm bát trà, bình gốm, giỏ đan, gương trang trí và tranh in hiện có. Giữ dữ liệu tên/thuộc tính tự do khỏi Gemini theo cơ chế bảo vệ dữ liệu trước đó. LLM trả no_match mâu thuẫn với ứng viên phù hợp sẽ trả lỗi AI_UNAVAILABLE để người dùng thử lại.

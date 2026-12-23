@@ -20,6 +20,7 @@ export type AiProductSuggestion = {
   currency: "VND";
   in_stock: boolean;
   product_path: string;
+  thumbnail_url: string | null;
 };
 
 export type AiAnswer = {
@@ -1117,12 +1118,14 @@ export function createAiChatHandlers(
   {
     pool,
     aiProvider,
+    signImage,
     quota,
     timeoutMs = DEFAULT_AI_TIMEOUT_MS,
     now = () => Date.now(),
   }: {
     pool: Parameters<typeof withActorTransaction>[0];
     aiProvider?: AiProvider;
+    signImage?: (productId: string, imageId: string) => Promise<string>;
     quota?: QuotaStore;
     timeoutMs?: number;
     now?: () => number;
@@ -1146,6 +1149,20 @@ export function createAiChatHandlers(
       }
       throw error;
     }
+  }
+
+  async function signThumbnail(productId: string, imageId: string | null) {
+    if (!signImage || !imageId) return null;
+    try {
+      const url = new URL(await signImage(productId, imageId));
+      if (url.protocol === "https:" && !url.username && !url.password) {
+        return url.href;
+      }
+    } catch {
+      // Signing is optional for the answer. Expiry, removed media, or Storage
+      // unavailability must not turn a grounded recommendation into an AI error.
+    }
+    return null;
   }
 
   return {
@@ -1324,14 +1341,15 @@ export function createAiChatHandlers(
       // 7. Re-read current visibility, price, stock, and attributes from PostgreSQL before responding (AC09).
       // Never trust price, stock, name, or URL produced by the LLM!
       const freshRows = await readPublicCatalog((sql) =>
-        sql<CatalogCandidateRow[]>`
+        sql<(CatalogCandidateRow & { image_id: string | null })[]>`
           select p.id,
                  p.name,
                  p.description,
                  c.name as category_name,
                  p.attributes,
                  p.price_amount::text as price_amount,
-                 p.in_stock
+                 p.in_stock,
+                 p.images->0->>'id' as image_id
           from app.public_catalog_products p
           join app.categories c on c.id = p.category_id
           where p.id = any(
@@ -1347,7 +1365,7 @@ export function createAiChatHandlers(
         freshRows.map((r) => [r.id.toLowerCase(), r]),
       );
 
-      const verifiedProducts: AiProductSuggestion[] = [];
+      const verifiedProducts: Promise<AiProductSuggestion>[] = [];
       for (const id of validated.ids) {
         const fresh = freshById.get(id);
         if (!fresh) continue; // Hidden, deleted, moderated, or shop lost seller status while waiting
@@ -1358,14 +1376,17 @@ export function createAiChatHandlers(
         ) {
           continue; // Price/stock/attribute changed during LLM wait and no longer satisfies query
         }
-        verifiedProducts.push({
-          id: fresh.id.toLowerCase(),
-          name: fresh.name,
-          price_amount: fresh.price_amount,
-          currency: "VND",
-          in_stock: fresh.in_stock === true,
-          product_path: `/products/${fresh.id.toLowerCase()}`,
-        });
+        verifiedProducts.push(
+          signThumbnail(id, fresh.image_id).then((thumbnail_url) => ({
+            id,
+            name: fresh.name,
+            price_amount: fresh.price_amount,
+            currency: "VND",
+            in_stock: fresh.in_stock === true,
+            product_path: `/products/${id}`,
+            thumbnail_url,
+          })),
+        );
       }
 
       if (verifiedProducts.length === 0) {
@@ -1377,10 +1398,11 @@ export function createAiChatHandlers(
         return { data: answer };
       }
 
+      const products = await Promise.all(verifiedProducts);
       const answer: AiAnswer = {
         status: "answered",
-        message: buildVerifiedVietnameseMessage(verifiedProducts),
-        products: verifiedProducts,
+        message: buildVerifiedVietnameseMessage(products),
+        products,
       };
       return { data: answer };
     },

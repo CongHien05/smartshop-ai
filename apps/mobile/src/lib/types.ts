@@ -182,6 +182,7 @@ export interface AiAnswer {
     price_amount: string;
     currency: string;
     in_stock: boolean;
+    thumbnail_url?: string | null;
   }[];
 }
 

@@ -15,6 +15,10 @@ import {
   createPrivateGateway,
   tryLoadAiProviderFromEnv,
 } from "../../functions/_shared/gateway.ts";
+import {
+  createMemoryStorageAdapter,
+  type StorageAdapter,
+} from "../../functions/_shared/storage.ts";
 import { createQuoteSigner } from "../../functions/_shared/quote_token.ts";
 import { createMemoryQuotaStore } from "../../functions/_shared/video_quota.ts";
 import {
@@ -58,6 +62,7 @@ async function setupAiHarness(
     options: { signal: AbortSignal; timeoutMs: number },
   ) => Promise<AiProviderDecision>,
   aiTimeoutMs = 8_000,
+  storage?: StorageAdapter,
 ) {
   let clock = Date.UTC(2026, 11, 18, 15, 0, 0);
   const cursor = await createCatalogCursor(
@@ -167,6 +172,7 @@ async function setupAiHarness(
     quoteSigner,
     quota,
     aiProvider,
+    storage,
     aiTimeoutMs,
     allowedOrigins,
     now: () => clock,
@@ -178,6 +184,7 @@ async function setupAiHarness(
     quoteSigner,
     quota,
     aiProvider,
+    storage,
     aiTimeoutMs,
     allowedOrigins,
     now: () => clock,
@@ -255,6 +262,7 @@ Deno.test("T017 AI Chat positive & no_match: strict '< 300.000 đồng' excludes
     currency: "VND",
     in_stock: true,
     product_path: `/products/${prodBlue299}`,
+    thumbnail_url: null,
   });
 
   // Verify zero PII or internal shop_id / raw description injection sent to provider (AC16)
@@ -306,6 +314,62 @@ Deno.test("T017 AI Chat positive & no_match: strict '< 300.000 đồng' excludes
 // ---------------------------------------------------------------------------
 // 2. Prompt injection, hallucinated ID, mid-flight price/visibility change, PII scrubbing (AC09-10, AC16)
 // ---------------------------------------------------------------------------
+
+Deno.test("Sprint 24B AI signs only the fresh verified product image and tolerates missing or unavailable media", async () => {
+  const storage = createMemoryStorageAdapter();
+  const objectPath = `shops/${shopAId}/products/${prodBlue299}/${img1}.jpg`;
+  const image = new Uint8Array([255, 216, 255, 217]);
+  storage.seedObject(objectPath, image);
+  let signedPaths: string[] = [];
+  const createSignedDownload = storage.createSignedDownload.bind(storage);
+  storage.createSignedDownload = (path, ttl) => {
+    signedPaths.push(path);
+    return createSignedDownload(path, ttl);
+  };
+  const { ask, db } = await setupAiHarness(
+    (input) => {
+      const payload = JSON.stringify(input);
+      ok(!payload.includes("storage_path"));
+      ok(!payload.includes("thumbnail_url"));
+      ok(!payload.includes("storage.smartshop.test"));
+      ok(!payload.includes(objectPath));
+      deepEqual(input.candidates.map((p) => p.id), [prodBlue299]);
+      return Promise.resolve({
+        status: "answered",
+        selected_product_ids: [prodBlue299],
+      });
+    },
+    8_000,
+    storage,
+  );
+  const question = "Có áo thun xanh dưới 300k không?";
+  const response = await ask(question);
+  equal(response.res.status, 200);
+  equal(response.json.data.status, "answered");
+  const url = response.json.data.products[0].thumbnail_url;
+  match(url, /^https:\/\/storage\.smartshop\.test\//);
+  deepEqual(storage.readSignedUrl(url), { ok: true, bytes: image });
+  deepEqual(signedPaths, [objectPath]);
+
+  storage.setUnavailable(true);
+  const unavailable = await ask(question);
+  equal(unavailable.json.data.status, "answered");
+  equal(unavailable.json.data.products[0].thumbnail_url, null);
+
+  storage.setUnavailable(false);
+  signedPaths = [];
+  db.products.get(prodBlue299)!.images = [];
+  const missing = await ask(question);
+  equal(missing.json.data.status, "no_match");
+  deepEqual(missing.json.data.products, []);
+  deepEqual(signedPaths, []);
+
+  db.products.get(prodBlue299)!.status = "hidden";
+  const hidden = await ask(question);
+  equal(hidden.json.data.status, "no_match");
+  deepEqual(hidden.json.data.products, []);
+  deepEqual(signedPaths, []);
+});
 
 Deno.test("T017 AI Chat security & post-LLM grounding: rejects hallucinated IDs & fake assertions (503), re-reads fresh DB price/visibility mid-flight, neutralizes prompt injection, and scrubs PII", async () => {
   // Unit check on PII sanitizer (AC16)

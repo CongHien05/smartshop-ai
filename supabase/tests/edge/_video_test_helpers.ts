@@ -857,6 +857,20 @@ export function createMockVideoDb(
           }]);
         }
 
+        // Existing guest-only image path resolver used by public and AI responses.
+        if (text.includes("app.resolve_public_product_image_path")) {
+          if (actorKind !== "guest" || actorId !== "") {
+            return Promise.reject(pgError("42501"));
+          }
+          const p = productMap.get(String(params[0]).toLowerCase());
+          const imageId = String(params[1]).toLowerCase();
+          const path = p && isProductPublicEligible(p) &&
+              p.images.some((image) => image.id === imageId)
+            ? `shops/${p.shopId}/products/${p.id}/${imageId}.jpg`
+            : null;
+          return Promise.resolve([{ path }]);
+        }
+
         // Public Catalog: GET /products/{id} detail read
         if (
           text.includes("from app.public_catalog_products p") &&
@@ -917,6 +931,7 @@ export function createMockVideoDb(
                   attributes: p.attributes ?? {},
                   price_amount: p.priceAmount,
                   in_stock: p.inStock,
+                  image_id: p.images[0]?.id ?? null,
                 })),
             );
           }

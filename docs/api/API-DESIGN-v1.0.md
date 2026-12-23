@@ -288,7 +288,10 @@ Web và Expo giữ cặp khóa và nội dung đã gửi, gồm nguyên `quote_t
 
 Backend trích điều kiện tìm kiếm có cấu trúc, truy vấn có tham số để lấy sản phẩm đang bán và được phép công khai, rồi gửi tập ứng viên giới hạn cho LLM cùng câu hỏi tiếng Việt. Sau khi nhận kết quả, Edge đối chiếu ID thuộc tập đã truy xuất và đọc lại trạng thái công khai, giá, tồn và thuộc tính. Tạo trường `products` từ dữ liệu này. Chỉ hiển thị diễn giải có thể xác minh, có thể dùng câu mẫu từ dữ liệu truy vấn. LLM nằm sau Edge, dùng khóa server và hạn chờ. Không gửi khóa, địa chỉ, đơn hoặc thông tin phiên. Dữ liệu hội thoại P1 nằm ngoài hợp đồng này.
 
-**`AiAnswer`** có `status` là `answered` hoặc `no_match`, `message` tiếng Việt và `products` là danh sách gồm `id, name, price_amount, currency, in_stock, product_path`. Giỏ và trang chi tiết luôn kiểm tra lại giá tại thời điểm sử dụng. Nếu không có ứng viên đã xác minh, trả `200 no_match` với danh sách rỗng. LLM lỗi hoặc hết quota trả `503 AI_UNAVAILABLE`, hết hạn chờ trả `504 AI_TIMEOUT`. Sau lỗi tạm thời, client cho phép thử lại. Nếu LLM trả đầu ra sai cấu trúc hoặc không thể xác minh nội dung, trả `503 AI_UNAVAILABLE`. Phản hồi dự phòng từ PostgreSQL chỉ áp dụng nếu nhóm duyệt và dữ liệu có thể xác minh.
+**`AiAnswer`** có `status` là `answered` hoặc `no_match`, `message` tiếng Việt và `products` là danh sách gồm `id, name, price_amount, currency, in_stock, product_path, thumbnail_url`. Giỏ và trang chi tiết luôn kiểm tra lại giá tại thời điểm sử dụng. Nếu không có ứng viên đã xác minh, trả `200 no_match` với danh sách rỗng. LLM lỗi hoặc hết quota trả `503 AI_UNAVAILABLE`, hết hạn chờ trả `504 AI_TIMEOUT`. Sau lỗi tạm thời, client cho phép thử lại. Nếu LLM trả đầu ra sai cấu trúc hoặc không thể xác minh nội dung, trả `503 AI_UNAVAILABLE`. Phản hồi dự phòng từ PostgreSQL chỉ áp dụng nếu nhóm duyệt và dữ liệu có thể xác minh.
+
+
+**Ảnh AI tương thích ngược Sprint 24B**. Trả `thumbnail_url: string | null` cho từng phần tử `AiAnswer.products[]`. Sau khi Gemini trả ID và Backend xác minh lại sản phẩm công khai, giá, tồn và thuộc tính, Edge lấy ID ảnh đầu tiên từ view công khai rồi gọi dịch vụ ký ảnh catalogue hiện hữu (TTL 300 giây, kiểm lại quyền Guest và ảnh thuộc sản phẩm). Trả `null` khi ảnh không thể ký; client hiển thị fallback nếu thiếu trường, ảnh lỗi hoặc hết hạn. Không gửi ID ảnh, đường dẫn Storage hoặc URL đã ký đến Gemini, không ghi URL ký vào log. Các trường, trạng thái, lỗi và quyền cũ giữ nguyên. Với API cũ hơn, client vẫn chấp nhận response thiếu trường.
 
 ```json
 {
@@ -302,7 +305,8 @@ Backend trích điều kiện tìm kiếm có cấu trúc, truy vấn có tham s
         "price_amount": "125000",
         "currency": "VND",
         "in_stock": true,
-        "product_path": "/products/70000000-0000-4000-8000-000000000001"
+        "product_path": "/products/70000000-0000-4000-8000-000000000001",
+        "thumbnail_url": null
       }
     ]
   }
